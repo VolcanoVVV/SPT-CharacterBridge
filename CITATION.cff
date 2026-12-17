@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "引用 CharacterBridge 时请注明第一作者 VolcanoVVV 和使用的版本。"
+title: "SPT CharacterBridge"
+type: software
+authors:
+  - name: "VolcanoVVV"
+    website: "https://github.com/VolcanoVVV"
+version: "0.8.66.1"
+license: GPL-3.0-only
+repository-code: "https://github.com/VolcanoVVV/SPT-CharacterBridge"

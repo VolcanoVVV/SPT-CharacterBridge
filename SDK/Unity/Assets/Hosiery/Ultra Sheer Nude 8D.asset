@@ -1,0 +1,58 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9ecdd27c525762841b08c2f46088bb63, type: 3}
+  m_Name: Ultra Sheer Nude 8D
+  m_EditorClassIdentifier: 
+  hosieryType: 0
+  surface: 1
+  knit: 0
+  garment: 0
+  functional: 0
+  denier: 8
+  baseColor: {r: 0.84705883, g: 0.6, b: 0.47058824, a: 1}
+  opacity: 1
+  skinTransmission: 0.997
+  fabricDensity: 0.78
+  roughness: 0.62
+  smoothness: 0.42959997
+  specularIntensity: 0.16
+  sheenIntensity: 0.14
+  highlightWidth: 0.5
+  microNormalStrength: 0.22
+  fiberScale: 1190
+  fiberDensity: 0.9278
+  fiberDirection: 0
+  knitNormalStrength: 0.38
+  knitScale: 498
+  meshHoleSize: 1
+  meshYarnWidth: 0.16
+  laceMask: {fileID: 0}
+  ribScale: 86
+  pattern: 0
+  patternMask: {fileID: 0}
+  patternColor: {r: 0.21, g: 0.12, b: 0.17, a: 1}
+  patternScale: 24
+  patternContrast: 0.75
+  patternUV: {x: 1, y: 1, z: 0, w: 0}
+  backSeam: 0
+  cubanHeel: 0
+  reinforcedToe: 0
+  convertibleOpen: 0
+  seamWidth: 0.0025
+  bandWidth: 0.04
+  stretchAmount: 0.48
+  wetness: 0
+  wetnessResponse: 0.62
+  dropletDensity: 0.9018
+  dropletSize: 0.56020004
+  wetSpecular: 0.26160002
+  flowSpeed: 0.28199998

@@ -1,0 +1,58 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9ecdd27c525762841b08c2f46088bb63, type: 3}
+  m_Name: Cuban Heel Stockings
+  m_EditorClassIdentifier: 
+  hosieryType: 2
+  surface: 2
+  knit: 0
+  garment: 1
+  functional: 0
+  denier: 27
+  baseColor: {r: 0.14117648, g: 0.08235294, b: 0.14509805, a: 1}
+  opacity: 1
+  skinTransmission: 0.96
+  fabricDensity: 1
+  roughness: 0.35
+  smoothness: 0.678
+  specularIntensity: 0.28
+  sheenIntensity: 0.18
+  highlightWidth: 0.44
+  microNormalStrength: 0.25
+  fiberScale: 860
+  fiberDensity: 0.985
+  fiberDirection: 12
+  knitNormalStrength: 0.38
+  knitScale: 320
+  meshHoleSize: 1
+  meshYarnWidth: 0.16
+  laceMask: {fileID: 0}
+  ribScale: 86
+  pattern: 0
+  patternMask: {fileID: 0}
+  patternColor: {r: 0.21, g: 0.12, b: 0.17, a: 1}
+  patternScale: 24
+  patternContrast: 0.75
+  patternUV: {x: 1, y: 1, z: 0, w: 0}
+  backSeam: 1
+  cubanHeel: 1
+  reinforcedToe: 1
+  convertibleOpen: 0
+  seamWidth: 0.0025
+  bandWidth: 0.04
+  stretchAmount: 0.48
+  wetness: 0
+  wetnessResponse: 0.8
+  dropletDensity: 1.0665
+  dropletSize: 0.63850003
+  wetSpecular: 0.34800002
+  flowSpeed: 0.39

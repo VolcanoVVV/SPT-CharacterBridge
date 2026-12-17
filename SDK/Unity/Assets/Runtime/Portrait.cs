@@ -1,0 +1,723 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Object=UnityEngine.Object;
+
+namespace CharacterBridge {
+
+
+// The normal Toon draw owns depth and is always available as the fallback.
+// Only the second draw is restricted by depth and composited after effects.
+public sealed partial class Portrait : IDisposable {
+ static readonly int FaceX=Shader.PropertyToID("_CBFaceAxisX");
+ static readonly int FaceY=Shader.PropertyToID("_CBFaceAxisY");
+ static readonly int FaceEyes=Shader.PropertyToID("_CBFaceEyes");
+ sealed class View : IDisposable {
+  readonly Camera camera;
+  readonly CommandBuffer capture=new CommandBuffer{name="CharacterBridge Visible"};
+  readonly CommandBuffer glass=new CommandBuffer{name="CharacterBridge Glass"};
+  static readonly int GlassId=Shader.PropertyToID("_CBPortraitGlass");
+  bool hasGlass,hasVeil;
+  readonly CommandBuffer veil=new CommandBuffer{name="CharacterBridge Veil"};
+  static readonly int VeilId=Shader.PropertyToID("_CBVeilCamera");
+  void VeilMode(bool enabled){
+   if(hasVeil==enabled)return;
+   hasVeil=enabled;
+   foreach(var phase in new[]{CameraEvent.BeforeGBuffer,CameraEvent.BeforeForwardOpaque}){
+    if(enabled)camera.AddCommandBuffer(phase,veil);
+    else camera.RemoveCommandBuffer(phase,veil);
+   }
+  }
+  readonly CommandBuffer composite=new CommandBuffer{name="CharacterBridge Composite"};
+  RenderTexture visible;
+  public int lastFrame;
+  static int serial;
+  int bufferCount;
+  float verifyAt;
+  bool Ensure(CameraEvent phase,CommandBuffer buffer){
+   foreach(var current in camera.GetCommandBuffers(phase))
+    if(current.name==buffer.name)return false;
+   camera.AddCommandBuffer(phase,buffer);
+   return true;
+  }
+  public bool Repair(){
+   if(camera.commandBufferCount==bufferCount&&Time.unscaledTime<verifyAt)return false;
+   bool changed=Ensure(CameraEvent.AfterForwardAlpha,capture);
+   if(hasVeil){
+    changed|=Ensure(CameraEvent.BeforeGBuffer,veil);
+    changed|=Ensure(CameraEvent.BeforeForwardOpaque,veil);
+   }
+   if(hasGlass)changed|=Ensure(CameraEvent.BeforeForwardAlpha,glass);
+   if(!external&&!early)changed|=Ensure(CameraEvent.AfterImageEffects,composite);
+   bufferCount=camera.commandBufferCount;
+   verifyAt=Time.unscaledTime+.5f;
+   return changed;
+  }
+  public readonly bool external,early;
+  readonly Material resolveMaterial;
+  readonly int resolvePass;
+  readonly Material prefilter;
+  static readonly int edgeTarget=Shader.PropertyToID("_CBContourTemporary");
+  // Unknown composites keep their custom pass. Only these views need a transient copy.
+  void Blit(){
+   if(!prefilter){composite.Blit(visible,BuiltinRenderTextureType.CameraTarget,resolveMaterial,resolvePass);return;}
+   composite.GetTemporaryRT(edgeTarget,visible.width,visible.height,0,FilterMode.Bilinear,RenderTextureFormat.ARGB32);
+   composite.Blit(visible,edgeTarget,prefilter,0);
+   composite.Blit(edgeTarget,BuiltinRenderTextureType.CameraTarget,resolveMaterial,resolvePass);
+   composite.ReleaseTemporaryRT(edgeTarget);
+  }
+  Rect region,recorded;
+  bool clipped;
+  public int Pixels=>clipped?(int)(recorded.width*recorded.height):visible.width*visible.height*(prefilter?2:1);
+  public long Bytes=>(long)visible.width*visible.height*4*(visible.antiAliasing+(prefilter?1:0));
+  public void Region(Rect area,bool append){
+   if(external||early)return;
+   region=append?PortraitInput.Union(region,area):area;
+   bool local=region.width*region.height<visible.width*visible.height*.8f;
+   if(local==clipped&&(!local||region==recorded))return;
+   clipped=local;recorded=region;
+   composite.Clear();
+   if(local)composite.EnableScissorRect(region);
+   Blit();
+   if(local)composite.DisableScissorRect();
+  }
+  public void Full()=>Region(new Rect(0,0,visible.width,visible.height),false);
+  public View(Camera cam,int width,int height,int samples,Material screen,bool scaled,int pass,Material filter,bool sensor){
+   early=sensor;
+   camera=cam;external=scaled;resolveMaterial=screen;resolvePass=pass;prefilter=filter;
+   int id=++serial;
+   capture.name+=" "+id;composite.name+=" "+id;
+   glass.name+=" "+id;
+   veil.name+=" "+id;featureFormat=MaskFormat(samples);veil.SetGlobalFloat(VeilId,2);
+   glass.SetGlobalFloat(GlassId,1);
+   try{
+    visible=new RenderTexture(width,height,0,RenderTextureFormat.ARGB32){
+     antiAliasing=samples,name="CharacterBridge visible pixels",filterMode=FilterMode.Bilinear,
+     wrapMode=TextureWrapMode.Clamp,hideFlags=HideFlags.HideAndDontSave
+    };
+    if(!visible.Create()||visible.antiAliasing!=samples)throw new Exception("Portrait target unavailable");
+    // Record while the scene depth is still valid, before the game's
+    // BeforeImageEffects stack resolves HDR / post processing.
+    camera.AddCommandBuffer(CameraEvent.AfterForwardAlpha,capture);
+    if(!scaled&&!early){
+     Blit();
+     camera.AddCommandBuffer(CameraEvent.AfterImageEffects,composite);
+    }
+    bufferCount=camera.commandBufferCount;
+   }catch{Dispose();throw;}
+  }
+  void BindVisible(){
+   capture.SetRenderTarget(new RenderTargetIdentifier(visible),BuiltinRenderTextureType.CameraTarget);
+   capture.SetViewport(new Rect(0,0,visible.width,visible.height));
+  }
+  static readonly int FadeId=Shader.PropertyToID("_CBPortraitFade");
+  static readonly int InkViewport=Shader.PropertyToID("_CBInkViewport");
+  void Ink(Surface draw,int pass,float width,float opacity,float height){
+   capture.SetGlobalVector(InkViewport,new Vector4(visible.width,visible.height,width*visible.height/height,opacity));
+   for(int i=0;i<draw.paint.Length;i++)capture.DrawRenderer(draw.skin,draw.paint[i],i,pass);
+  }
+  public RenderTexture SurfaceTexture=>visible;
+  static readonly int Mask=Shader.PropertyToID("_CBFeatureMask");
+  static readonly int MaskSize=Shader.PropertyToID("_CBFeatureSize");
+  static readonly int Weights=Shader.PropertyToID("_CBFeatureWeights");
+  static readonly int Detail=Shader.PropertyToID("_CBFeatureDetail");
+  static readonly int ViewAxis=Shader.PropertyToID("_CBFeatureView");
+  static readonly int Hair=Shader.PropertyToID("_CBFeatureHair");
+  static readonly int Channels=Shader.PropertyToID("_CBFeatureChannels");
+  static readonly int Options=Shader.PropertyToID("_CBFeatureOptions");
+  RenderTextureFormat featureFormat;
+  static RenderTextureFormat MaskFormat(int samples){
+   if(SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.R8)&&SystemInfo.SupportsBlendingOnRenderTextureFormat(RenderTextureFormat.R8)){
+    var desc=new RenderTextureDescriptor(64,64,RenderTextureFormat.R8,0){msaaSamples=samples,sRGB=false};
+    if(samples==1||SystemInfo.GetRenderTextureSupportedMSAASampleCount(desc)==samples)return RenderTextureFormat.R8;
+   }
+   return RenderTextureFormat.ARGB32;
+  }
+  bool BeginFeatures(Surface draw){
+   if(draw.features==null||draw.fringe==null||draw.host||draw.distance>=25)return false;
+   var material=draw.paint[draw.fringe[0]];
+   var hair=material.GetVector(Hair);
+   if(hair.w<=0||Transmission<=0)return false;
+   var from=draw.head?draw.head.position:draw.skin.bounds.center;
+   var eye=camera.orthographic?-camera.transform.forward:(camera.transform.position-from).normalized;
+   var x=draw.head?draw.head.TransformDirection(draw.headRight).normalized:draw.skin.transform.right;
+   var up=draw.head?draw.head.TransformDirection(draw.headUp).normalized:draw.skin.transform.up;
+   var z=Vector3.Cross(x,up).normalized;
+   float facing=Vector3.Dot(eye,z);
+   if(facing<=.025f)return false;
+   int w=visible.width,h=visible.height;
+   capture.GetTemporaryRT(Mask,w,h,0,FilterMode.Point,featureFormat,RenderTextureReadWrite.Linear,visible.antiAliasing);
+   capture.SetRenderTarget(new RenderTargetIdentifier(Mask),BuiltinRenderTextureType.CameraTarget);
+   capture.SetViewport(new Rect(0,0,w,h));
+   capture.ClearRenderTarget(false,true,Color.clear);
+   capture.SetGlobalVector(Weights,material.GetVector(Channels));
+   capture.SetGlobalVector(Detail,material.GetVector(Options));
+   capture.SetGlobalVector(ViewAxis,new Vector4(Vector3.Dot(eye,x),facing,draw.restEyes.x,0));
+   foreach(int i in draw.features)capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.featurePass);
+   if(hair.x>.001f)foreach(int i in draw.fringe)capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.layerPass);
+   BindVisible();
+   capture.SetGlobalTexture(Mask,new RenderTargetIdentifier(Mask));
+   capture.SetGlobalVector(MaskSize,new Vector4(w,h,1,1-CharacterDetail.Fade(draw.distance,18,25)));
+   return true;
+  }
+  void EndFeatures(){
+   capture.SetGlobalVector(MaskSize,Vector4.zero);
+   capture.SetGlobalTexture(Mask,Texture2D.blackTexture);
+   capture.ReleaseTemporaryRT(Mask);
+  }
+
+  public bool artOnly;
+  static readonly int InkBuffer=Shader.PropertyToID("_CBInkBuffer");
+  static readonly int InkFrame=Shader.PropertyToID("_CBInkFrame");
+  static readonly int InkScale=Shader.PropertyToID("_CBInkScale");
+  static readonly int InkFixed=Shader.PropertyToID("_CBInkFixed");
+  static readonly int InkIndex=Shader.PropertyToID("_CBInkIndex");
+  public static bool SupportsArt(int samples){
+   if(!SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.RGHalf))return false;
+   if(samples==1)return true;
+   var desc=new RenderTextureDescriptor(64,64,RenderTextureFormat.RGHalf,0){msaaSamples=samples,sRGB=false};
+   return SystemInfo.GetRenderTextureSupportedMSAASampleCount(desc)==samples;
+  }
+  void ArtInk(Surface draw){
+   if(LineStrength<=0||draw.distance>=28)return;
+   int w=visible.width,h=visible.height;
+   float fade=1-CharacterDetail.Fade(draw.distance,18,28);
+   bool styled=contourParams.x>0&&contourParams.y>0;
+   float width=LineStrength*h/1080f*(styled?contourParams.y/1.15f:1);
+   float mix=fade*(styled?contourParams.x/.9f:1);
+   var origin=draw.head?draw.head.position:draw.skin.bounds.center;
+   float depth=Vector3.Dot(origin-camera.transform.position,camera.transform.forward);
+   capture.SetGlobalVector(InkFrame,new Vector4(w,h,depth,draw.guided?1:0));
+   capture.SetGlobalVector(InkScale,new Vector4(width,mix,inkControl.x,inkControl.y));
+   capture.SetGlobalVector(InkFixed,new Vector4(contourTint.x,contourTint.y,contourTint.z,styled?contourParams.z:0));
+   // Never clear the shared scene depth. Bind a separate guide for each actor.
+   capture.GetTemporaryRT(InkBuffer,w,h,0,FilterMode.Point,RenderTextureFormat.RGHalf,RenderTextureReadWrite.Linear,visible.antiAliasing);
+   capture.SetRenderTarget(new RenderTargetIdentifier(InkBuffer),BuiltinRenderTextureType.CameraTarget);
+   capture.SetViewport(new Rect(0,0,w,h));
+   capture.ClearRenderTarget(false,true,Color.clear);
+   for(int i=0;i<draw.paint.Length;i++){
+    if(draw.glass!=null&&draw.glass[i])continue;
+    capture.SetGlobalFloat(InkIndex,i+1);
+    capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.artGuide);
+   }
+   BindVisible();
+   capture.SetGlobalTexture(InkBuffer,new RenderTargetIdentifier(InkBuffer));
+   foreach(int i in draw.artSlots){
+    capture.SetGlobalFloat(InkIndex,i+1);
+    capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.artTrace);
+   }
+   capture.SetGlobalTexture(InkBuffer,Texture2D.blackTexture);
+   capture.ReleaseTemporaryRT(InkBuffer);
+   capture.SetGlobalFloat(InkIndex,0);
+   capture.SetGlobalVector(InkFrame,Vector4.zero);
+   capture.SetGlobalVector(InkScale,Vector4.zero);
+   capture.SetGlobalVector(InkFixed,Vector4.zero);
+  }
+
+  public int detailMaps;
+  public int Record(List<Surface> draws,ActorShadows shadows,int inkPass,float inkPixels,RoleSettings.Outline style,bool append,Material folds){
+   int maps=0;detailMaps=0;
+   if(!append)capture.Clear();
+   // Suppress the fallback during this camera's transparent phase only.
+   bool nextVeil=false;
+   foreach(var draw in draws)nextVeil|=draw.veils!=null;
+   VeilMode(nextVeil);
+   if(hasVeil){capture.SetGlobalFloat(VeilId,0);capture.SetGlobalVector(MaskSize,Vector4.zero);}
+   bool nextGlass=false;
+   foreach(var draw in draws)nextGlass|=draw.glass!=null;
+   if(nextGlass!=hasGlass){
+    hasGlass=nextGlass;
+    if(hasGlass)camera.AddCommandBuffer(CameraEvent.BeforeForwardAlpha,glass);
+    else camera.RemoveCommandBuffer(CameraEvent.BeforeForwardAlpha,glass);
+   }
+   if(hasGlass)capture.SetGlobalFloat(GlassId,0);
+   BindVisible();
+   if(!append)capture.ClearRenderTarget(false,true,Color.clear);
+   ActorShadows.Reset(capture);
+   foreach(var draw in draws){
+    draw.scene.Write(capture,draw,shadows,camera,early);
+    draw.BindFace(capture);
+    bool mapped=shadows.Record(capture,camera,draw.skin,draw.anchor,draw.preview,draw.paint,draw.eyeL,draw.eyeR,draw.head,draw.headUp,draw.headWidth,visible.height,draw.scene.ShadowWeight,draw.scene.Studio);
+    if(mapped){maps++;if(shadows.Detailed)detailMaps++;BindVisible();}
+    float width=inkPixels*(1-CharacterDetail.Fade(draw.distance,18,28));
+    bool outline=inkPass>=0 && width>0 && draw.ink;
+    capture.SetGlobalFloat(FadeId,CharacterDetail.Fade(draw.distance,55,80));
+    if(outline)Ink(draw,inkPass,width*style.outerScale,style.outerOpacity,style.referenceHeight);
+    for(int i=0;i<draw.paint.Length;i++){
+     if(draw.glass!=null&&draw.glass[i])continue;
+     if(mapped&&shadows.Detailed)shadows.Select(capture,draw.headSlots[i]);
+     if(draw.scene.Inline)capture.SetGlobalVector(Receiver,draw.regions[i]);
+     capture.DrawRenderer(draw.skin,draw.paint[i],i,0);
+     draw.lids?.Record(capture,draw.skin,draw.paint[i],i,draw.scene.optic,draw.distance,early);
+    }
+    bool art=draw.artSlots!=null&&SupportsArt(visible.antiAliasing);
+    if(!art)Folds(capture,draw,folds,visible,outline?width:0);
+    bool masked=BeginFeatures(draw);
+    if(draw.veils!=null)foreach(int i in draw.veils)capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.veilDepth);
+    if(!art&&draw.lines!=null && draw.distance<28 && !outline && LineStrength>0)
+     foreach(int i in draw.lines)capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.linePass);
+    if(draw.veils!=null)foreach(int i in draw.veils){
+     if(mapped&&shadows.Detailed)shadows.Select(capture,draw.headSlots[i]);
+     if(draw.scene.Inline)capture.SetGlobalVector(Receiver,draw.regions[i]);
+     capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.veilPass);
+    }
+    if(draw.scene.Relight)DrawResponse(capture,draw,0);
+    if(art)ArtInk(draw);
+    if(masked)EndFeatures();
+    if(mapped)shadows.Release(capture);
+    if(outline){
+     Ink(draw,inkPass,width*style.innerScale,style.innerOpacity,style.referenceHeight);
+     capture.SetGlobalVector(InkViewport,Vector4.zero);
+    }
+   }
+   if(hasGlass)foreach(var draw in draws){
+    if(draw.glass==null)continue;
+    draw.scene.Write(capture,draw,shadows,camera,early);
+    draw.BindFace(capture);
+    capture.SetGlobalFloat(FadeId,CharacterDetail.Fade(draw.distance,55,80));
+    for(int i=0;i<draw.paint.Length;i++)
+     if(draw.glass[i]){
+      if(draw.scene.Inline)capture.SetGlobalVector(Receiver,draw.regions[i]);
+     // Back wall first for tinted closed shells. Existing single-pane materials skip it.
+      if(draw.glassBack>=0)capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.glassBack);
+      capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.glassPass);
+     }
+   }
+   Surroundings.Clear(capture);
+   capture.SetGlobalFloat(FadeId,0);
+   capture.SetGlobalVector(FaceX,Vector4.zero);
+   capture.SetGlobalVector(FaceY,Vector4.zero);
+   capture.SetGlobalVector(FaceEyes,Vector4.zero);
+   ActorShadows.ClearKey(capture);
+   capture.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
+   if(external)capture.SetViewport(new Rect(0,0,visible.width,visible.height));
+   // In NV mode hand the visible pixels to EFT before its native image effects.
+   if(early)capture.Blit(visible,BuiltinRenderTextureType.CameraTarget,resolveMaterial,resolvePass);
+   lastFrame=Time.frameCount;return maps;
+  }
+  public void Resolve(RenderTexture dst){
+   var prev=RenderTexture.active;
+   RenderTexture temp=null;
+   try{
+    if(prefilter){
+     temp=RenderTexture.GetTemporary(visible.width,visible.height,0,RenderTextureFormat.ARGB32);
+     temp.filterMode=FilterMode.Bilinear;temp.wrapMode=TextureWrapMode.Clamp;
+     Graphics.Blit(visible,temp,prefilter,0);
+    }
+    Graphics.Blit(temp?temp:visible,dst,resolveMaterial,resolvePass);
+   }finally{RenderTexture.active=prev;if(temp)RenderTexture.ReleaseTemporary(temp);}
+  }
+  public bool Fits(int w,int h,int samples)=>visible&&visible.IsCreated()&&visible.width==w&&visible.height==h&&visible.antiAliasing==samples;
+  public void Dispose(){
+   if(camera){camera.RemoveCommandBuffer(CameraEvent.AfterForwardAlpha,capture);if(!external&&!early)camera.RemoveCommandBuffer(CameraEvent.AfterImageEffects,composite);}
+   if(camera&&hasGlass)camera.RemoveCommandBuffer(CameraEvent.BeforeForwardAlpha,glass);
+   if(camera)VeilMode(false);veil.Release();
+   glass.Release();capture.Release();composite.Release();
+   if(visible){visible.Release();Free(visible);}
+  }
+ }
+
+ sealed class Surface {
+  public SkinnedMeshRenderer skin;public Transform anchor,eyeL,eyeR,head;public Vector3 headUp,headRight;
+  public Vector4 restEyes;
+  // Recover the animated face basis from bind pose. Do not infer left and right
+  // from a deforming tangent, the camera, or a particular rig naming convention.
+  public void BindFace(CommandBuffer buffer){
+   Vector3 up=head?head.TransformDirection(headUp).normalized:skin.transform.up;
+   Vector3 right=head?head.TransformDirection(headRight).normalized:skin.transform.right;
+   buffer.SetGlobalVector(FaceX,right);
+   buffer.SetGlobalVector(FaceY,up);
+   buffer.SetGlobalVector(FaceEyes,restEyes);
+  }
+  public float distance;
+  public Surroundings scene;
+  public LidShade lids;
+  public float gain;
+  public bool host,preview,ink;public float wet=-1;public Mesh mesh;
+  public Material[] paint;public Vector4[] regions;
+  public Pen[] pens;public bool guided;
+  public List<int> features,fringe;public int featurePass,layerPass;
+  public int artGuide,artTrace;
+  public List<int> artSlots;
+  public List<int> lines,veils;public int linePass,veilPass,veilDepth;
+  public bool[] glass;public int glassPass,glassBack=-1;
+  public int[] sourceSlots;
+  public bool[] headSlots;
+  public float headWidth;
+  public void FitHead(Transform[] bones){
+   if(host||!anchor||!eyeL||!eyeR||!head)return;
+   var bind=mesh.bindposes;
+   int l=Array.IndexOf(bones,eyeL),r=Array.IndexOf(bones,eyeR);
+   if(l<0||r<0||l>=bind.Length||r>=bind.Length)return;
+   Vector3 center=((Vector3)bind[l].inverse.GetColumn(3)+(Vector3)bind[r].inverse.GetColumn(3))*.5f;
+   headSlots=new bool[paint.Length];
+   // Only receivers contained in the head volume use it. Combined
+   // face/body materials retain the full projection to avoid a neck seam.
+   for(int k=0;k<paint.Length;k++){
+    var b=mesh.GetSubMesh(k).bounds;
+    var v=b.center-center;
+    float radius=(b.extents+new Vector3(Mathf.Abs(v.x),Mathf.Abs(v.y),Mathf.Abs(v.z))).magnitude;
+    if(b.size.sqrMagnitude<.00001f||!(radius<.29f))continue;
+    headSlots[k]=true;
+    headWidth=Mathf.Max(headWidth,Mathf.Max(.46f,2.35f*radius));
+   }
+  }
+  public void Release(){foreach(var m in paint)Free(m);}
+ }
+ readonly Dictionary<SkinnedMeshRenderer,Surface> tracked=new Dictionary<SkinnedMeshRenderer,Surface>();
+ readonly List<SkinnedMeshRenderer> removed=new List<SkinnedMeshRenderer>();
+ readonly List<Surface> draws=new List<Surface>();
+ readonly Material screen;
+ readonly ActorShadows shadows;
+ readonly Profile environmentProfile;
+ readonly bool nativeLights;
+ readonly Profile sceneProfile;
+ readonly PmxPerformance.Layer[] paintLayers;
+ readonly string sceneVersion;
+ readonly string anchorName;
+ readonly int inkPass;
+ readonly bool bakedGuide;
+ readonly RoleSettings.Gaze gaze;
+ readonly RoleSettings.Outline outlineStyle;
+ readonly bool supportsFade;
+ public bool DistanceLod {get;set;}=true;
+ public float FaceFocus {get=>shadows.faceFocus;set=>shadows.faceFocus=Mathf.Clamp01(value);}
+ public static float LineStrength{get;private set;}=1;
+ static float Transmission=.72f;
+ public static void SetIllustration(float transmission,float lineScale){
+  Transmission=Mathf.Clamp01(transmission);
+  LineStrength=Mathf.Clamp(lineScale,0,2);
+  Shader.SetGlobalVector("_CBStyleSwitch",new Vector4(1,Mathf.Clamp01(transmission),LineStrength,0));
+ }
+ public float InkPixels { get;set; }
+ public void SetShadows(float strength,float softness,Vector3 light=default){
+  shadows.strength=Mathf.Clamp(strength,0,.7f);
+  shadows.softness=Mathf.Clamp01(softness);
+  shadows.overrideLight=light;
+ }
+ readonly float baseGain;
+ readonly Dictionary<Camera,View> views=new Dictionary<Camera,View>();
+ readonly List<Camera> stale=new List<Camera>();
+ readonly Plane[] planes=new Plane[6];
+ bool disposed;
+
+ float lastGain=1,lastFabric=.85f;
+ public int Count=>views.Count;
+ public int Targets=>tracked.Count;
+ public int Repairs{get;private set;}
+ public int LastHosts{get;private set;}
+ public int LastMaps{get;private set;}
+ public int LastSamples{get;private set;}
+ public int LastHeadMaps{get;private set;}
+ public int ShadowQuality {get=>shadows.quality;set=>shadows.quality=Mathf.Clamp(value,0,2);}
+ public bool LastShared {get;private set;}
+ public int LastDraws=>draws.Count;
+ public bool CanShadow=>shadows.Available;
+ public string Status{get;private set;}
+ public Portrait(Rig r,Shader s):this(r.P,s){
+  try{Track(r.Skin,null);}catch{Dispose();throw;}
+ }
+ public Portrait(Profile profile,Shader s){
+  if(!s||!s.isSupported)throw new Exception("Portrait shader unavailable");
+  baseGain=profile.studioGain>0?profile.studioGain:1.04f;
+  screen=new Material(s){hideFlags=HideFlags.HideAndDontSave};
+  bakedGuide=profile.bakedContour;
+  gaze=profile.art?.role?.gaze;
+  outlineStyle=profile.art?.role?.outline;
+  supportsFade=screen.HasProperty("_CBLodSupport");
+  inkPass=outlineStyle==null?-1:screen.FindPass(outlineStyle.pass);
+  InkPixels=outlineStyle?.width??0;
+  sceneProfile=profile;paintLayers=profile.art?.role?.performance?.surfaces;
+  sceneVersion=screen.GetTag("CBSceneResponse",false,"");
+  nativeLights=screen.GetTag("CBLightRig",false,"")=="1";
+  if(screen.GetTag("CBEnvironment",false,"")=="1")environmentProfile=profile;
+  anchorName=profile.root;shadows=new ActorShadows(screen);
+  if(screen.FindPass("VisiblePortrait")!=0||screen.FindPass("CompositePortrait")!=1||!screen.HasProperty("_Fabric")){
+   Dispose();throw new Exception("Portrait pass mismatch");
+  }
+ }
+ public void SetPreview(SkinnedMeshRenderer skin,bool state){if(tracked.TryGetValue(skin,out var found))found.preview=state;}
+ // Existing Portrait copies need the same updates as the source Toon materials.
+#if UNITY_EDITOR
+ public Vector4 ReadSurface(SkinnedMeshRenderer skin,int slot)=>InstancePaint(skin)[slot].GetVector("_CBMmd");
+#endif
+ internal Material[] InstancePaint(SkinnedMeshRenderer skin)=>tracked.TryGetValue(skin,out var entry)?entry.paint:null;
+ internal void UpdateInstanceMesh(SkinnedMeshRenderer skin){
+  if(tracked.TryGetValue(skin,out var entry))entry.mesh=skin.sharedMesh;
+ }
+ public void SetControl(RoleControl control,float value){
+  foreach(var surface in tracked.Values)
+   for(int i=0;i<surface.paint.Length;i++)
+    if(control.Matches(surface.sourceSlots[i]))control.Apply(surface.paint[i],value);
+ }
+ public void Track(SkinnedMeshRenderer skin,Material[] templates){
+  if(disposed||!skin||!skin.sharedMesh)return;
+  if(tracked.TryGetValue(skin,out var prior)){
+   if(prior.mesh==skin.sharedMesh)return;
+   prior.Release();tracked.Remove(skin);
+  }
+  var mats=skin.sharedMaterials;
+  if(mats.Length!=skin.sharedMesh.subMeshCount||mats.Length==0)throw new Exception("Material slot count");
+  var surface=new Surface{host=templates!=null,preview=Rig.IsPreview(skin.transform),skin=skin,mesh=skin.sharedMesh,sourceSlots=new int[mats.Length],paint=new Material[mats.Length]};
+  try{
+   for(int k=0;k<mats.Length;k++){
+    surface.sourceSlots[k]=k;
+    var src=mats[k];
+    if(!src)throw new Exception("Empty surface");
+    if(templates!=null){
+     if(!src.HasProperty("_Region"))throw new Exception("Unknown host material "+src.name);
+     int slot=Mathf.RoundToInt(src.GetFloat("_Region"));
+     if(slot<0||slot>=templates.Length)throw new Exception("Unknown region "+slot);
+     surface.sourceSlots[k]=slot;
+     src=templates[slot];
+    }
+    var mat=surface.paint[k]=new Material(screen.shader){hideFlags=HideFlags.HideAndDontSave};
+    mat.CopyPropertiesFromMaterial(src);
+    if(templates==null&&inkPass<0&&mat.HasProperty("_CBStrokeStyle")){
+     var zone=mat.GetVector("_CBStrokeStyle").x;
+     if(zone>.5f&&zone<7.5f&&(surface.artGuide=mat.FindPass("ArtInkGuide"))>=0&&
+        (surface.artTrace=mat.FindPass("ArtInkTrace"))>=0)
+      (surface.artSlots??=new List<int>()).Add(k);
+    }
+    if(mat.HasProperty("_CBLineColor")&&mat.GetVector("_CBLineColor").w>0&&(surface.linePass=mat.FindPass("TintedContour"))>=0)
+     (surface.lines??=new List<int>()).Add(k);
+    bool front=false;
+    if(templates==null&&mat.HasProperty("_CBFeatureRole")){
+     int region=Mathf.RoundToInt(mat.GetFloat("_CBFeatureRole"));
+     if(region>=1&&region<=6&&(surface.featurePass=mat.FindPass("BrowFeatures"))>=0
+         &&(surface.layerPass=mat.FindPass("BrowLayers"))>=0){
+      front=region==6;
+      if(front)(surface.fringe??=new List<int>()).Add(k);
+      else (surface.features??=new List<int>()).Add(k);
+     }
+    }
+    if(mat.HasProperty("_CBEyeWindow")&&(front||mat.GetVector("_CBEyeWindow").w>0||mat.GetVector("_CBVeilUV").z>0)
+       &&(surface.veilPass=mat.FindPass("SoftVeil"))>=0&&(surface.veilDepth=mat.FindPass("VeilDepth"))>=0)
+     (surface.veils??=new List<int>()).Add(k);
+    if(mat.HasProperty("_RainMaterial")&&mat.GetFloat("_RainMaterial")==6&&mat.FindPass("GlassPortrait")>=0){
+     if(surface.glass==null)surface.glass=new bool[mats.Length];
+     surface.glass[k]=true;
+     surface.glassPass=mat.FindPass("GlassPortrait");
+     surface.glassBack=mat.FindPass("GlassPortraitBack");
+    }
+    if(!mat.GetTexture("_View"))throw new Exception("Missing palette");
+    mat.SetFloat("_StudioGain",baseGain*lastGain);
+    mat.SetFloat("_Fabric",lastFabric);
+   }
+   var binding=templates==null?gaze:null;
+   var bones=skin.bones;
+   for(int i=0;i<bones.Length;i++){
+    var bone=bones[i];
+    if(!bone)continue;
+    string name=bone.name;
+    if(binding!=null?name==binding.head:name=="head"||name=="Base HumanHead"){
+     var binds=skin.sharedMesh.bindposes;
+     if(i<binds.Length){surface.head=bone;surface.headRight=binds[i].MultiplyVector(Vector3.right).normalized;surface.headUp=binds[i].MultiplyVector(Vector3.up).normalized;}
+    }
+    if(templates==null&&name==anchorName)surface.anchor=bone;
+    if(binding!=null?name==binding.left:name=="L_eye"||name=="eye_l"||name=="LeftEye"||name=="Eye.L")surface.eyeL=bone;
+    if(binding!=null?name==binding.right:name=="R_eye"||name=="eye_r"||name=="RightEye"||name=="Eye.R")surface.eyeR=bone;
+   }
+   surface.gain=baseGain*lastGain;
+   surface.regions=new Vector4[surface.paint.Length];
+   for(int i=0;i<surface.regions.Length;i++){
+    int slot=surface.sourceSlots[i],kind=-1;
+    if(paintLayers!=null)foreach(var layer in paintLayers)if(layer.slot==slot){kind=layer.kind;break;}
+    surface.regions[i]=RegionOf(surface.paint[i],kind);
+   }
+   surface.scene=new Surroundings(sceneProfile,skin,surface.host,nativeLights,environmentProfile!=null){Inline=sceneVersion=="2",OptOut=sceneVersion=="0"};
+   if(surface.eyeL&&surface.eyeR){
+    var inverse=skin.sharedMesh.bindposes;
+    int l=Array.IndexOf(bones,surface.eyeL),r=Array.IndexOf(bones,surface.eyeR);
+    if(l>=0&&r>=0&&l<inverse.Length&&r<inverse.Length){
+     Vector3 a=inverse[l].inverse.MultiplyPoint3x4(Vector3.zero),b=inverse[r].inverse.MultiplyPoint3x4(Vector3.zero);
+     surface.restEyes=(a+b)*.5f;surface.restEyes.w=Vector3.Distance(a,b)*.5f;
+    }
+   }
+   surface.FitHead(bones);
+   surface.ink=inkPass>=0 && templates==null && skin.sharedMesh.HasVertexAttribute(VertexAttribute.TexCoord5);
+   surface.guided=surface.ink||bakedGuide&&templates==null&&skin.sharedMesh.GetVertexAttributeDimension(VertexAttribute.TexCoord5)==4;
+   surface.pens=Array.ConvertAll(surface.paint,m=>Pen.Read(m,surface.guided));
+   tracked.Add(skin,surface);
+  }catch{surface.Release();throw;}
+ }
+ static void Free(Object v){if(!v)return;if(Application.isPlaying)Object.Destroy(v);else Object.DestroyImmediate(v);}
+ public void Configure(float gain,float fabric=1f){
+  if(disposed)return;
+  if(lastGain!=gain||lastFabric!=fabric){
+   lastGain=Mathf.Clamp(gain,.5f,1.5f);lastFabric=Mathf.Clamp01(fabric);
+   foreach(var item in tracked.Values){
+    item.gain=baseGain*lastGain;
+    foreach(var mat in item.paint){
+     mat.SetFloat("_StudioGain",item.gain*item.scene.Gain);
+     mat.SetFloat("_Fabric",lastFabric);
+    }
+   }
+  }
+ }
+ public void Weather(int manual,float rain){
+  foreach(var s in tracked.Values){
+   float wet=manual>=0?manual*.01f:(s.preview?0:rain);
+   if(Mathf.Abs(s.wet-wet)<.001f)continue;
+   s.wet=wet;
+   foreach(var mat in s.paint)if(mat.HasProperty("_Wet"))mat.SetFloat("_Wet",wet);
+  }
+ }
+ public void Contact(SkinnedMeshRenderer skin,WetFoot a,WetFoot b,float clock=-1){
+  if(!tracked.TryGetValue(skin,out var s))return;
+  var planes=new Vector4(a.plane,b.plane,clock,0);
+  foreach(var mat in s.paint){
+   mat.SetVector("_CBPlanes",planes);
+   mat.SetVector("_CBLeft",a.Marks);
+   mat.SetVector("_CBRight",b.Marks);
+  }
+ }
+ public void Tick(){
+  stale.Clear();
+  foreach(var pair in thermal)if(!pair.Key||!pair.Key.isActiveAndEnabled)stale.Add(pair.Key);
+  foreach(var pair in views)if(!pair.Key||Time.frameCount-pair.Value.lastFrame>3)stale.Add(pair.Key);
+  foreach(var key in stale)Detach(key);
+  removed.Clear();
+  foreach(var pair in tracked){
+   var s=pair.Key;
+   if(!s||s.sharedMesh!=pair.Value.mesh||(pair.Value.host&&!s.gameObject.activeInHierarchy))removed.Add(s);
+  }
+  foreach(var key in removed){tracked[key].Release();tracked.Remove(key);}
+  if(tracked.Count==0&&(views.Count>0||thermal.Count>0))DetachAll();
+ }
+ // Composite contracts are opt-in. A custom final filter cannot be run over
+ // pixels belonging to a different shader. Older bundles predate the tag.
+ enum Composite { Private, PremulRGB, PremulRGBA }
+ Composite contract;
+ public void SetCompositeContract(uint bundleCrc){
+  string tag=screen.GetTag("CBComposite",false,"");
+  if(tag=="PremulRGB")contract=Composite.PremulRGB;
+  else if(tag=="PremulRGBA")contract=Composite.PremulRGBA;
+  else if(tag==""){
+   switch(bundleCrc){
+    // Audited SPT bundle revisions with an unfiltered RGB source-over pass.
+    case 0x3bb343c2: case 0x1c108666: case 0x5f1731f5: case 0x6dfd0c35:
+     contract=Composite.PremulRGB;break;
+    case 0x28dd5a80:contract=Composite.PremulRGBA;break;
+    default:contract=Composite.Private;break;
+   }
+  }else contract=Composite.Private;
+ }
+ // One batch per camera traversal. A follower owns no render target or resolve.
+ // Share only adjacent compatible passes to preserve the order of other filters.
+ public sealed class Batch {
+  internal Portrait leader;
+  public bool LocalComposite=true;
+  readonly Plane[] frustum=new Plane[6];
+  internal PortraitInput input;
+  Camera camera;
+  internal Plane[] Frustum(Camera cam,int width,int height){
+   if(camera!=cam){
+    Reset();
+    input=new PortraitInput(cam,width,height,LocalComposite);
+    GeometryUtility.CalculateFrustumPlanes(cam,frustum);
+    camera=cam;
+   }
+   return frustum;
+  }
+  public int Groups {get;internal set;}
+  public int Active {get;internal set;}
+  public void Reset(){leader=null;camera=null;Groups=Active=0;}
+ }
+ public bool ReadWork(Camera cam,out long bytes,out int pixels){
+  bytes=0;pixels=0;
+  if(!views.TryGetValue(cam,out var view)||view.lastFrame!=Time.frameCount)return false;
+  bytes=view.Bytes;pixels=view.Pixels;return true;
+ }
+ public bool HasView(Camera cam)=>views.ContainsKey(cam);
+ public RenderTexture LensTarget(Camera cam){
+  if(disposed||contract!=Composite.PremulRGBA||!views.TryGetValue(cam,out var view)||
+     view.early||view.external||view.lastFrame!=Time.frameCount||!view.Fits(cam.pixelWidth,cam.pixelHeight,1))return null;
+  // The fitted eyewear can extend outside the skinned character bounds.
+  view.Full();
+  return view.SurfaceTexture;
+ }
+ public void Prepare(Camera cam){Prepare(cam,0,0);}
+ public bool Prepare(Camera cam,int inputWidth,int inputHeight)=>PrepareBatched(cam,inputWidth,inputHeight,null);
+ public bool PrepareBatched(Camera cam,int inputWidth,int inputHeight,Batch batch){
+  return PrepareCamera(cam,inputWidth,inputHeight,batch,Vision.Visible);
+ }
+ public int LastLocalLights{get;private set;}
+ public bool PrepareCamera(Camera cam,int inputWidth,int inputHeight,Batch batch,Vision mode){
+  LastLocalLights=0;
+  LastShared=false;LastHeadMaps=LastMaps=LastHosts=0;draws.Clear();Status="unsupported camera";
+  if(disposed||!cam)return false;
+  var boundsPlanes=batch?.Frustum(cam,inputWidth,inputHeight)??planes;
+  var input=batch==null?new PortraitInput(cam,inputWidth,inputHeight,false):batch.input;
+  if(!input.valid){Detach(cam);return false;}
+  int w=input.width,h=input.height,samples=input.samples;
+  bool external=input.external;
+  if(batch==null)GeometryUtility.CalculateFrustumPlanes(cam,planes);
+  foreach(var item in tracked.Values){
+   var s=item.skin;
+   if(!s||!s.enabled||!s.gameObject.activeInHierarchy||s.sharedMesh!=item.mesh||s.forceRenderingOff||s.shadowCastingMode==ShadowCastingMode.ShadowsOnly)continue;
+   if((input.mask&(1<<s.gameObject.layer))==0||!GeometryUtility.TestPlanesAABB(boundsPlanes,s.bounds))continue;
+   item.distance=DistanceLod&&!item.preview&&item.anchor?CharacterDetail.Distance(cam,item.anchor.position):0;
+   // Toon remains in the scene, including its depth and shadow-caster passes.
+   if(supportsFade&&item.distance>=80)continue;
+   if(item.host)LastHosts++;
+   draws.Add(item);
+  }
+  if(w<=0||h<=0||draws.Count==0){Status=draws.Count==0?"no visible target":"empty input";Detach(cam);return false;}
+  if(mode==Vision.Thermal)return RecordHeat(cam);
+  ClearHeat(cam);
+  bool early=mode==Vision.Night;
+  // The art pass includes both the silhouette and internal boundaries.
+  // Do not darken the same pixels a second time with the legacy screen filter.
+  bool artOnly=draws[0].artSlots!=null&&View.SupportsArt(samples);
+  if(artOnly)foreach(var draw in draws)if(draw.artSlots==null){artOnly=false;break;}
+  var paint=artOnly?screen:ResolvePaint();
+  bool share=!early&&!artOnly&&batch!=null&&contract!=Composite.Private&&samples==1;
+  if(share)foreach(var draw in draws)
+   if(draw.glass!=null||draw.veils!=null||draw.distance>55){share=false;break;}
+  View current=null;
+  var leader=batch?.leader;
+  bool append=share&&leader!=null&&leader!=this&&leader.contract==contract&&
+   leader.views.TryGetValue(cam,out current)&&current.lastFrame==Time.frameCount&&
+   current.external==external&&current.Fits(w,h,samples);
+  if(append)Detach(cam);
+  else{
+   if(views.TryGetValue(cam,out current)&&(!current.Fits(w,h,samples)||current.external!=external||current.early!=early||current.artOnly!=artOnly)){Detach(cam);current=null;}
+   if(current==null)views.Add(cam,current=new View(cam,w,h,samples,paint,external,paint==screen?1:0,!artOnly&&contract==Composite.Private?edge:null,early){artOnly=artOnly});
+   else if(current.Repair())Repairs++;
+  }
+  var area=input.Full;
+  if(input.local&&contract!=Composite.Private){
+   for(int i=0;i<draws.Count;i++){
+    var bounds=draws[i].skin.bounds;
+    var rect=input.Project(bounds);
+    area=i==0?rect:PortraitInput.Union(area,rect);
+    if(area.width*area.height>=w*h*.8f)break;
+   }
+  }
+  current.Region(area,append);
+  LastMaps=current.Record(draws,shadows,inkPass,Mathf.Clamp(InkPixels,0,outlineStyle?.maximum??0),outlineStyle,append,edge);
+  foreach(var draw in draws)LastLocalLights=Mathf.Max(LastLocalLights,draw.scene.Selected);
+  LastHeadMaps=current.detailMaps;LastSamples=samples;
+  if(batch!=null){
+   batch.Active++;
+   if(!append){batch.Groups++;batch.leader=share?this:null;}
+  }
+  LastShared=append;
+  Status=early?"night input":append?(external?"shared external":"shared native"):(external?"external":"native");
+  return true;
+ }
+ public bool CompositeTo(Camera cam,RenderTexture dst,int w,int h){
+  if(disposed||!cam||!dst||!dst.IsCreated()||!views.TryGetValue(cam,out var v)||v.early||!v.external||v.lastFrame!=Time.frameCount||!v.Fits(w,h,1))return false;
+  v.Resolve(dst);return true;
+ }
+ public void Detach(Camera cam){ClearHeat(cam);ClearView(cam);}
+ void ClearView(Camera cam){if(views.TryGetValue(cam,out var v)){v.Dispose();views.Remove(cam);}}
+ void DetachAll(){stale.Clear();foreach(var k in thermal.Keys)stale.Add(k);foreach(var k in stale)ClearHeat(k);foreach(var v in views.Values)v.Dispose();views.Clear();}
+ public void Dispose(){
+  if(disposed)return;disposed=true;
+  DetachAll();foreach(var item in tracked.Values)item.Release();tracked.Clear();Free(edge);edge=null;Free(screen);
+ }
+}
+}

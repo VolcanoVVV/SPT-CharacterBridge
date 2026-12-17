@@ -1,0 +1,58 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9ecdd27c525762841b08c2f46088bb63, type: 3}
+  m_Name: Matte Black 40D
+  m_EditorClassIdentifier: 
+  hosieryType: 2
+  surface: 0
+  knit: 0
+  garment: 0
+  functional: 0
+  denier: 40
+  baseColor: {r: 0.078431375, g: 0.07058824, b: 0.101960786, a: 1}
+  opacity: 1
+  skinTransmission: 0.94
+  fabricDensity: 1
+  roughness: 0.91
+  smoothness: 0.16279995
+  specularIntensity: 0.11
+  sheenIntensity: 0.092
+  highlightWidth: 0.57
+  microNormalStrength: 0.43
+  fiberScale: 725
+  fiberDensity: 0.985
+  fiberDirection: 0
+  knitNormalStrength: 0.38
+  knitScale: 305
+  meshHoleSize: 1
+  meshYarnWidth: 0.16
+  laceMask: {fileID: 0}
+  ribScale: 86
+  pattern: 0
+  patternMask: {fileID: 0}
+  patternColor: {r: 0.21, g: 0.12, b: 0.17, a: 1}
+  patternScale: 24
+  patternContrast: 0.75
+  patternUV: {x: 1, y: 1, z: 0, w: 0}
+  backSeam: 0
+  cubanHeel: 0
+  reinforcedToe: 0
+  convertibleOpen: 0
+  seamWidth: 0.0025
+  bandWidth: 0.04
+  stretchAmount: 0.48
+  wetness: 0
+  wetnessResponse: 0.71
+  dropletDensity: 0.72489995
+  dropletSize: 0.4761
+  wetSpecular: 0.16880001
+  flowSpeed: 0.16599995

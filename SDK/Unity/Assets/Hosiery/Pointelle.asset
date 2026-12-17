@@ -1,0 +1,58 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9ecdd27c525762841b08c2f46088bb63, type: 3}
+  m_Name: Pointelle
+  m_EditorClassIdentifier: 
+  hosieryType: 5
+  surface: 0
+  knit: 5
+  garment: 2
+  functional: 5
+  denier: 126
+  baseColor: {r: 0.32941177, g: 0.2627451, b: 0.29803923, a: 1}
+  opacity: 1
+  skinTransmission: 0
+  fabricDensity: 1.32
+  roughness: 0.82
+  smoothness: 0.2456
+  specularIntensity: 0.14
+  sheenIntensity: 0.16
+  highlightWidth: 0.57
+  microNormalStrength: 0.4
+  fiberScale: 577
+  fiberDensity: 1.0682
+  fiberDirection: 0
+  knitNormalStrength: 0.82
+  knitScale: 91
+  meshHoleSize: 1
+  meshYarnWidth: 0.16
+  laceMask: {fileID: 0}
+  ribScale: 86
+  pattern: 0
+  patternMask: {fileID: 0}
+  patternColor: {r: 0.21, g: 0.12, b: 0.17, a: 1}
+  patternScale: 24
+  patternContrast: 0.75
+  patternUV: {x: 1, y: 1, z: 0, w: 0}
+  backSeam: 0
+  cubanHeel: 0
+  reinforcedToe: 0
+  convertibleOpen: 0
+  seamWidth: 0.0025
+  bandWidth: 0.04
+  stretchAmount: 0.48
+  wetness: 0
+  wetnessResponse: 0.88
+  dropletDensity: 0.77979994
+  dropletSize: 0.5022
+  wetSpecular: 0.19760002
+  flowSpeed: 0.20199996

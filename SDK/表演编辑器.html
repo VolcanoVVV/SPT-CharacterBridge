@@ -1,0 +1,134 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>角色表演编辑器 · CharacterBridge</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.65 "Segoe UI","Microsoft Yahei",sans-serif;background:#10141d;color:#edf2f8}
+main{max-width:1270px;padding:32px 4%;margin:auto}h1{margin:4px 0;font-size:28px}small{color:#84dacf;letter-spacing:.15em}
+p,aside{color:#aebbd0}aside{padding:10px;background:#192338}input,button,select,textarea{font:inherit;color:inherit;border:1px solid #45546a;padding:6px 10px;border-radius:6px;background:#1b273b}
+input[type=number]{width:100px}input[type=range]{width:150px}button{cursor:pointer}button.active,#save{background:#83e6d3;color:#142322}
+button:disabled{opacity:.4}nav,header{display:flex;gap:10px;flex-wrap:wrap;align-items:center}nav{position:sticky;top:0;padding:16px 0;background:#10141d;z-index:1}
+#msg{flex:1;font-size:14px;color:#f1cf9b}section{overflow:auto}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #2a3549;padding:8px;text-align:left}
+td:first-child{color:#92b2db}th{font-size:13px;font-weight:500;color:#98b2c8}label{display:inline-flex;gap:9px;align-items:center;margin:5px}textarea{width:100%;min-height:320px;font:14px/1.7 Consolas,monospace}
+.panel{padding:15px;margin:10px 0;border-radius:8px;background:#161e2c}b{color:#8be3d0}a{color:#8be3d0}
+</style><main>
+<small>CHARACTERBRIDGE / PMX　0.8.50</small><h1>角色表演编辑器</h1>
+<p>扫描后依次选择工程根目录的 PerformancePlan.json 与 Audit 文件夹里的 Source.json。数据只在本机浏览器内处理。</p>
+<header><label>配方<input type="file" id="plan" accept=".json"></label><label>原件清单<input type="file" id="source" accept=".json"></label><span id="msg">等待选择两份 JSON</span><button id="save" disabled>下载表演配方</button></header>
+<nav></nav><section></section><p>将下载文件保存为工程根目录的 PerformancePlan.json，保留原配方备份。执行「构建角色」和「回读验证」后再更新客户端与服务端。仅重新打包不会重新解析配方。</p>
+<script>
+"use strict";
+const $=s=>document.querySelector(s),root=$("section"),say=s=>$("#msg").textContent=s;
+let plan,source,tab=0,commit=()=>{};
+function el(parent,tag,text){let e=document.createElement(tag);if(text!=null)e.textContent=text;parent.append(e);return e}
+function btn(p,text,fn){let e=el(p,'button',text);e.onclick=()=>{try{fn()}catch(x){say(x.message)}};return e}
+function field(p,label,o,k,min,max,step=.01){
+ let z=el(p,'label',label),e=el(z,"input");e.type='number';e.min=min;e.max=max;e.step=step;e.value=o[k];
+ e.onchange=()=>{if(e.value===''||!e.checkValidity()){say(label+' 范围为 '+min+' 至 '+max);e.value=o[k]}else o[k]=Number(e.value)};return e}
+function choose(p,o,k,list){
+ let e=el(p,'select');for(const [v,name] of list)e.add(new Option(name,v));e.value=o[k];e.onchange=()=>o[k]=typeof o[k]==='number'?+e.value:e.value;return e}
+function table(words){const t=el(root,'table'),tr=el(t,'tr');for(const w of words.split(' '))el(tr,'th',w);return t}
+function cell(r,v){return el(r,'td',v)}
+const kinds=['基础','面部','头发','眼睛','皮肤','丝袜','金属','织物'];
+function ok(v,msg){if(!v)throw Error(msg)}
+function render(){
+ commit=()=>{};root.replaceChildren();$("nav").replaceChildren();
+ ['数据清单','表情与视线','物理','高级材质','动作曲线','流光与星点','空间粒子','完整配方'].forEach((s,i)=>{
+  const b=btn($('nav'),s,()=>{commit();tab=i;render()});if(tab===i)b.className='active'
+ });
+ const names=source.morphs.map(m=>[m.id,m.id+' · '+m.name+' / '+m.type]);
+ if(tab===0){
+  el(root,'aside','源骨 '+source.skeleton.length+'　形变 '+source.morphs.length+'　刚体 '+source.bodies.length+'　约束 '+source.joints.length+'　软体 '+source.softBodies);
+  const f=el(root,'input');f.placeholder="编号、类型、别名或原名";f.style.width="100%";const t=table('编号 原名 英文或别名 类型 数据条数');
+  for(const m of source.morphs){let r=el(t,'tr');[m.id,m.name,m.alias||m.english,m.type,m.count].forEach(x=>cell(r,x))}
+  f.oninput=()=>Array.from(t.rows).slice(1).forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(f.value.toLowerCase()))
+ }else if(tab===1){
+  el(root,'aside','同一表情可混合眉毛、眼睑、瞳孔、口型和材质。增益建议从 0.2 开始。使用原 PMX 编号，重名形变独立保留。');
+  choose(root,plan,'blink',[[-1,'禁用备用眨眼'],...names]);
+  for(const [i,k] of ['左眼骨','右眼骨'].entries())field(root,k,plan.eyes,i,-1,source.skeleton.length-1,1);
+  plan.emotions.forEach((e,n)=>{
+   const box=el(root,'div');box.className='panel';el(box,'b',e.name+'　'+e.id+'　');
+   btn(box,'添加分量',()=>{e.targets.push({index:0,gain:.4});render()});
+   btn(box,'删除表情',()=>{plan.emotions.splice(n,1);render()});
+   e.targets.forEach((row,j)=>{let p=el(box,'div');choose(p,row,'index',names);field(p,'增益',row,'gain',-8,8);btn(p,'移除',()=>{e.targets.splice(j,1);render()})});
+  });
+  btn(root,'新表情',()=>{let id=prompt('配置键，例如 shy');if(!id)return;ok(/^[a-z][a-z0-9_]{0,30}$/i.test(id)&&!plan.emotions.some(e=>e.id===id),'配置键无效或重复');let name=prompt('中文名称');if(name){plan.emotions.push({id,name,targets:[]});render()}});
+ }else if(tab===2){
+  const label=el(root,'label','启用次级运动'),toggle=el(label,'input');toggle.type='checkbox';toggle.checked=plan.physics;toggle.onchange=()=>plan.physics=toggle.checked;
+  el(root,'aside','保留静态体作碰撞参考。动态骨按质量、角阻尼、关节限角和扭簧估算，重叠驱动需要在物理清单中复查。');
+  const t=table('编号 绑定骨 刚体 质量 角阻尼 模式 处理');
+  for(const r of source.bodies){
+   const tr=el(t,'tr');[r.id,r.bone,r.names[0],r.mass.toFixed(3),r.angular.toFixed(2),['静态','动态','混合'][r.mode]].forEach(x=>cell(tr,x));
+   if(!r.mode)continue;
+   const zone=cell(tr),override=plan.overrides.find(o=>o.body===r.id);
+   const state={mode:plan.excludeBodies.includes(r.id)?'禁用':override?'定制':'自动'};
+   const input=choose(zone,state,'mode',['自动','定制','禁用'].map(x=>[x,x]));
+   input.onchange=()=>{plan.overrides=plan.overrides.filter(o=>o.body!==r.id);plan.excludeBodies=plan.excludeBodies.filter(x=>x!==r.id);
+    if(input.value==='禁用')plan.excludeBodies.push(r.id);
+    if(input.value==='定制')plan.overrides.push({body:r.id,group:'Hair',frequency:3.5,damping:.72,degrees:15,inertia:.3});render()};
+   if(override){
+    choose(zone,override,'group',Object.entries({Hair:'发束',Fringe:'刘海',Side:'侧发',Skirt:'裙摆',Strap:'带子',Ribbon:'飘带',Metal:'金属',Coat:'披风',Sleeve:'袖口',Tail:'尾巴'}));
+    field(zone,'Hz',override,'frequency',.1,14);field(zone,'阻尼比',override,'damping',.01,.99);
+    field(zone,'限角',override,'degrees',.1,80);field(zone,'惯性',override,'inertia',0,2)
+   }
+  }
+ }else if(tab===3){
+  el(root,'aside','基础保持原着色，其他模式附加专属光照。强度 0 关闭。流速可为负值。面部可使用 Input/角色编号/FaceSDF.png。');
+  let t=table('槽位 原名 材质类型 强度 流速');
+  for(const s of plan.materials){let r=el(t,'tr');cell(r,s.index);cell(r,s.name);choose(cell(r),s,'kind',kinds.map(x=>[x,x]));field(cell(r),'',s,'power',0,2);field(cell(r),'',s,'flow',-4,4)}
+ }else if(tab===4){
+  field(root,'循环秒数',plan,'period',.1,300);
+  el(root,'aside','目标可填标准关节名、原骨编号或表情键（如 em_joy，此时曲线值为 0 到 1）。动作 0 为待机，-1 持续，正整数为指定动作。曲线为时间比例与旋转角度交替排列，首尾角度相等。');
+  const checks=[];
+  plan.tracks.forEach((s,i)=>{
+   const p=el(root,'div');p.className='panel';let t=el(p,'input');t.value=s.target;
+   t.onchange=()=>s.target=/^\d+$/.test(t.value)?Number(t.value):t.value;
+   field(p,'动作',s,'action',-1,255,1);['X','Y','Z'].forEach((v,k)=>field(p,v,s.axis,k,-1,1));
+   let keys=el(p,'input');keys.style.width='90%';keys.value=s.keys.join(', ');
+   const read=()=>{let a=keys.value.split(',').map(x=>x.trim()===''?NaN:Number(x));ok(a.length>=4&&a.length%2===0&&a[0]===0&&a[a.length-2]===1&&a[1]===a[a.length-1]&&a.every((x,j)=>isFinite(x)&&(j%2?Math.abs(x)<=70:j===0||x>a[j-2])),'第 '+(i+1)+' 条曲线无效');s.keys=a};
+   keys.onchange=()=>{try{read()}catch(e){say(e.message)}};checks.push(read);
+   btn(p,'移除',()=>{plan.tracks.splice(i,1);render()})
+  });
+  commit=()=>checks.forEach(x=>x());
+  btn(root,'添加曲线',()=>{commit();plan.tracks.push({target:'head',axis:[0,1,0],action:0,keys:[0,0,.5,3,1,0]});render()})
+ }else if(tab===5){
+  el(root,'aside','按原始材质编号选择区域。表面星点随 UV 移动。相同槽位同时触发多项时，列表中最后一项生效。');
+  plan.effects.forEach((s,i)=>{
+   let p=el(root,'div');p.className='panel';choose(p,s,'slot',[[-1,'关闭'],...plan.materials.map(m=>[m.index,m.index+' · '+m.name])]);
+   field(p,'动作',s,'action',-1,255,1);field(p,'速度',s,'speed',-8,8);field(p,'波幅',s,'wave',0,2);field(p,'星点',s,'spark',0,3);
+   ['红','绿','蓝'].forEach((v,k)=>field(p,v,s.color,k,0,4));btn(p,'移除',()=>{plan.effects.splice(i,1);render()})
+  });
+  btn(root,'增加特效',()=>{plan.effects.push({slot:-1,action:0,speed:1,wave:.12,spark:.5,color:[.1,.4,1]});render()})
+ }else if(tab===6){
+  el(root,'aside','挂点可指定标准骨名称或原始 PMX 骨编号。位置和半径以米为单位，动作 0 表示待机，-1 持续显示。最多 8 组，每组最多 128 个粒子。');
+  plan.emitters=plan.emitters||[];
+  plan.emitters.forEach((s,i)=>{
+   const p=el(root,'div');p.className='panel';el(p,'b','挂点 ');let t=el(p,'input');t.value=s.anchor;
+   t.onchange=()=>s.anchor=/^\d+$/.test(t.value)?Number(t.value):t.value;
+   field(p,'动作',s,'action',-1,255,1);field(p,'数量',s,'count',1,128,1);field(p,'种子',s,'seed',0,65535,1);
+   field(p,'半径',s,'radius',.001,2,.001);field(p,'大小',s,'size',.0002,.08,.0001);field(p,'速度',s,'speed',-4,4);
+   ['X','Y','Z'].forEach((n,j)=>field(p,n,s.offset,j,-2,2));['红','绿','蓝'].forEach((n,j)=>field(p,n,s.color,j,0,4));
+   btn(p,'移除',()=>{plan.emitters.splice(i,1);render()})
+  });
+  btn(root,'添加粒子',()=>{ok(plan.emitters.length<8,'已达 8 组上限');plan.emitters.push({anchor:'spine_03',offset:[0,0,0],seed:123,count:24,radius:.35,size:.01,speed:.25,color:[.28,.62,1],action:0});render()})
+ }else{
+  let e=el(root,'textarea');e.value=JSON.stringify(plan,null,2);
+  commit=()=>{let a=JSON.parse(e.value);ok(a.source===source.sha256&&a.version===1,'源模型不一致');for(let k of ['eyes','materials','effects','tracks','emotions','overrides','excludeBodies'])ok(Array.isArray(a[k]),k+' 格式无效');plan=a}
+ }
+}
+$("#plan").onchange=$("#source").onchange=async()=>{
+ try{
+  $("#save").disabled=true;root.replaceChildren();$('nav').replaceChildren();
+  const selected=[$("#plan").files[0],$("#source").files[0]];
+  if(!selected.every(Boolean)){say("请选择另一份文件");return}
+  const a=await Promise.all(selected.map(async f=>JSON.parse((await f.text()).replace(/^\uFEFF/,''))));
+  plan=a.find(x=>x.emotions&&x.source);source=a.find(x=>x.skeleton&&x.sha256);
+  ok(plan&&source&&plan.source===source.sha256,'需要同一模型的配方和扫描清单');
+  tab=0;render();say('源模型校验通过 · '+source.sha256.slice(0,12));$("#save").disabled=false
+ }catch(e){say(e.message)}
+};
+$("#save").onclick=()=>{
+ try{
+  commit();let a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(plan,null,2)],{type:'application/json'}));
+  a.href=url;a.download='PerformancePlan.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);say('已生成配方，请保存到项目根目录')
+ }catch(e){say(e.message)}
+};
+</script></html>

@@ -1,0 +1,62 @@
+[
+  {
+    "type": "top",
+    "suiteId": "__RecordPrefix__1",
+    "outfitId": "__RecordPrefix__2",
+    "topId": "__RecordPrefix__3",
+    "handsId": "__RecordPrefix__4",
+    "topBundlePath": "volcano___roleid__/top.bundle",
+    "handsBundlePath": "volcano___roleid__/hands.bundle",
+    "side": [
+      "Usec",
+      "Bear"
+    ],
+    "traderId": "5ac3b934156ae10c4430e83c",
+    "loyaltyLevel": 1,
+    "profileLevel": 1,
+    "standing": 0,
+    "currencyId": "5449016a4bdc2d6f028b456f",
+    "price": 1,
+    "questRequirements": [],
+    "achievementRequirements": [],
+    "locales": {
+      "ch": {
+        "name": "__RoleLabel__ 上衣",
+        "description": "上衣与第一人称双臂。建议搭配同系列头部和下装。"
+      },
+      "en": {
+        "name": "__RoleID__ - Upper",
+        "description": "Jacket and first-person sleeves."
+      }
+    }
+  },
+  {
+    "type": "bottom",
+    "suiteId": "__RecordPrefix__5",
+    "outfitId": "__RecordPrefix__6",
+    "bottomId": "__RecordPrefix__7",
+    "bottomBundlePath": "volcano___roleid__/bottom.bundle",
+    "side": [
+      "Usec",
+      "Bear"
+    ],
+    "traderId": "5ac3b934156ae10c4430e83c",
+    "loyaltyLevel": 1,
+    "profileLevel": 1,
+    "standing": 0,
+    "currencyId": "5449016a4bdc2d6f028b456f",
+    "price": 1,
+    "questRequirements": [],
+    "achievementRequirements": [],
+    "locales": {
+      "ch": {
+        "name": "__RoleLabel__ 下装",
+        "description": "配套下装与鞋。"
+      },
+      "en": {
+        "name": "__RoleID__ - Lower",
+        "description": "Matching lower outfit and shoes."
+      }
+    }
+  }
+]

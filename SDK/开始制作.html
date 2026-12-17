@@ -1,0 +1,53 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>角色制作起步 · CharacterBridge</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1140px;padding:26px 20px 50px;background:#f3f5f7;color:#192d3b;font:15px/1.7 "Microsoft YaHei",sans-serif}header{padding:25px 30px;background:#132e3c;color:white;border-radius:12px}small{color:#81e4d6;letter-spacing:.16em}h1,h2,h3,p{margin:5px 0 10px}h1{font-size:28px}h2{font-size:19px}h3{font-size:16px}section{background:#fff;margin:15px 0;padding:20px 24px;border-radius:10px}nav,article{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}aside{display:grid;grid-template-columns:1fr 1fr;gap:12px 19px}label{display:block;min-width:0}input{display:block;width:100%;margin-top:4px;border:1px solid #acbbc5;border-radius:5px;font-size:14px;padding:10px}button,a{font:inherit;color:#056358;font-weight:bold;cursor:pointer;text-decoration:none}button{background:#d9f5ee;border:0;border-radius:6px;padding:5px 12px}button:disabled{color:#829187;cursor:default}pre{background:#eff4f6;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.6 Consolas,monospace;padding:14px}code{background:#e5edf1;padding:2px 4px}summary{cursor:pointer;font-weight:bold}#hint{color:#913d20}ol{padding-left:23px}li{margin:7px 0}@media(max-width:660px){aside{grid-template-columns:1fr}section{padding:15px}}
+</style>
+<header><small>CHARACTERBRIDGE　/　中文开发套件　0.8.62</small><h1>从 PMX 到第一个角色包</h1>适用 SPT 4.1.6、EFT 40743 和 Windows。每名角色使用一份独立解压的源码包。此页仅生成命令，路径留在本机。<p><a href="Docs/通用透眉.md">通用透眉 2.0 与角色 F12 参数</a></p><p><a href="Docs/三场景光照.md">三场景光照与角色工坊</a></p><p><a href="Docs/注视与动作恢复.md">镜头注视、背负模型与动作恢复</a></p><p><a href="Docs/通用装备适配.md">通用装备适配 2.0 开发说明</a></p><p><a href="Docs/手部接触与动作重定向.md">手部接触与动作重定向 2.0</a></p></header>
+<section><nav><h2>01　填写工具路径</h2><a href="Mapping.html" target="_blank">打开骨骼映射编辑器 ↗</a></nav>
+<p>在解压后包含 Kit.ps1 的文件夹打开 PowerShell 7。安装 .NET 10 SDK、SPT 和 WTT-ServerCommonLib。使用下方示例格式，将路径替换为本机实际位置，不要加引号。</p>
+<aside>
+<label>角色编号（发布后保持不变）<input id="id" value="Nova01" spellcheck="false"></label>
+<label>PMX 文件<input id="pmx" placeholder="D:\模型\人物.pmx"></label>
+<label>Blender 5.3 程序<input id="blend" placeholder="D:\Blender 5.3\blender.exe"></label>
+<label>Unity 2022.3.43f1 编辑器<input id="unity" placeholder="D:\Unity\2022.3.43f1\Editor\Unity.exe"></label>
+<label>包含 EscapeFromTarkov.exe 的目录<input id="game" placeholder="D:\SPT"></label>
+</aside><p id="hint" role="status"></p>
+<article><strong>每次新开终端先执行</strong><button data-copy="env">复制路径设置</button></article><pre id="env"></pre>
+</section>
+<section><article><h2>02　扫描并核对映射</h2><button data-copy="scan">复制扫描命令</button></article>
+<pre id="scan">.\Kit.ps1 -步骤 扫描 -角色 $id -模型 $pmx</pre>
+<p><a href="表演编辑器.html">打开表演编辑器 ↗</a> · 扫描后选中 PerformancePlan.json 和 Audit/Source.json，检查表情混合、物理、材质、动作与特效。修改配方后执行构建。<a href="Docs/角色表演.md">阅读说明</a></p>
+<p>打开 <a href="Mapping.html">Mapping.html</a>，同时选中项目根目录的 Mapping.json 和 Inspection.json。检查 52 个关节、左右手、材质分件和透明层。下载后将新映射保存回根目录，建议先备份已有映射。仅 spine_03 可留空插值。</p>
+</section>
+<section><article><h2>03　首次构建</h2><button data-copy="build">复制构建命令</button></article>
+<pre id="build">.\Kit.ps1 -步骤 构建 -角色 $id -模型 $pmx</pre>
+<p>看到 <code>KIT VALIDATION PASS</code> 后核对角色编号。在 Build 中对照 Toon.png、Portrait.png 和 Outline.png。先处理所有 REVIEW 提示再发布，尤其要检查手部位置和挂件。</p>
+</section>
+<section><h2>04　调出发束与衣领的层次</h2>
+<ol><li>用 Unity 打开此副本下的 Unity 文件夹，选择 <code>Assets/Recipes/角色编号/Recipe.asset</code>。点击「渲染风格与贴图 / 材质工作室」。</li>
+<li>自动识别贴图，选择「混合光照 / 明日方舟：终末地」。逐槽核对部位，特别是头发、眼睛和皮肤。眼睛默认不加几何线。</li>
+<li>先将几何线宽增减保留为 0。需要局部收线时，给对应槽位指定线宽图，关闭 sRGB 并启用读写。红通道黑色收线，白色保留。顶点稀疏处优先用内线贴图。</li>
+<li>检查正面与左右侧面的草稿预览，点击「保存并为此角色启用风格」。退出该 Unity 工程后重打包。更改 PMX 或 Mapping.json 后请回到第 3 步。</li></ol>
+<article><strong>只调整 Unity 配方或已导出的参数</strong><button data-copy="repack">复制重打包命令</button></article>
+<pre id="repack">.\Kit.ps1 -步骤 重打包 -角色 $id</pre>
+</section>
+<section><article><h2>05　单独回读与交付</h2><button data-copy="verify">复制验证命令</button></article>
+<pre id="verify">.\Kit.ps1 -步骤 验证 -角色 $id</pre>
+<p>Build 目录中的角色服务端包和客户端包分别检查。首次注册或更改注册数据还要做隔离服测试。再进游戏检查转身、换装、动作、透明层和第一人称。测试目录、个人设置和源模型不放进成品包。</p>
+<details><summary>出现报错时先看哪里</summary><p>扫描或转换查看 Logs/convert.err 和 Logs/convert.log。构建看 Logs/Starter.Build.log。回读看 Logs/Starter.Validate.log。出现 error CS 时先处理第一条编译错误。线宽图报错可在贴图导入设置中检查「读写」和「sRGB」，然后点击应用。</p></details>
+</section><nav><a href="Docs/中文接手指南.md">接手与排错</a><a href="Docs/角色制作实战.md">完整制作流程</a><a href="Docs/ShaderStudio.md">材质工作室说明</a><a href="Docs/外轮廓与场景光照.md">描线原理与参数</a></nav>
+<script>
+const el=k=>document.getElementById(k),quote=x=>"'"+x.replace(/'/g,"''")+"'";
+function refresh(){
+const [id,pmx,blender,editor,game]=['id','pmx','blend','unity','game'].map(k=>el(k).value.trim().replace(/^"|"$/g,''));
+let hint='';
+if(!/^[a-z][a-z0-9]{1,29}$/i.test(id)||/^(actions|characterbridge)$/i.test(id))hint='角色编号请使用 2 至 30 位字母或数字，以字母开头，避开保留名。';
+else if(!/\.pmx$/i.test(pmx)||!/[\\/]blender\.exe$/i.test(blender)||!/[\\/]unity\.exe$/i.test(editor)||!game)hint='请填完路径，再复制命令。示例不会自动填入。';
+el('hint').textContent=hint;
+el('env').textContent=hint?'等待输入…':['$id = '+quote(id),'$pmx = '+quote(pmx),'$env:CB_BLENDER = '+quote(blender),'$env:CB_UNITY = '+quote(editor),'$env:CB_GAME = '+quote(game)].join('\n');
+document.querySelectorAll('button').forEach(b=>b.disabled=!!hint)}
+document.querySelectorAll('input').forEach(e=>e.oninput=refresh);
+document.querySelectorAll('button').forEach(b=>b.onclick=async()=>{const p=el(b.dataset.copy),text=p.textContent;try{await navigator.clipboard.writeText(text);const old=b.textContent;b.textContent='已复制';setTimeout(()=>b.textContent=old,1300)}catch{let range=document.createRange();range.selectNodeContents(p);let sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);b.textContent='已选中，请按 Ctrl+C'}});
+refresh();
+</script></html>

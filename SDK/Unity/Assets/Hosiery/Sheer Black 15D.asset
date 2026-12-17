@@ -1,0 +1,58 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9ecdd27c525762841b08c2f46088bb63, type: 3}
+  m_Name: Sheer Black 15D
+  m_EditorClassIdentifier: 
+  hosieryType: 1
+  surface: 1
+  knit: 0
+  garment: 0
+  functional: 0
+  denier: 15
+  baseColor: {r: 0.09803922, g: 0.07450981, b: 0.11372549, a: 1}
+  opacity: 1
+  skinTransmission: 0.98
+  fabricDensity: 0.95
+  roughness: 0.57
+  smoothness: 0.4756
+  specularIntensity: 0.17
+  sheenIntensity: 0.16
+  highlightWidth: 0.48
+  microNormalStrength: 0.26
+  fiberScale: 935
+  fiberDensity: 0.972
+  fiberDirection: 0
+  knitNormalStrength: 0.38
+  knitScale: 396
+  meshHoleSize: 1
+  meshYarnWidth: 0.16
+  laceMask: {fileID: 0}
+  ribScale: 86
+  pattern: 0
+  patternMask: {fileID: 0}
+  patternColor: {r: 0.21, g: 0.12, b: 0.17, a: 1}
+  patternScale: 24
+  patternContrast: 0.75
+  patternUV: {x: 1, y: 1, z: 0, w: 0}
+  backSeam: 0
+  cubanHeel: 0
+  reinforcedToe: 0
+  convertibleOpen: 0
+  seamWidth: 0.0025
+  bandWidth: 0.04
+  stretchAmount: 0.48
+  wetness: 0
+  wetnessResponse: 0.77
+  dropletDensity: 0.9323
+  dropletSize: 0.5747
+  wetSpecular: 0.27760002
+  flowSpeed: 0.30199996

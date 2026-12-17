@@ -1,0 +1,14 @@
+{
+  "__RecordPrefix__0": {
+    "path": "volcano___roleid__/head.bundle",
+    "addHeadToPlayer": true,
+    "side": [
+      "Usec",
+      "Bear"
+    ],
+    "locales": {
+      "ch": "__RoleLabel__ 头部",
+      "en": "__RoleID__ - Head"
+    }
+  }
+}

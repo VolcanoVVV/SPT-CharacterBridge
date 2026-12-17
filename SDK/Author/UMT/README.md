@@ -1,0 +1,1 @@
+来源为 [Candidum Games / UnityMMDTools](https://github.com/CandidumGames/UnityMMDTools/tree/db35d9cb80ad57a8b2cbd40ad737a3c7bbe2d6c4/Resources)，提交 db35d9cb80ad57a8b2cbd40ad737a3c7bbe2d6c4。本目录三份 JSON 用于日文别名、标准骨映射和物理分组提示，中文适配在上层工具完成。保留 MIT 许可。无需安装其 Unity 包或原生物理库。

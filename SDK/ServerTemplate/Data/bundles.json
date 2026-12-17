@@ -1,0 +1,20 @@
+{
+  "manifest": [
+    {
+      "key": "volcano___roleid__/head.bundle",
+      "dependencyKeys": []
+    },
+    {
+      "key": "volcano___roleid__/top.bundle",
+      "dependencyKeys": []
+    },
+    {
+      "key": "volcano___roleid__/hands.bundle",
+      "dependencyKeys": []
+    },
+    {
+      "key": "volcano___roleid__/bottom.bundle",
+      "dependencyKeys": []
+    }
+  ]
+}

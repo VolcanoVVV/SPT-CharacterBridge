@@ -1,0 +1,294 @@
+{
+ "root": "pelvis",
+ "scale": 1.01,
+ "ik": 1,
+ "viewMix": 0.89,
+ "chains": [
+  {
+   "start": "upperarm_l",
+   "mid": "lowerarm_l",
+   "end": "hand_l"
+  },
+  {
+   "start": "thigh_l",
+   "mid": "calf_l",
+   "end": "foot_l",
+   "tipLift": 0.099
+  },
+  {
+   "start": "upperarm_r",
+   "mid": "lowerarm_r",
+   "end": "hand_r"
+  },
+  {
+   "start": "thigh_r",
+   "mid": "calf_r",
+   "end": "foot_r",
+   "tipLift": 0.099
+  }
+ ],
+ "joints": [
+  {
+   "source": "pelvis",
+   "driver": "Base HumanPelvis"
+  },
+  {
+   "source": "spine_01",
+   "driver": "Base HumanSpine1"
+  },
+  {
+   "source": "spine_03",
+   "driver": "Base HumanSpine2"
+  },
+  {
+   "source": "spine_05",
+   "driver": "Base HumanSpine3"
+  },
+  {
+   "source": "neck_01",
+   "driver": "Base HumanNeck"
+  },
+  {
+   "source": "head",
+   "driver": "Base HumanHead"
+  },
+  {
+   "source": "clavicle_l",
+   "driver": "Base HumanLCollarbone"
+  },
+  {
+   "source": "upperarm_l",
+   "driver": "Base HumanLUpperarm"
+  },
+  {
+   "source": "lowerarm_l",
+   "driver": "Base HumanLForearm1"
+  },
+  {
+   "source": "hand_l",
+   "driver": "Base HumanLPalm"
+  },
+  {
+   "source": "thigh_l",
+   "driver": "Base HumanLThigh1"
+  },
+  {
+   "source": "calf_l",
+   "driver": "Base HumanLCalf"
+  },
+  {
+   "source": "foot_l",
+   "driver": "Base HumanLFoot"
+  },
+  {
+   "source": "ball_l",
+   "driver": "Base HumanLToe"
+  },
+  {
+   "source": "thumb_01_l",
+   "driver": "Base HumanLDigit11"
+  },
+  {
+   "source": "thumb_02_l",
+   "driver": "Base HumanLDigit12"
+  },
+  {
+   "source": "thumb_03_l",
+   "driver": "Base HumanLDigit13"
+  },
+  {
+   "source": "index_01_l",
+   "driver": "Base HumanLDigit21"
+  },
+  {
+   "source": "index_02_l",
+   "driver": "Base HumanLDigit22"
+  },
+  {
+   "source": "index_03_l",
+   "driver": "Base HumanLDigit23"
+  },
+  {
+   "source": "middle_01_l",
+   "driver": "Base HumanLDigit31"
+  },
+  {
+   "source": "middle_02_l",
+   "driver": "Base HumanLDigit32"
+  },
+  {
+   "source": "middle_03_l",
+   "driver": "Base HumanLDigit33"
+  },
+  {
+   "source": "ring_01_l",
+   "driver": "Base HumanLDigit41"
+  },
+  {
+   "source": "ring_02_l",
+   "driver": "Base HumanLDigit42"
+  },
+  {
+   "source": "ring_03_l",
+   "driver": "Base HumanLDigit43"
+  },
+  {
+   "source": "pinky_01_l",
+   "driver": "Base HumanLDigit51"
+  },
+  {
+   "source": "pinky_02_l",
+   "driver": "Base HumanLDigit52"
+  },
+  {
+   "source": "pinky_03_l",
+   "driver": "Base HumanLDigit53"
+  },
+  {
+   "source": "clavicle_r",
+   "driver": "Base HumanRCollarbone"
+  },
+  {
+   "source": "upperarm_r",
+   "driver": "Base HumanRUpperarm"
+  },
+  {
+   "source": "lowerarm_r",
+   "driver": "Base HumanRForearm1"
+  },
+  {
+   "source": "hand_r",
+   "driver": "Base HumanRPalm"
+  },
+  {
+   "source": "thigh_r",
+   "driver": "Base HumanRThigh1"
+  },
+  {
+   "source": "calf_r",
+   "driver": "Base HumanRCalf"
+  },
+  {
+   "source": "foot_r",
+   "driver": "Base HumanRFoot"
+  },
+  {
+   "source": "ball_r",
+   "driver": "Base HumanRToe"
+  },
+  {
+   "source": "thumb_01_r",
+   "driver": "Base HumanRDigit11"
+  },
+  {
+   "source": "thumb_02_r",
+   "driver": "Base HumanRDigit12"
+  },
+  {
+   "source": "thumb_03_r",
+   "driver": "Base HumanRDigit13"
+  },
+  {
+   "source": "index_01_r",
+   "driver": "Base HumanRDigit21"
+  },
+  {
+   "source": "index_02_r",
+   "driver": "Base HumanRDigit22"
+  },
+  {
+   "source": "index_03_r",
+   "driver": "Base HumanRDigit23"
+  },
+  {
+   "source": "middle_01_r",
+   "driver": "Base HumanRDigit31"
+  },
+  {
+   "source": "middle_02_r",
+   "driver": "Base HumanRDigit32"
+  },
+  {
+   "source": "middle_03_r",
+   "driver": "Base HumanRDigit33"
+  },
+  {
+   "source": "ring_01_r",
+   "driver": "Base HumanRDigit41"
+  },
+  {
+   "source": "ring_02_r",
+   "driver": "Base HumanRDigit42"
+  },
+  {
+   "source": "ring_03_r",
+   "driver": "Base HumanRDigit43"
+  },
+  {
+   "source": "pinky_01_r",
+   "driver": "Base HumanRDigit51"
+  },
+  {
+   "source": "pinky_02_r",
+   "driver": "Base HumanRDigit52"
+  },
+  {
+   "source": "pinky_03_r",
+   "driver": "Base HumanRDigit53"
+  }
+ ],
+ "palms": [
+  {
+   "wrist": "hand_l",
+   "forward": "middle_01_l",
+   "left": "index_01_l",
+   "right": "pinky_01_l",
+   "fingers": [
+    "thumb_01_l",
+    "thumb_02_l",
+    "thumb_03_l",
+    "index_01_l",
+    "index_02_l",
+    "index_03_l",
+    "middle_01_l",
+    "middle_02_l",
+    "middle_03_l",
+    "ring_01_l",
+    "ring_02_l",
+    "ring_03_l",
+    "pinky_01_l",
+    "pinky_02_l",
+    "pinky_03_l"
+   ]
+  },
+  {
+   "wrist": "hand_r",
+   "forward": "middle_01_r",
+   "left": "index_01_r",
+   "right": "pinky_01_r",
+   "fingers": [
+    "thumb_01_r",
+    "thumb_02_r",
+    "thumb_03_r",
+    "index_01_r",
+    "index_02_r",
+    "index_03_r",
+    "middle_01_r",
+    "middle_02_r",
+    "middle_03_r",
+    "ring_01_r",
+    "ring_02_r",
+    "ring_03_r",
+    "pinky_01_r",
+    "pinky_02_r",
+    "pinky_03_r"
+   ]
+  }
+ ],
+ "rootLift": 0.115,
+ "studioGain": 1.15,
+ "blinkKeys": [
+  "L_blink_pose",
+  "R_blink_pose"
+ ]
+}

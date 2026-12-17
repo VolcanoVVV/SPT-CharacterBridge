@@ -1,0 +1,71 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CharacterBridge · PMX 映射编辑</title>
+<style>body{margin:auto;background:#f0f3f6;color:#16344a;font:15px/1.65 system-ui,"Microsoft YaHei";max-width:1080px;padding:26px}header{background:#122d42;color:white;padding:22px 30px;border-radius:14px}h1{margin:4px 0 0;font-size:26px}h2{font-size:20px}small{letter-spacing:2px;color:#47d9bd}section{background:white;padding:16px 24px;margin:15px 0;border-radius:12px;overflow:auto}nav{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;gap:10px;background:#122d42;color:white;padding:12px;border-radius:8px}button{font:inherit;background:#61ebc1;color:#122d42;font-weight:700;cursor:pointer;border:0;padding:8px 21px;border-radius:6px}button:disabled{opacity:.45}select,input{padding:7px;border-radius:5px;border:1px solid #adc1ce;max-width:100%;font:inherit;font-size:14px}label{display:inline-block;margin-right:18px;margin-bottom:8px}td,th{text-align:left;border-bottom:1px solid #dbe4ea;padding:5px 12px;overflow-wrap:anywhere}td select{max-width:330px}td input[type=text]{width:280px}table{width:100%;border-collapse:collapse}tr.bad{background:#ffe0c7}code{background:#e7eef4;color:#153648}p{margin:7px 0}a{color:#28b99d}#msg{overflow-wrap:anywhere}td:last-child details input[type=number]{width:100px}td:last-child details{min-width:154px}summary{cursor:pointer;color:#126655}td select{margin:3px 0}</style>
+<header><small>CHARACTERBRIDGE　/　角色制作工具</small><h1>PMX 映射编辑</h1><p>先执行扫描（Scan），然后同时选中同一目录下的 Mapping.json 与 Inspection.json。文件只在本机浏览器中读取。</p><input id="files" type="file" accept=".json" multiple></header>
+<nav><span id="msg">等待读取两个文件</span><button id="save" disabled>下载 Mapping.json</button></nav>
+<div id="output"></div>
+<section><b>保存与复建</b><p>下载文件后用它替换工程根目录的 Mapping.json。浏览器若自动添加 (1)，请在替换前改回原文件名。原始 PMX、原贴图和 Inspection.json 均无需修改。</p><p>第一次构建前确定材质顺序。已有 Recipe.asset 后增减材质或切换跳过项，建议在另一份干净工程上操作。<a href="Guide.html">返回教程</a></p></section>
+<script>
+const $=s=>document.getElementById(s);
+let c,a;
+function add(parent,tag,value){let e=document.createElement(tag);if(value!=null)e.textContent=value;parent.append(e);return e}
+function block(title,text){let b=add($('output'),'section');add(b,'h2',title);add(b,'p',text);return b}
+function field(p,key,object,prop,kind='text'){let l=add(p,'label',key+' '), t=add(l,'input');t.type=kind;t.value=object[prop]??'';if(kind=='checkbox')t.checked=object[prop];t.oninput=()=>{object[prop]=kind=='checkbox'?t.checked:kind=='number'?(t.value===''?null:Number(t.value)):t.value;validate()};return t}
+function table(p,cols){let t=add(p,'table'),r=add(t,'tr');for(let x of cols)add(r,'th',x);return t}
+function choose(r,opts,val,fn){let s=add(add(r,'td'),'select');for(let [v,n] of opts){let o=add(s,'option',n);o.value=v} s.value=val??'';s.onchange=()=>{fn(s.value);validate()}}
+function validate(){
+ let err=[],seen=new Set();
+ for(let r of document.querySelectorAll('[data-bone]')){
+ let k=r.dataset.bone,v=c.bones[k];let bad=v==null?k!='spine_03':(!a.bones[v]||seen.has(v));if(v!=null)seen.add(v);
+ r.className=bad?'bad':'';if(bad)err.push(k)}
+ for(let m of c.materials)if((m.opacity!=null&&!(m.opacity>=0&&m.opacity<=1))||('cutoff' in m&&!(m.cutoff>0&&m.cutoff<=1)))err.push('材质 '+m.index+' 取值');
+ if(!(c.scale>.001&&c.scale<2))err.push('比例');if(c.rootLift!=null&&Math.abs(c.rootLift)>=.35)err.push('骨盆偏移');
+ if(!/^[a-z][a-z0-9.]{2,64}$/.test(c.namespace))err.push('命名空间');
+ if(c.armReach!==0||(c.palmScale!=null&&c.palmScale!==1))err.push('恢复原始比例');
+ if(!c.label.trim())err.push('名称');
+ $('msg').textContent=err.length?'请检查 '+err.join('、'):c.id+'　·　'+seen.size+' 根已映射　·　'+c.materials.filter(m=>m.part!='skip').length+' 个保留材质';
+ $('save').disabled=!!err.length;
+}
+function jointLabel(key){
+ const [part,index]=key.replace(/_[lr]$/,'').split('_');
+ const side=key.endsWith('_l')?'左':key.endsWith('_r')?'右':'';
+ const names={pelvis:'骨盆',spine:'脊柱',neck:'颈部',head:'头部',clavicle:'锁骨',upperarm:'上臂',lowerarm:'前臂',hand:'手掌',thigh:'大腿',calf:'小腿',foot:'脚',ball:'前脚掌',thumb:'拇指',index:'食指',middle:'中指',ring:'无名指',pinky:'小指'};
+ return names[part]?side+names[part]+(index?' '+Number(index):'')+' · '+key:key;
+}
+function render(){
+ let b=block('01　角色与比例','角色 ID 由扫描确定。骨盆偏移留空自动估算。保存时仅保留原臂长及手掌比例。命名空间在发布后保持不变。');
+ field(b,'显示名',c,'label');field(b,'命名空间',c,'namespace');field(b,'比例',c,'scale','number').step=.001;field(b,'骨盆偏移',c,'rootLift','number').step=.001;c.armReach=0;if(c.palmScale!=null)c.palmScale=1;field(b,'专属着色器',c,'privateShaders','checkbox');
+ b=block('02　主体骨骼','下拉项前面的数字是 PMX 索引。橙色表示缺失或重复。允许仅空出 spine_03，导出时会生成中间关节。');
+ let t=table(b,['展示骨名','PMX 来源','原父骨']);let opts=[['','留空'],...a.bones.map(x=>[x.index,x.index+' · '+x.name])];
+ for(let k of Object.keys(c.bones)){
+ let r=add(t,'tr');r.dataset.bone=k;add(r,'td',jointLabel(k));let parent=()=>a.bones[a.bones[c.bones[k]]?.parent]?.name||'—';
+ choose(r,opts,c.bones[k],v=>{c.bones[k]=v===''?null:Number(v);p.textContent=parent()});let p=add(r,'td',parent())}
+ b=block('03　材质和分件','贴图填写相对 PMX 目录的路径。自动模式会在构建时重新采样。雨衣建议选透明硬塑料，若原模型 α 为 1，可在精细调整中试用 0.25。分件只影响基础服装，跳过会同时从完整角色剔除。第一人称双臂自动从上装筛选。');
+ t=table(b,['序号与名称','相对贴图路径','分件','面部','表面与不透明度']);
+ for(let m of c.materials){let r=add(t,'tr');add(r,'td',m.index+' · '+m.name);field(add(r,'td'),'',m,'texture');choose(r,[['auto','按权重'],['head','头部'],['top','上装'],['bottom','下装'],['skip','跳过']],m.part,v=>m.part=v);field(add(r,'td'),'',m,'face','checkbox')
+  const info=a.surfaces?.[m.index], box=add(r,'td');
+  const modes={Legacy:'旧版配方',Auto:'自动',Opaque:'不透明',Cutout:'裁切',Transparent:'半透明',TransparentPlastic:'透明硬塑料',Glass:'玻璃',SheerFabric:'薄纱'};
+  const select=(map,val,key)=>{let s=add(box,'select');for(let [v,n] of Object.entries(map)){let o=add(s,'option',n);o.value=v}s.value=val;s.onchange=()=>{m[key]=s.value;validate()}};
+  select(modes,m.surface??'Legacy','surface');
+  if(info){
+   const note=add(box,'div','扫描建议 '+modes[info.detected]+' · 原始 α '+info.rgba[3].toFixed(2));
+   note.title='透明采样 '+(info.coverage.clear*100).toFixed(1)+'% · 中间值 '+(info.coverage.soft*100).toFixed(1)+'% · '+(info.flags&1?'双面':'正面')+' · 球面贴图 '+(info.sphere||'无');
+   if(info.warning)add(box,'div',info.warning).style.color='#a73117';
+  }
+  let extra=add(box,'details');add(extra,'summary','精细调整');
+  let o=field(extra,'不透明度',m,'opacity','number');o.placeholder='继承 PMX';o.min=0;o.max=1;o.step=.01;
+  let cut=field(extra,'裁切阈值',m,'cutoff','number');cut.placeholder='0.35';cut.min=.001;cut.max=1;cut.step=.01;
+  const check=field(extra,'使用贴图 Alpha',m,'textureAlpha','checkbox');check.checked=m.textureAlpha!==false;
+  select({Auto:'跟随 PMX',Double:'双面',Front:'正面'},m.side??'Auto','side')
+ }
+ b=block('04　表情','仅使用顶点表情。左右眼选同一个眨眼表情时，工具按模型中线拆分。没有来源时可留空。');t=table(b,['目标名','PMX 顶点表情']);
+ for(let k of Object.keys(c.morphs)){let r=add(t,'tr');add(r,'td',k);choose(r,[['','留空'],...a.vertexMorphs.map(v=>[v,v])],c.morphs[k],v=>c.morphs[k]=v)}
+ validate()
+}
+$('files').onchange=async e=>{
+ $('save').disabled=true;$('output').replaceChildren();
+ try{let data=await Promise.all([...e.target.files].map(async f=>JSON.parse((await f.text()).replace(/^\uFEFF/,''))));
+ c=data.find(v=>v.id&&v.morphs);a=data.find(v=>v.vertexMorphs);if(!a||!c||c.materials.length!=a.materials.length||c.materials.some((m,i)=>a.materials[i][0]!=m.name))throw Error('请选择同一份模型的 Mapping.json 与 Inspection.json');render()}
+ catch(err){$('msg').textContent=err.message}
+}
+$('save').onclick=()=>{let link=add(document.body,'a');link.href=URL.createObjectURL(new Blob([JSON.stringify(c,null,2)],{type:'application/json'}));link.download='Mapping.json';link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),5000)}
+</script></html>

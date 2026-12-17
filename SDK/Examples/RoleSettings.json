@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "label": "Mira02",
+  "controls": [
+    {
+      "id": "faceGain",
+      "name": "面部亮度",
+      "group": "材质",
+      "description": "调节第一个材质的明度",
+      "target": "float",
+      "slot": 0,
+      "property": "_Brightness",
+      "min": 0.6,
+      "max": 1.4,
+      "value": 1.04
+    }
+  ]
+}
