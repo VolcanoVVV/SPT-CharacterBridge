@@ -5,7 +5,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using Object=UnityEngine.Object;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // A depth-equal colour pass. Native renderers remain responsible for visibility,
 // depth, motion, damage decals, shadows and sensor output.
 public sealed class GearPass : IDisposable {

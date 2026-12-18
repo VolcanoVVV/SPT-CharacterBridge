@@ -1,6 +1,6 @@
 using System;
 using UnityEngine;
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // One transport per dance group, based on the same epoch as the bone sampler.
 public static class DanceTime {
  public const double LeadIn=.12;

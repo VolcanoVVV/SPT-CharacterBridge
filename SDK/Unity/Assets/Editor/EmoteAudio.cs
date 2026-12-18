@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.Security.Cryptography;
 using UnityEngine;
 using UnityEditor;
-using CharacterBridge;
+using com.volcano.characterbridge;
 public static class EmoteAudio {
  public static void Include(string input,string folder,string catalog,List<string> paths,CharacterRecipe.LoopBinding[] bindings){
   var overrides=new Dictionary<int,string>();

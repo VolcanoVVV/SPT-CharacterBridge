@@ -7,7 +7,7 @@ using Fika.Core.Networking;
 using Fika.Core.Networking.LiteNetLib;
 using Fika.Core.Networking.LiteNetLib.Utils;
 using UnityEngine;
-namespace CharacterBridge.FikaSync {
+namespace com.volcano.characterbridge.FikaSync {
 public struct ClockV2:INetSerializable {
  public double sent,host;
  public void Serialize(NetDataWriter w){w.Put(sent);w.Put(host);}

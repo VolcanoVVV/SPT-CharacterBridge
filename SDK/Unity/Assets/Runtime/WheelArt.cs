@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed class WheelArt:IDisposable {
  public readonly Texture2D wedge,arc,disk,ring,soft,card,dance,idle,dot,aqua,azure,panel,heart,search,up,down;
  static Texture2D Map(int n,Func<float,float,float> sample){

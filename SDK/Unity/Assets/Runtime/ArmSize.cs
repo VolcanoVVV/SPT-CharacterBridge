@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using Object=UnityEngine.Object;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // Both EFT skins use the same reference arm lengths. Measure in bind space,
 // where bending elbows or moving the camera cannot change the ratio.
 public static class ArmSize {

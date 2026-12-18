@@ -3,7 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Collections.Generic;
 using UnityEngine;
-using CharacterBridge;
+using com.volcano.characterbridge;
 using Object=UnityEngine.Object;
 
 // Run with PreviewHeldTests.cs in an isolated Unity editor project containing

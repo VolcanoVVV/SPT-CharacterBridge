@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using UnityEngine;
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // The account comes from the local backend session, never the model in view.
 internal static class AccountWheelStore {
  public static string PathFor(string config,string account){

@@ -4,7 +4,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // The host has already placed the driver feet. Only move the visual clone.
 public sealed partial class ActionGrounding {
  readonly Transform model;

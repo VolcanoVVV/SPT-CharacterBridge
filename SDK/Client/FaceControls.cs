@@ -4,7 +4,7 @@ using System.Linq;
 using BepInEx.Configuration;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Plugin {
  sealed partial class RoleBindings {
   FacePose face;

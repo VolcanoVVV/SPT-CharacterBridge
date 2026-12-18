@@ -2,7 +2,7 @@ using System;
 using BepInEx.Configuration;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Plugin {
  AssetBundle sceneBundle;
  ConfigEntry<bool> sensorLighting;

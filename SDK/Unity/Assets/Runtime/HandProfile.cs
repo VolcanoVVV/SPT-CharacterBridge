@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // Dimensions in metres after uniform author scale. Only anatomical data is serialized.
 [Serializable] public sealed class HandProfile {
  public int version=2,vertices;

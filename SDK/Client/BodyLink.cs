@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using EFT;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // No Fika references in the mandatory plugin. The optional adapter may
 // authorize a proposal, but cannot write to an actor or its equipment.
 public static class BodyLink {

@@ -1,7 +1,7 @@
 using System;
 using BepInEx.Configuration;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Plugin {
  sealed partial class RoleBindings {
  public static Action BindLighting(ConfigFile file){

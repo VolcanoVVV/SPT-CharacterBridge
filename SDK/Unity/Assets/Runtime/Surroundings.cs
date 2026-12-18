@@ -1,7 +1,7 @@
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Portrait {
  static float environmentMix,localMix,contactMix;
  static int environmentMask;

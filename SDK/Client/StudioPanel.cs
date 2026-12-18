@@ -6,7 +6,7 @@ using BepInEx.Configuration;
 using UnityEngine;
 using Object=UnityEngine.Object;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // One live view of the original config entries. JSON and local modules can
 // register after startup. Neither the UI nor the input layer owns their values.
 internal sealed class StudioPanel:IDisposable {

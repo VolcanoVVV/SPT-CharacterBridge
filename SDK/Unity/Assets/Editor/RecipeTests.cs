@@ -1,7 +1,7 @@
 using UnityEngine;
 using System;
 using System.Linq;
-using CharacterBridge;
+using com.volcano.characterbridge;
 public static class RecipeTests {
  public static void Run(Rig r,AssetBundle b,AssetBundle core){
   var clips=ClipData.Load(b);

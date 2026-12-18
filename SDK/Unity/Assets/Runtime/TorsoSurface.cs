@@ -2,7 +2,7 @@ using System;
 using System.Runtime.CompilerServices;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // One neutral silhouette per shared avatar mesh. No live-pose baking,
 // equipment vertex reads, GPU readback, or per-frame geometry queries.
 internal sealed class TorsoSurface {

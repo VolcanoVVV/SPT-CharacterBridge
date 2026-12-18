@@ -1,6 +1,6 @@
 using System;
 using UnityEngine;
-using CharacterBridge;
+using com.volcano.characterbridge;
 public sealed class DanceAudioCheck {
  AudioClip sound;
  LoopVoice loop;

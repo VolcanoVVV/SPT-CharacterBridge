@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using CharacterBridge;
+using com.volcano.characterbridge;
 using UnityEngine;
 using CBEnvironment;
 using R=CBEndfield.Region;

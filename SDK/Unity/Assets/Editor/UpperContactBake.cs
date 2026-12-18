@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEditor;
-using CharacterBridge;
+using com.volcano.characterbridge;
 
 // This runs only in the authoring project. Runtime reads the model descriptor.
 public static class UpperContactBake {

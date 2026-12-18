@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // All distances are measured in the original reference pose. Never infer stature
 // from animated bounds (hats, heels, weapons, effects or a crouched pose).
 public static class BodySize {

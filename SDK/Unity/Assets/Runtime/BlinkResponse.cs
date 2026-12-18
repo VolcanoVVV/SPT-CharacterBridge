@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // Sample the final lids once per actor, after expression tracks and before
 // camera gaze. Restore the exact underlying pose before the next sample.
 internal sealed class BlinkResponse {

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // Targets are animation landmarks, never physics objects. Poses are rebuilt from
 // the native sample before this layer, so no rotation is integrated over time.
 internal static class PadFit {

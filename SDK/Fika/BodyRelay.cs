@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using Fika.Core.Networking;
 using Fika.Core.Networking.LiteNetLib;
 
-namespace CharacterBridge.FikaSync {
+namespace com.volcano.characterbridge.FikaSync {
 public sealed partial class Relay {
  readonly Dictionary<int,BodyVote<NetPeer>> votes=new Dictionary<int,BodyVote<NetPeer>>();
  readonly Dictionary<int,BodyReceiver> inbox=new Dictionary<int,BodyReceiver>();

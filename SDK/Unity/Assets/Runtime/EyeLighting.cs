@@ -1,5 +1,5 @@
 using UnityEngine;
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Portrait {
  public EyeLight EyeSample(SkinnedMeshRenderer skin){
   return skin&&tracked.TryGetValue(skin,out var entry)&&entry.scene!=null?entry.scene.optic:EyeLight.Studio;

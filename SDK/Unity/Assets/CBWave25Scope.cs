@@ -1,7 +1,7 @@
 #if UNITY_EDITOR
 using System;
 using UnityEngine;
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Portrait {
  // Preview-only guard. Never part of the client assembly.
  public sealed class WavePreviewState:IDisposable {

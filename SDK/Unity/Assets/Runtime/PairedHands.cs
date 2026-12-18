@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // An authored contact window in a four-second gesture. Target the inner
 // knuckles rather than the wrists, which must stay on opposite sides.
 internal sealed class PairedHands {

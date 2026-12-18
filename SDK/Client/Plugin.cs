@@ -7,7 +7,7 @@ using BepInEx.Configuration;
 using UnityEngine;
 using HarmonyLib;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 [BepInPlugin("volcano.characterbridge","Character Bridge","0.8.68.3")]
 [BepInDependency("com.SPT.custom","4.1.6")]
 [BepInProcess("EscapeFromTarkov.exe")]

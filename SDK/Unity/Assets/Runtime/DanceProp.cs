@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 using Object=UnityEngine.Object;
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 [Serializable] public sealed class DanceProp {
  public string key,model,mount,source;
  public int[] parents;

@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using UnityEngine;
 using UnityEngine.Rendering;
-using CharacterBridge;
+using com.volcano.characterbridge;
 public static class RaidProbe {
  static int Difference(Color32[] a,Color32[] b,int threshold){
   int count=0;

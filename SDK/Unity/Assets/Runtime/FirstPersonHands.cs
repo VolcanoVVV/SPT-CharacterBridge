@@ -4,7 +4,7 @@ using System.Linq;
 using UnityEngine;
 using Object=UnityEngine.Object;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // Keep native transforms as read-only inputs. Never replace the animated Transform array.
 // Use the declared rest surface only when both mapped hands are complete.
 public static class FirstPersonHands {

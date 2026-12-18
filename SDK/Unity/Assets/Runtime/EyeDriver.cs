@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using Object=UnityEngine.Object;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed class EyeDriver:IDisposable {
  public static Shader Filter {get;private set;}
  public static void Install(Shader shader,string table){

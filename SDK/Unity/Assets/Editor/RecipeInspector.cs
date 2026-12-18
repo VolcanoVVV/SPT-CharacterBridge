@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using UnityEngine;
 using UnityEditor;
-using CharacterBridge;
+using com.volcano.characterbridge;
 
 [CustomEditor(typeof(CharacterRecipe))]
 public sealed class RecipeInspector:Editor {

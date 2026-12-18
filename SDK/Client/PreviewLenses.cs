@@ -7,7 +7,7 @@ using EFT.UI;
 using HarmonyLib;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Plugin {
  ConfigEntry<bool> smoothEyewear;
  LensPass lenses;

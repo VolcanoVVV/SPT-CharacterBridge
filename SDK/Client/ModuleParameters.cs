@@ -6,7 +6,7 @@ using System.Linq;
 using BepInEx.Configuration;
 using Newtonsoft.Json;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Plugin {
  sealed partial class RoleBindings {
 #pragma warning disable 0649

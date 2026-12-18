@@ -1,7 +1,7 @@
 using System;
 using System.Linq;
 using UnityEngine;
-using CharacterBridge;
+using com.volcano.characterbridge;
 
 // Executed with a fresh display instance. All changes are instance-local.
 public static class EyeSystemTests {

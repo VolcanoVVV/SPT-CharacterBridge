@@ -5,7 +5,7 @@ using System.Linq;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // Declarative inputs only. No callbacks, global properties or code supplied by a pack.
 [Serializable] public sealed class RoleControl {
  public string id,name,group,description,target,property,channel,legacySection;

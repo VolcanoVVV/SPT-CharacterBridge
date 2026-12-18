@@ -1,6 +1,6 @@
 using UnityEngine;
 using UnityEngine.Rendering;
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
  // Pure Unity input boundary. External sizes describe a caller-owned resolve.
  internal readonly struct PortraitInput {
   public readonly int width,height,samples,mask;

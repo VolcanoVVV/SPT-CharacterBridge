@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // Orbit applies only while rendering the local gameplay camera. Never reparent it.
 public sealed class DanceOrbit {
  public float yaw {get;private set;}

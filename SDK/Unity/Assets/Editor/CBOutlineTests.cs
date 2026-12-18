@@ -5,7 +5,7 @@ using System.IO;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
-using CharacterBridge;
+using com.volcano.characterbridge;
 using Object=UnityEngine.Object;
 public static class CBOutlineTests {
  static void Need(bool ok,string issue){if(!ok)throw new InvalidDataException("描线自检未通过，"+issue);}

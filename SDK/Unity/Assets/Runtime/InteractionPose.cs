@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // Motion semantics belong to the host. These values carry no game object IDs
 // or references to the host's inventory, physics, or animation controllers.
 public enum HoldMotion { Shared, Melee, Throwable, Consume, Treat, Reload, Inspect, Interact, World, Released, Firearm, Device, QuickUse }

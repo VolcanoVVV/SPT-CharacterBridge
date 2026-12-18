@@ -18,7 +18,7 @@ if (!$SkipUnity) {
         throw 'Set CB_UNITY to the Unity 2022.3.43f1 editor executable.'
     }
     $log = Join-Path $PSScriptRoot 'ClientResources.log'
-    $argsUnity = "-batchmode -quit -force-d3d11 -projectPath `"$PSScriptRoot/SDK/Unity`" -executeMethod CharacterBridge.EditorTools.ClientResources.Build -logFile `"$log`""
+    $argsUnity = "-batchmode -quit -force-d3d11 -projectPath `"$PSScriptRoot/SDK/Unity`" -executeMethod com.volcano.characterbridge.EditorTools.ClientResources.Build -logFile `"$log`""
     $process = Start-Process -FilePath $Editor -ArgumentList $argsUnity -WindowStyle Hidden -Wait -PassThru
     if ($process.ExitCode -ne 0 -or !(Select-String -Path $log -SimpleMatch 'Verified eight CharacterBridge client bundles.' -Quiet)) {
         throw "Unity build failed. See $log"

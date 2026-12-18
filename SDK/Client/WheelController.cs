@@ -5,7 +5,7 @@ using UnityEngine.EventSystems;
 using BepInEx;
 using HarmonyLib;
 using EFT.InputSystem;
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Plugin {
  WheelPainter painter;
  WheelState wheel;

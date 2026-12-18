@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using UnityEngine;
-using CharacterBridge;
+using com.volcano.characterbridge;
 using Object=UnityEngine.Object;
 
 // Runs against the reloaded bundle, including the real Portrait material copies.

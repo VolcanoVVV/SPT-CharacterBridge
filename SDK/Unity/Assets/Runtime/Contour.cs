@@ -2,7 +2,7 @@ using System;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Portrait {
  // The captured alpha is coverage, never an object mask to be expanded over scene geometry.
  static Shader contourShader;

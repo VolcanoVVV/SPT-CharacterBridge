@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // A role owns its controls. Only the per-instance layer below touches a renderer.
 public sealed class FacePose {
  public enum Policy { Blend, DefaultOnly, AnimationOnly }

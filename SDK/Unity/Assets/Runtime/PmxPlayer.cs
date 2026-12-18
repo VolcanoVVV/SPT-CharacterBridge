@@ -4,7 +4,7 @@ using System.Linq;
 using UnityEngine;
 using Object=UnityEngine.Object;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // All mutable state is per visible clone. Restore before the next skeleton update.
 public sealed class PmxPlayer:IDisposable {
  readonly PmxPerformance d;

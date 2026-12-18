@@ -3,7 +3,7 @@ using System.Linq;
 using BepInEx.Configuration;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Plugin {
  // Display metadata is separate from persistent BepInEx keys.
  internal sealed class ConfigurationManagerAttributes {

@@ -7,7 +7,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
-namespace CharacterBridge.Soft
+namespace com.volcano.characterbridge.Soft
 {
     public delegate Vector3 CustomForce(float normalizedLength);
 

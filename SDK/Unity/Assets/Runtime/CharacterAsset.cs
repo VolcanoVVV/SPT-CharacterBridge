@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using UnityEngine;
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public static class CharacterAsset {
  public static string Key(string id)=>"characterbridge/"+id.ToLowerInvariant()+".bundle";
  public static bool IsKey(string key){

@@ -5,7 +5,7 @@
  */
 using UnityEngine;
 
-namespace CharacterBridge.Soft
+namespace com.volcano.characterbridge.Soft
 {
     public class EZSoftBoneForceField : MonoBehaviour
     {

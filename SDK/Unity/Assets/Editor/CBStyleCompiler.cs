@@ -3,7 +3,7 @@ using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
-using CharacterBridge;
+using com.volcano.characterbridge;
 using Part=CBStyleProfile.Part;
 
 // Editor only. Synthesise a self-contained API 2 pair from the existing pass templates.

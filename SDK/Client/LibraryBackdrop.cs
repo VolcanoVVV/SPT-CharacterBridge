@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using UnityEngine;
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Plugin {
  AssetBundle libraryAssets;
  LibraryBlur backdrop;

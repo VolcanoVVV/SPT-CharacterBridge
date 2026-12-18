@@ -6,7 +6,7 @@ using HarmonyLib;
 using UnityEngine;
 using Object=UnityEngine.Object;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Plugin {
  readonly SkinRoster roster=new SkinRoster();
  readonly HashSet<Component> pending=new HashSet<Component>();

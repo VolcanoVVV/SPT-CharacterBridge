@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // Final visual pass after host retargeting and any optional action. Targets and
 // bone lengths always come from FK. Only the ground estimates and pole directions persist.
 public sealed partial class ActionGrounding {

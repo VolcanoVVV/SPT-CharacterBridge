@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // Trusted local plugins register at startup. No assembly, path or type is read from a model.
 public abstract class RoleModule {
  static readonly Dictionary<string,RoleModule> installed=new Dictionary<string,RoleModule>(StringComparer.OrdinalIgnoreCase);

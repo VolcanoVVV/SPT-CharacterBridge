@@ -4,7 +4,7 @@ using EFT;
 using EFT.CameraControl;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Plugin {
  ConfigEntry<bool> gazeDance,gazeAll,gazeEnabled,gazeIdle,gazeMenu,gazeRaid;
  ConfigEntry<float> headGain,eyeGain,gazeSpeed;

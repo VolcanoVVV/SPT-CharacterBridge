@@ -4,7 +4,7 @@ using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Plugin {
  ConfigEntry<KeyboardShortcut> studioKey;
  ConfigEntry<float> studioAlpha,studioScale;

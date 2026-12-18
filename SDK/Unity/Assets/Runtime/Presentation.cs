@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using CharacterBridge.Soft;
-namespace CharacterBridge {
+using com.volcano.characterbridge.Soft;
+namespace com.volcano.characterbridge {
 [Serializable] public sealed class ClipRule {
  public string clip;
  public float minDelay=4,maxDelay=10;

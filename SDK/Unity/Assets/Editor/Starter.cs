@@ -4,7 +4,7 @@ using System.Linq;
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
-using CharacterBridge;
+using com.volcano.characterbridge;
 using Object=UnityEngine.Object;
 
 public static class Starter {

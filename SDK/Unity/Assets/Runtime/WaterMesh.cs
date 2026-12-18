@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // Collider-less static water. Cache world triangles in short blocks with XZ bounds.
 // Testing against the actual triangles keeps holes and irregular shorelines dry.
 public sealed class WaterMesh {

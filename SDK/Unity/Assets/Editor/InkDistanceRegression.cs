@@ -1,5 +1,5 @@
 using System;
-using CharacterBridge;
+using com.volcano.characterbridge;
 using UnityEngine;
 using UnityEditor;
 using System.IO;

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // All distances in this profile are measured in metres in scaled bind space.
 [Serializable] public sealed class EquipmentProfile {
  public const int Rows=11;

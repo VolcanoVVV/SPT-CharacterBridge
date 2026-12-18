@@ -1,5 +1,5 @@
 using UnityEngine;
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Plugin {
  Material handLines;
  void DrawContacts(Camera cam){

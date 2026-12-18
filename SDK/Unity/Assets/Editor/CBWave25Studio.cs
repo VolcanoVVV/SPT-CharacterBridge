@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
 using UnityEditor;
-using CharacterBridge;
+using com.volcano.characterbridge;
 
 public static class CBWave25Studio {
  static int Zone(CBStyleProfile.Part p){
@@ -99,8 +99,8 @@ public sealed class CBWave25Preview {
  public bool adaptiveInk=true;
  public float closeInk=1.22f,startInk=2,endInk=12,farInk=0;
  public void ApplyLines(){
-  CharacterBridge.Portrait.SetIllustration(veil,ink);
-  CharacterBridge.Portrait.SetInkDistance(adaptiveInk,closeInk,startInk,endInk,farInk);
+  com.volcano.characterbridge.Portrait.SetIllustration(veil,ink);
+  com.volcano.characterbridge.Portrait.SetInkDistance(adaptiveInk,closeInk,startInk,endInk,farInk);
  }
  public float shadow=.31f,soft=.56f,mix=.72f,veil=.72f,ink=1,fov=20,headTurn=11;
  public bool camera=true,active=true;

@@ -4,9 +4,9 @@ using BepInEx.Configuration;
 using EFT;
 using EFT.InventoryLogic;
 using UnityEngine;
-using Region=CharacterBridge.WearableFit.Region;
+using Region=com.volcano.characterbridge.WearableFit.Region;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Plugin {
  ConfigEntry<bool> hideCarried,fitWearables,looseWearables,layerWearables;
  ConfigEntry<float> wearWidth,wearHeight,wearDepth,surfaceFit;

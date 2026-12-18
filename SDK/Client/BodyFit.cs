@@ -7,7 +7,7 @@ using EFT.CameraControl;
 using HarmonyLib;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Plugin {
  const string VisualMode="纯外观",ViewMode="视角跟随",BodyMode="完整身体";
  ConfigEntry<string> bodyMode;

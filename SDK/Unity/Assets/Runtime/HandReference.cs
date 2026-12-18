@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // Maps directions between the SDK export template and the display skin.
 // Only bind matrices are used. The current EFT pose can be anything at load.
 internal static partial class HandReference {

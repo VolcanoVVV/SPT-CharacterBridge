@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public enum EyeShadowMode { Automatic, Native, Shader, Hybrid }
 
 // Calibrate in the authored head's bind frame. The original skinned renderer

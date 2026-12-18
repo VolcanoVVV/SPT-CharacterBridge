@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using CharacterBridge;
+using com.volcano.characterbridge;
 using UnityEngine;
 
 // Run in an isolated Unity editor. Only motion channels and numeric timestamps are used.

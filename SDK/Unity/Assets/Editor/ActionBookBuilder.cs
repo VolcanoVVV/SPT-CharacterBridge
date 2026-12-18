@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
-using CharacterBridge;
+using com.volcano.characterbridge;
 
 // Standalone build. Only Emotes.json, motion streams and explicitly bound audio
 // are needed. No character prefab, WTT template, scene or model recipe is loaded.

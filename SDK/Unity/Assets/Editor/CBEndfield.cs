@@ -5,7 +5,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEditor;
-using CharacterBridge;
+using com.volcano.characterbridge;
 using Part=CBStyleProfile.Part;
 using Look=CBStyleProfile.Look;
 using Slot=CBStyleProfile.Slot;

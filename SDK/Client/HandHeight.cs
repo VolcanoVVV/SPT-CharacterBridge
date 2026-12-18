@@ -4,7 +4,7 @@ using EFT;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Plugin {
  ConfigEntry<float> handHeight,gunScale,armScale;
  readonly Dictionary<SkinnedMeshRenderer,(ArmSkin fit,Pack pack)> armSkins=new Dictionary<SkinnedMeshRenderer,(ArmSkin,Pack)>();

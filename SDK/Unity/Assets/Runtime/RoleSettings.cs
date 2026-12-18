@@ -3,7 +3,7 @@ using System.IO;
 using System.Linq;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // Portable asset ABI. These are data only. Never instantiate an asset-defined
 // type, load an assembly, or dispatch an arbitrary material pass.
 [Serializable] public sealed class RoleSettings {

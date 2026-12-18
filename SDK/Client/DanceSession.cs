@@ -5,7 +5,7 @@ using EFT.CameraControl;
 using EFT.InputSystem;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public static class DanceInput {
  public static bool Interrupt(List<ECommand> commands,float[] values,bool scrolling=false){
   // Preserve the public signature for input adapters built against 0.8.

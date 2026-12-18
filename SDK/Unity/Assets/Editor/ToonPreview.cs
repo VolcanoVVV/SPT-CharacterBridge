@@ -5,7 +5,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
-using CharacterBridge;
+using com.volcano.characterbridge;
 using Object=UnityEngine.Object;
 
 public sealed class ToonPreview:EditorWindow {

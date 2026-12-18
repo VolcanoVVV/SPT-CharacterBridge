@@ -4,8 +4,8 @@ using BepInEx.Configuration;
 using UnityEngine;
 using EFT;
 using EFT.InventoryLogic;
-using Group=CharacterBridge.GearPass.Group;
-namespace CharacterBridge {
+using Group=com.volcano.characterbridge.GearPass.Group;
+namespace com.volcano.characterbridge {
 public sealed partial class Portrait {
  // Snapshot from the same surface and camera, after PrepareCamera recorded the lights.
  internal GearPass.Frame EquipmentLight(Camera cam,SkinnedMeshRenderer skin,bool preview){

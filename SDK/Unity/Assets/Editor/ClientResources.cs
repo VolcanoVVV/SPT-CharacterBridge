@@ -3,7 +3,7 @@ using System.IO;
 using UnityEditor;
 using UnityEngine;
 
-namespace CharacterBridge.EditorTools
+namespace com.volcano.characterbridge.EditorTools
 {
     public static class ClientResources
     {

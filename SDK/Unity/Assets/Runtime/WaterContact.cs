@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // The live plane is in world space. The drying marks stay in the mesh's bind space.
 public struct WetFoot {
  public const float Dry=-10000;

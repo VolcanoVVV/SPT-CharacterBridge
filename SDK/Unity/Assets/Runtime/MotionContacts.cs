@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // One solver per display rig. All shape positions supplied by the local role
 // are in mesh bind space, metres. There are no scene colliders or physics layers.
 public sealed class MotionContacts {

@@ -4,7 +4,7 @@ using System.IO;
 using SPT.Custom.Models;
 using SPT.Custom.Utils;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
  // Do not resolve unrelated SPT bundles. Materialize paths only for accepted keys.
  internal sealed class SptContent {
   public static readonly SptContent Index=new SptContent();

@@ -45,7 +45,7 @@ $source=@'
 using System.Collections.Generic;
 using SPTarkov.Server.Core.Models.Spt.Mod;
 using SemanticVersioning;
-namespace CharacterBridge.Books;
+namespace com.volcano.characterbridge.Books;
 public record Metadata:IModMetadata {
  public string ModGuid {get;init;}="com.characterbridge.actions.PACK_ID";
  public string Name {get;init;}="CharacterBridge Actions PACK_ID";

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Portrait {
  public enum Vision { Visible, Night, Thermal }
  static Material receiver;

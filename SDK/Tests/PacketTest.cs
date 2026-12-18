@@ -1,7 +1,7 @@
 using System;
 using Fika.Core.Networking.LiteNetLib.Utils;
-using CharacterBridge;
-using CharacterBridge.FikaSync;
+using com.volcano.characterbridge;
+using com.volcano.characterbridge.FikaSync;
 
 public static class PacketTest {
  static void Check(bool pass,string label){if(!pass)throw new Exception(label);}

@@ -4,7 +4,7 @@ using System.Linq;
 using System.IO.Compression;
 using UnityEditor;
 using UnityEngine;
-using CharacterBridge;
+using com.volcano.characterbridge;
 public static class PackExporter {
  [Serializable] public class Index {public Record[] manifest;}
  [Serializable] public class Record {public string key;public string[] dependencyKeys;}

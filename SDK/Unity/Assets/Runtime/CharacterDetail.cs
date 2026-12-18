@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // One state per animated clone. Projected distance protects zoomed views.
 // Rendering uses the actual draw camera, never the previous camera's tier.
 public sealed class CharacterDetail {

@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // Near portraits share the light axes across a body field and a tighter
 // head field. Both use the installed role's own caster and receiver passes.
 // No scene camera, game shadow atlas, lighting keywords or light settings are modified.

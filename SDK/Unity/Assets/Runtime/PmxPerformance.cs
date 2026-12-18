@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // Versioned, purely declarative data. No type, shader name or resource path from a role.
 [Serializable] public sealed class PmxPerformance {
  [Serializable] public sealed class Link { public int index; public float gain; }

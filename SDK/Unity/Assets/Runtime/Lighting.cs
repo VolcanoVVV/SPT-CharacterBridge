@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // Paint-space gains are neutral at one. All angles are in degrees.
 // A null rig keeps the original capture path, including old editor previews.
 [Serializable]

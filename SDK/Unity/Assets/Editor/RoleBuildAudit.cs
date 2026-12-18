@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
-using CharacterBridge;
+using com.volcano.characterbridge;
 using UnityEngine;
 using UnityEditor;
 public static class RoleBuildAudit {

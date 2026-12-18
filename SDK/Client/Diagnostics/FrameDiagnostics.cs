@@ -5,10 +5,10 @@ using System.Text;
 using System.Threading;
 using BepInEx.Configuration;
 using UnityEngine;
-using CharacterBridge.Diagnostics;
+using com.volcano.characterbridge.Diagnostics;
 using Clock=System.Diagnostics.Stopwatch;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Plugin {
  ConfigEntry<bool> liveStats,localComposite;
  ConfigEntry<int> sampleSeconds;

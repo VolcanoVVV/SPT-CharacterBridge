@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 internal sealed class UpperContactSolver {
  readonly UpperContactProfile cfg;
  readonly float unit,limit;

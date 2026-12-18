@@ -4,7 +4,7 @@ using System.Linq;
 using UnityEngine;
 using Object=UnityEngine.Object;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 [Serializable] public class Palm {public string wrist,forward,left,right;public string[] fingers;}
 [Serializable] public class Joint {public string source,driver;}
 [Serializable] public class Limb {public string start,mid,end;public float tipLift;}

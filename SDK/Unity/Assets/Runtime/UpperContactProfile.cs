@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // Serialized with CharacterProfile. All distances are mesh bind-space units,
 // before profile scale. User controls never overwrite the authored geometry.
 [Serializable] public sealed class UpperContactProfile {

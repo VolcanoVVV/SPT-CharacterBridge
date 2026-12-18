@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 // Panel space is in IMGUI points, with its origin at the top left.
 internal readonly struct StudioLayout {
  internal const float Width=983,Height=714,MiniWidth=480,MiniHeight=66;

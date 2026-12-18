@@ -1,6 +1,6 @@
 using System;
 using UnityEngine;
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public class WheelPainter:IDisposable {
  readonly WheelArt art=new WheelArt();
  readonly float[] glow=new float[8];

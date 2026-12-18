@@ -1,5 +1,5 @@
 using UnityEngine;
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public struct EyeLight {
  public float level,beam;
  public Vector2 direction,view;

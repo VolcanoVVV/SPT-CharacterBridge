@@ -1,6 +1,6 @@
 using System;
 using UnityEngine;
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 [Serializable] public sealed class ArtistStyle {
  [Range(.5f,1.5f)] public float gain=1;
  [Range(0,1.3f)] public float hair=.85f,cloth=.8f,ornaments=.95f;

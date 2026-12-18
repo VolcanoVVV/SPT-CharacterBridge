@@ -3,7 +3,7 @@ using EFT.InventoryLogic;
 using UnityEngine;
 using Gun=EFT.Player.FirearmController;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Plugin {
  // Read only the actor's own controller. Never resolve world pickups,
  // projectiles, loose magazines or interaction targets by scene searches.

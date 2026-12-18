@@ -4,7 +4,7 @@ using BepInEx.Configuration;
 using EFT;
 using EFT.HealthSystem;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 public sealed partial class Plugin {
  AssetBundle eyesBundle;
  void LoadEyes(){

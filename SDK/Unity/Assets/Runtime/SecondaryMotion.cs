@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
-namespace CharacterBridge {
+namespace com.volcano.characterbridge {
 [Serializable] public class MotionNode { public string bone,group;public float[] tip;public string guide;public float follow; }
 
 // One instance per displayed outfit. Input is the final animated body, never the game skeleton.
