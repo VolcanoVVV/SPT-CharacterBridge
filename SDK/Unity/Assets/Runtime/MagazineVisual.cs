@@ -6,6 +6,7 @@ namespace CharacterBridge {
 public sealed class MagazineVisual {
  readonly RenderOffset view=new RenderOffset();
  Transform root,slot;
+ float retry;
  static Transform Find(Transform t,int depth){
   if(depth==0)return null;
   for(int i=0;i<t.childCount;i++){
@@ -19,13 +20,13 @@ public sealed class MagazineVisual {
  }
  public void Apply(Camera cam,Transform weapon,Rig rig){
   if(!weapon||!cam||rig.CurrentHold!=HoldMotion.Reload)return;
-  if(root!=weapon||slot&&(!slot.IsChildOf(weapon)||!slot.gameObject.activeInHierarchy)){
-   root=weapon;slot=Find(root,12);
+  if(root!=weapon||(!slot&&Time.unscaledTime>=retry)||slot&&(!slot.IsChildOf(weapon)||!slot.gameObject.activeInHierarchy)){
+   root=weapon;slot=Find(root,12);retry=Time.unscaledTime+.1f;
   }
   if(!slot||slot.childCount!=1)return;
   var mag=slot.GetChild(0);
   if(!mag.gameObject.activeInHierarchy||cam.transform.IsChildOf(mag)||rig.Anchor.IsChildOf(mag))return;
-  var correction=rig.MagazineOffset;
+  var correction=rig.RenderedMagazineOffset(weapon);
   // Fail closed for an unrelated accessory or an already detached magazine.
   float distance=(mag.position+correction-rig.SupportWrist).magnitude;
   float weight=1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.14f,.23f,distance));

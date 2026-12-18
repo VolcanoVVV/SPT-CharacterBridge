@@ -1,4 +1,4 @@
-# CharacterBridge 开发套件 · 0.8.66.1
+# CharacterBridge 开发套件 · 0.8.68.3
 
 > GitHub 源码版请先在仓库根目录运行 ./Build.ps1 -CoreOnly，再使用本目录的角色制作工具。编译资源、角色专用示例和素材不随源码分发。
 
@@ -90,3 +90,6 @@
 保留第三方组件的说明和许可，详见 Unity/Assets/Runtime/EZ/LICENSE.txt、Unity/Assets/lilToon-LICENSE.txt、Unity/Assets/EndfieldRain-LICENSE.txt 及 Unity/Packages 下的依赖说明。源码打包不改变原作者对代码、角色、纹理、声音及其他资源的许可。分发前按各自许可核对。不要直接重新打包已构建过的整个工程。
 
 开发工具与游戏安装包分开。正式发布只取已验证的成品 ZIP，并附带必要的授权和版本说明。默认构建不包含动作包、音乐或游戏存档。
+
+
+[星穹铁道风格](Docs/星穹铁道风格.md) · [鸣潮 Shader 2.5](Docs/鸣潮Shader2.5.md) · [终末地 Shader 4.3](Docs/终末地Shader4.3.md) · [注册测试与临时文件](Docs/工作区清理.md)

@@ -5,12 +5,14 @@ using UnityEngine;
 namespace CharacterBridge {
 public sealed partial class Plugin {
  sealed class Layer {
+  public readonly GearInventory gearItems=new GearInventory();
   public EyeDriver eyes;public EyeLight light;
   public readonly EyeEvents events=new EyeEvents();
   public EFT.PlayerBody wearBody;public Wardrobe wear;public float retryWear;public int lastWear=-1;
   public Pack pack;
   public PmxPlayer performance;
-  public readonly RenderOffset itemOffset=new RenderOffset();
+  public readonly RenderOffset itemOffset=new RenderOffset(),leftOffset=new RenderOffset();
+  public Transform leftVisual;
   public MenuPlayerPoser poser;public Transform scaledItem;
   public EFT.Player.AbstractHandsController heldController;
   public readonly MagazineVisual magazine=new MagazineVisual();
@@ -54,6 +56,18 @@ public sealed partial class Plugin {
   bangs.SettingChanged+=(_,__)=>ApplyStyle();
   line.SettingChanged+=(_,__)=>ApplyStyle();
   ApplyStyle();
+  var adaptive=General("渲染","描边随距离变化",true,new ConfigDescription("按每台相机的实际取景调节。关闭后沿用原线宽和远距裁剪。"));
+  var close=General("渲染","近景描边倍率",1.22f,new ConfigDescription("与分材质线宽相乘。到渐细起点恢复原宽。",new AcceptableValueRange<float>(1,2)));
+  var start=General("渲染","描边渐细起点",2f,new ConfigDescription("等效 60 度垂直视角下的米数。四分之一距离内使用近景倍率。",new AcceptableValueRange<float>(.4f,6)));
+  var end=General("渲染","描边渐细终点",12f,new ConfigDescription("到此距离达到远景倍率。至少晚于起点 0.5 米，原有最远裁剪仍有效。",new AcceptableValueRange<float>(1,28)));
+  var far=General("渲染","远景描边倍率",0f,new ConfigDescription("0 为远处停止绘制轮廓。1 为保留原宽。",new AcceptableValueRange<float>(0,1)));
+  void ApplyDistance()=>Portrait.SetInkDistance(adaptive.Value,close.Value,start.Value,end.Value,far.Value);
+  adaptive.SettingChanged+=(_,__)=>ApplyDistance();
+  close.SettingChanged+=(_,__)=>ApplyDistance();
+  start.SettingChanged+=(_,__)=>ApplyDistance();
+  end.SettingChanged+=(_,__)=>ApplyDistance();
+  far.SettingChanged+=(_,__)=>ApplyDistance();
+  ApplyDistance();
   SetupParty();SetupView();
   gunScale=General("动作","第三人称枪模缩放",1f,new ConfigDescription("第三人称和角色预览的手持与背负模型按同一比例缩小，双手间距同步调整。0 关闭，1 按臂展自动适配，2 为两倍缩小幅度。实际尺寸最低保留 50%。",new AcceptableValueRange<float>(0,ArmSize.MaxStrength)));
   armScale=General("动作","第一人称手臂放大",1f,new ConfigDescription("仅影响第一人称显示。0 为原尺寸，1 自动适配，继续增大可加强效果。专属手部驱动可按掌心做等比缩放，通用驱动沿骨轴增粗。最大 160%，不修改第三人称模型。",new AcceptableValueRange<float>(0,ArmSize.MaxStrength)));
@@ -107,7 +121,7 @@ public sealed partial class Plugin {
  void ReleaseLayer(Rig r){
   RemoveBody(r);
   if(layers.TryGetValue(r,out var e)){
-   StopEyes(e);e.gaze.Restore();e.gaze.recoil?.Reset();ClearWear(e);e.performance?.Dispose();layers.Remove(r);e.magazine.Restore();e.itemOffset.Restore();e.remoteHeld.Restore();try{e.view.Dispose();}catch(Exception ex){Note(ex);}
+   StopEyes(e);e.gaze.Restore();e.gaze.recoil?.Reset();ClearWear(e);e.performance?.Dispose();layers.Remove(r);e.magazine.Restore();e.itemOffset.Restore();e.leftOffset.Restore();e.remoteHeld.Restore();try{e.view.Dispose();}catch(Exception ex){Note(ex);}
   }
  }
  void Frame(Rig r){

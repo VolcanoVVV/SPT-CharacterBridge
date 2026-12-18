@@ -92,7 +92,7 @@ public sealed partial class Plugin {
  void RestoreView(){
   RestoreLift();
   RestoreWearables();
-  foreach(var layer in layers.Values){layer.magazine.Restore();layer.itemOffset.Restore();layer.gaze.Restore();}
+  foreach(var layer in layers.Values){layer.magazine.Restore();layer.itemOffset.Restore();layer.leftOffset.Restore();layer.gaze.Restore();}
   orbit.Restore();pov.Restore();
  }
  // Observe externally driven POV changes without hooking another mod, setting

@@ -33,7 +33,7 @@ $ErrorActionPreference='Stop'
 $steps=@{'扫描'='Scan';'构建'='Build';'重打包'='Repack';'验证'='Verify';'客户端'='Client'}
 if($steps.ContainsKey($Step)){$Step=$steps[$Step]}
 $labels=@{Scan='扫描模型';Build='构建角色';Repack='重新打包';Verify='回读验证';Client='编译客户端'}
-Write-Host "【角色制作】$Role  ·  $($labels[$Step])" 
+Write-Host "【角色制作】$Role  ·  $($labels[$Step])"
 function Require-File([string]$Name,[string]$Path){
  if(!$Path -or !(Test-Path -LiteralPath $Path -PathType Leaf)){throw "缺少 $Name，请检查文件路径或环境变量（$Path）"}
 }
@@ -91,12 +91,24 @@ try{
   $tmp="$dest.partial-$([guid]::NewGuid())"
   $zip=[IO.Compression.ZipFile]::Open($tmp,'Create')
   try{
-   foreach($n in $names){
-    Require-File $n "$stage/$n"
-    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $root "$stage/$n"),"BepInEx/plugins/CharacterBridge/$n")
+   try{
+    foreach($n in $names){
+     Require-File $n "$stage/$n"
+     [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $root "$stage/$n"),"BepInEx/plugins/CharacterBridge/$n")
+    }
+   }finally{$zip.Dispose()}
+   [IO.File]::Move($tmp,$dest,$true)
+  }finally{
+   # The unique temporary archive was created by this invocation only.
+   if($env:CB_KEEP_WORKSPACE -ne '1' -and [IO.File]::Exists($tmp)){
+    try{
+     . (Join-Path $root "Tools/WorkspaceCleanup.ps1")
+     Assert-CbIdle $root
+     Assert-CbPlainPath $tmp
+     Remove-Item -LiteralPath $tmp -ErrorAction Stop
+    }catch{Write-Warning "保留构建临时包 $tmp"}
    }
-  }finally{$zip.Dispose()}
-  [IO.File]::Move($tmp,$dest,$true)
+  }
  }
  $files=@('CharacterBridge.dll','characterbridge-render.bundle','characterbridge-library.bundle')
  Write-KitZip 'CharacterBridge-Client.zip' $files
@@ -104,4 +116,3 @@ try{
  Write-Host '构建与回读完成，压缩包和校验值位于 Build 目录。'
  Get-Content Build/SHA256.txt
 }finally{Pop-Location}
-

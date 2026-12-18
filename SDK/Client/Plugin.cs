@@ -8,13 +8,15 @@ using UnityEngine;
 using HarmonyLib;
 
 namespace CharacterBridge {
-[BepInPlugin("volcano.characterbridge","Character Bridge","0.8.66.1")]
+[BepInPlugin("volcano.characterbridge","Character Bridge","0.8.68.3")]
 [BepInDependency("com.SPT.custom","4.1.6")]
 [BepInProcess("EscapeFromTarkov.exe")]
 [DefaultExecutionOrder(16000)]
 public sealed partial class Plugin : BaseUnityPlugin {
  AssetBundle sharedRenderer;
  sealed class Pack {
+  GearPass.Look? gearLook;
+  public GearPass.Look GearLook=>gearLook??(gearLook=GearPass.Look.From(templates)).Value;
   public uint bundleCrc;
   public RoleBindings bindings;
   public Mesh preparedMesh;public bool meshPrepared;
@@ -42,11 +44,11 @@ public sealed partial class Plugin : BaseUnityPlugin {
  Harmony hooks;
  float next;
  void Awake(){
-  PortraitLog("CharacterBridge 0.8.66.1 startup");
+  PortraitLog("CharacterBridge 0.8.68.3 startup");
   SetupPanel();SetupBodies();
   SetupLayers();
   compatibleDances=General("动作","原版与兼容骨架",true,"允许本地玩家与角色预览使用动作库。支持标准人体骨架和兼容的独立蒙皮，停止时恢复原绑定。");
-  SetupColorAndLighting();LoadEyes();
+  SetupColorAndLighting();SetupGear();LoadEyes();
   SetupDiagnostics();
   portrait2=General("优化","Portrait 2.0",true,"相同合成方式的角色共用颜色缓冲区，兼容的预览镜片复用角色纹理。保留原始分辨率和材质。关闭恢复独立合成。");
   portrait2.SettingChanged+=(_,__)=>batchFault=false;
@@ -143,6 +145,7 @@ public sealed partial class Plugin : BaseUnityPlugin {
      PreparePortraits(cam,w,h,main,null);
     }
    }else PreparePortraits(cam,w,h,main,null);
+   try{GearView(cam);}catch(Exception ex){GearFault(ex);}
    if(prepareStarted!=0)ObserveCamera(cam,w,h,prepareStarted);
    if(main)ReportFrame(cam,w,h);
   }catch(Exception ex){RestoreLift();RestoreAssembly();Note(ex);}
@@ -162,6 +165,7 @@ public sealed partial class Plugin : BaseUnityPlugin {
   foreach(var pack in packs){pack.bindings.SaveFit();pack.bindings.SaveHands();}
   DiagnosticTick();
   RecoverPreviewLenses();
+  try{gear?.Recover();}catch(Exception ex){GearFault(ex);}
   RestoreView();
   try{ActionBus.Step(enabledSetting.Value);WheelTick();DanceTick();StepHost();}catch(Exception error){ReleaseWheel(true);EndDance();Note(error);}
   try{EnvironmentStep();}catch(Exception e){Note(e);}
@@ -295,8 +299,8 @@ public sealed partial class Plugin : BaseUnityPlugin {
   }
  }
  void Restore(){
-  StopBodies();ClearParty();RestoreArms();
-  
+  ClearGear();StopBodies();ClearParty();RestoreArms();
+
   foreach(var pack in packs){pack.fx?.Dispose();pack.fx=null;}
   portraitBatch.Reset();
   raidCamera=null;

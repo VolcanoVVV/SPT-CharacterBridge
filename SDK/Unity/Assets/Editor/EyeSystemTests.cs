@@ -7,6 +7,7 @@ using CharacterBridge;
 public static class EyeSystemTests {
  static void Must(bool value,string label){if(!value)throw new Exception("Eye QA "+label);}
  public static void Signals(){
+  Must(new EyeSettings().mode==EyeShadowMode.Shader,"shader default");
   Must(EyeLayout.Encode(new[]{"M018_目影","M008_目光2","发影","眉睫影","Face","睫","Sclera","Iris"})=="43060512","material roles");
   for(int i=0;i<=100;i++){
    float x=i/100f;
@@ -48,7 +49,7 @@ public static class EyeSystemTests {
   var originals=skin.sharedMaterials;
   var baseM=originals.Select(m=>m.HasProperty("_CBMmd")?m.GetVector("_CBMmd"):Vector4.zero).ToArray();
   var mesh=skin.sharedMesh;
-  var settings=new EyeSettings{shade=0,catchlight=0,cornea=0,reaction=0};
+  var settings=new EyeSettings{mode=EyeShadowMode.Native,shade=0,catchlight=0,cornea=0,reaction=0};
   var pose=EyeSignals.Rest;var lighting=EyeLight.Studio;
   var lids=new[]{"L_blink_pose","R_blink_pose"}.Select(mesh.GetBlendShapeIndex).ToArray();
   var baseWeights=Enumerable.Range(0,mesh.blendShapeCount).Select(skin.GetBlendShapeWeight).ToArray();

@@ -47,6 +47,22 @@ float3 PmxFinish(VOut i,float3 c,float3 N){
  float2 uv=i.uv.xy;
  float thin=1-smoothstep(.001,.04,i.pm.y);
  float ao=lerp(.81,1.,i.pm.x);
+ #if defined(CB_EF26)
+ // The game shader owns the key. Preserve PMX AO, material morphs and animated FX.
+ if(_EF25Layout.x>0 && _EF25Layout.y!=9){
+  result=base;
+  ao=lerp(1,ao,kind==1?.3:.82);
+ }else
+ #endif
+ #if defined(CB_GAME_StarRail)
+ // The game module has already evaluated the head-space terminator. The
+ // generic PMX pass uses a separate world key and a normal-derived threshold.
+ // Keep its AO control, tint, animated gloss, flow and pulse, but no second key.
+ if(kind==1 || kind==2 || kind==4){
+  result=base;
+  ao=lerp(1.,ao,kind==1?.32:.64);
+ }else
+ #endif
  if(kind==1){
   if(_CBWaveShape.x>.5)return base;
   float side=dot(L,normalize(i.t+1e-6));

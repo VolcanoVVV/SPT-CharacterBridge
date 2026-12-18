@@ -20,11 +20,11 @@ if (!$SkipUnity) {
     $log = Join-Path $PSScriptRoot 'ClientResources.log'
     $argsUnity = "-batchmode -quit -force-d3d11 -projectPath `"$PSScriptRoot/SDK/Unity`" -executeMethod CharacterBridge.EditorTools.ClientResources.Build -logFile `"$log`""
     $process = Start-Process -FilePath $Editor -ArgumentList $argsUnity -WindowStyle Hidden -Wait -PassThru
-    if ($process.ExitCode -ne 0 -or !(Select-String -Path $log -SimpleMatch 'Verified seven CharacterBridge client bundles.' -Quiet)) {
+    if ($process.ExitCode -ne 0 -or !(Select-String -Path $log -SimpleMatch 'Verified eight CharacterBridge client bundles.' -Quiet)) {
         throw "Unity build failed. See $log"
     }
 }
-foreach ($bundle in 'edge','eyes','lens','scene') {
+foreach ($bundle in 'edge','eyes','lens','scene','gear') {
     if (!(Test-Path -LiteralPath "$PSScriptRoot/SDK/Client/Resources/characterbridge-$bundle.bundle")) {
         throw "Missing $bundle. Rebuild without -SkipUnity."
     }

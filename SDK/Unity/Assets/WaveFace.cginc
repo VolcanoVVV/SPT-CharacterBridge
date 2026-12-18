@@ -29,7 +29,11 @@ float3 CBWaveEval(VOut i,float3 base,float3 light,float occ,float4 frame){
  float yaw=radians(_CBWaveKey.y),elev=radians(_CBWaveKey.z);
  float3 key=mul(axes,mul(float3(sin(yaw)*cos(elev),sin(elev),cos(yaw)*cos(elev)),(float3x3)UNITY_MATRIX_V));
  // An opposing pair can cancel. Retain only the soft fill around that zero.
- float3 combined=lerp(L,key,saturate(_CBWaveKey.x));
+ float directed=saturate(_CBWaveKey.x);
+ #ifdef CB_WAVE25
+ directed=lerp(directed,1,saturate(_CB25Art.z));
+ #endif
+ float3 combined=lerp(L,key,directed);
  float confidence=smoothstep(.025,.19,length(combined));
  L=CBWaveUnit(combined,L);
  float h=length(L.xz);
@@ -100,10 +104,31 @@ float3 CBWaveEval(VOut i,float3 base,float3 light,float occ,float4 frame){
  float rearTip=.53*reverse*(1-smoothstep(.05,.54,s));
  float noseLight=island*max(tip*gate,rearTip*confidence);
  float noseShade=wedge*(.12+.78*gate)*smoothstep(-.14,.43,front);
+ #if defined(CB_WAVE_DETAIL_MAP) || defined(CB_WAVE25)
+ // Optional BA detail coverage. RG remains the directional face field.
+ // Angular response may swap sides, but never translate a lobe off its island.
+ float2 detail=0;
+ bool mappedDetail=_CBWaveShape.x<1.5 && _CBMapOptions.x>9.5;
+ #ifdef CB_WAVE25
+ mappedDetail=mappedDetail && _CB25Layout.y>.5;
+ #endif
+ UNITY_BRANCH if(mappedDetail){
+  detail=UNITY_SAMPLE_TEX2D_SAMPLER(_CBPacked,_Shade,i.uv.xy).ba;
+  float lateralUV=p.x*.178*signSide;
+  float sideMask=smoothstep(-.009,.010,lateralUV);
+  float profile=1-smoothstep(.54,.86,abs(view.x));
+  float weight=detail.x*profile;
+  noseShade=weight*(1-.93*sideMask)*(.12+.78*gate)*smoothstep(-.14,.43,front);
+  noseLight=weight*lerp(1,sideMask,smoothstep(.08,.4,s))*max(tip*gate,rearTip*confidence);
+ }
+ #endif
  shade=lerp(shade,max(shade,noseShade),saturate(_CBWaveLobes.x));
  shade*=1-saturate(noseLight*_CBWaveLobes.x);
  // Preserve painted blush. Limit real geometry shadows to the upper face
  // so the sockets never print a second dark outline beside the nose.
+ #ifdef CB_WAVE25
+ occ=CB25Fringe(occ,i.uv.xy,side,front,L.y,y,aa);
+ #endif
  float hair=saturate(occ*2.65)*smoothstep(-.01,.61,y)*_CBWaveLobes.z;
  float3 c=base*float3(1.0,.982,.956);
  c*=1-float3(.098,.158,.147)*shade;
@@ -111,6 +136,12 @@ float3 CBWaveEval(VOut i,float3 base,float3 light,float occ,float4 frame){
  float2 cheek=float2(litSide-1.48-.13*view.x*signSide,y+.68+.06*view.y);
  float rim=CBWaveBlob(cheek,float2(.081,.116),.24+aa*4)
    *(1-CBWaveBlob(cheek-float2(.025,-.018),float2(.073,.103),.33+aa*4));
+ #if defined(CB_WAVE_DETAIL_MAP) || defined(CB_WAVE25)
+ if(mappedDetail){
+  float visible=smoothstep(.24,.78,view.z)*smoothstep(-.03,.14,p.x*.178*signSide);
+  rim=detail.y*visible*.76;
+ }
+ #endif
  c+=float3(.012,.023,.025)*saturate(noseLight*_CBWaveLobes.x)*fade;
  c+=float3(.046,.093,.097)*rim*fade*gate*_CBWaveLobes.w*(1-shade);
  // Apply the large-scale field to the entire assigned skin material.
@@ -133,6 +164,9 @@ float3 CBWaveFace(VOut i,float3 base,float3 light,float occ){
  #endif
  float3 color=base;
  UNITY_BRANCH if(_CBWaveShape.x>.5 && _CBWaveShape.y>0 && frame.w>.0001){
+  #ifdef CB_WAVE25
+  light=CB25Dir(light);
+  #endif
   color=CBWaveEval(i,base,light,occ,frame);
  }
  return color;

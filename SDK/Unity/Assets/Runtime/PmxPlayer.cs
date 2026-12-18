@@ -20,7 +20,14 @@ public sealed class PmxPlayer:IDisposable {
  readonly Dictionary<Transform,Pose> saved=new Dictionary<Transform,Pose>();
  readonly Vector4[] tint,gloss,edge,originalMmd;
  readonly Vector4[,] last;
- readonly bool[] ready;
+ readonly bool[] ready,visibility;
+ // Only direct, single-purpose multiplicative material switches are independent
+ // of facial animation. Do not reclassify expression groups or additive tints.
+ static bool IsSwitch(PmxPerformance.Morph m){
+  return m.type==8&&m.materials.Length>0&&m.links.Length==0&&m.ids.Length==0&&m.bones.Length==0&&string.IsNullOrEmpty(m.shape)
+   &&m.materials.All(row=>row.slot>=0&&row.op==0&&row.v[3]==0&&row.v[0]==0&&row.v[1]==0&&row.v[2]==0);
+ }
+
  static readonly int[] Props=new[]{"_CBPlay","_CBPulse","_CBLight","_CBTint","_CBGloss","_CBEdge","_CBMmd"}.Select(Shader.PropertyToID).ToArray();
  readonly int[] applied;
  readonly int[] effects;
@@ -70,6 +77,11 @@ public sealed class PmxPlayer:IDisposable {
   bones.TryGetValue("head",out head);
   shapes=d.morphs.Select(m=>string.IsNullOrEmpty(m.shape)?-1:original.GetBlendShapeIndex(m.shape)).ToArray();
   targets=new float[shapes.Length];previous=new float[shapes.Length];current=new float[shapes.Length];
+  visibility=new bool[shapes.Length];
+  foreach(var e in d.emotions)if(e.targets.Length==1){
+   var l=e.targets[0];
+   visibility[l.index]|=l.gain==1&&IsSwitch(d.morphs[l.index]);
+  }
   applied=new int[shapes.Length];
   source=skin.sharedMaterials;
   if(source.Any(m=>!m.HasProperty("_CBPlay")))throw new InvalidOperationException("PMX material contract");
@@ -121,7 +133,7 @@ public sealed class PmxPlayer:IDisposable {
   gaze=Vector2.Lerp(gaze,Vector2.ClampMagnitude(goal,12),1-Mathf.Exp(-lastDelta*10));
  }
  void UpdateProperty(int slot,int index,Vector4 value){
-  if(ready[slot]&&last[slot,index]==value)return;
+  if(ready[slot]&&last[slot,index].Equals(value))return;
   last[slot,index]=value;toon[slot].SetVector(Props[index],value);
   if(paint!=null&&paint[slot])paint[slot].SetVector(Props[index],value);
  }
@@ -134,7 +146,8 @@ public sealed class PmxPlayer:IDisposable {
   foreach(var emitter in emitters)emitter.Sample(action,clock,actionSeconds,d.Get("fx",1));
   Array.Clear(targets,0,targets.Length);
   foreach(var e in d.emotions){
-   float v=d.Get(e.id)*Mix.manual;
+   float v=d.Get(e.id);
+   if(e.targets.Length!=1||e.targets[0].gain!=1||!visibility[e.targets[0].index])v*=Mix.manual;
    if(e==pupil&&EyeContraction>0&&Face?.selected!=true&&action==0)v=Mathf.Max(v,EyeContraction);
    foreach(var l in e.targets)targets[l.index]+=l.gain*v;
   }
@@ -150,7 +163,8 @@ public sealed class PmxPlayer:IDisposable {
   if(targets.Length>0)targets[Mathf.Clamp(Mathf.RoundToInt(d.Get("index")),0,targets.Length-1)]+=d.Get("weight")*Mix.manual;
   float smooth=d.Get("fade",.16f),k=smooth<.001f?1:1-Mathf.Exp(-4*dt/smooth);
   for(int i=0;i<targets.Length;i++){
-   current[i]=Mathf.Lerp(current[i],Mathf.Clamp01(targets[i]),k);
+   float goal=Mathf.Clamp01(targets[i]);
+   current[i]=visibility[i]&&(goal==0||goal==1)?goal:Mathf.Lerp(current[i],goal,k);
    targets[i]=current[i]<.0001f?0:current[i];
   }
   if(d.blink>=0){

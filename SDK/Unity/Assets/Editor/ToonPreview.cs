@@ -115,12 +115,13 @@ public sealed class ToonPreview:EditorWindow {
   m.SetVector("_CBRigCurve",new Vector4(Mathf.Lerp(1,day?rig.dayGain:rig.shadeGain,mix),
     day?0:mix*rig.bounce,0,day?mix*rig.dayEdge:0));
  }
- public static Texture2D Render(CharacterRecipe recipe,float yaw,int crop,int wet,float a=0,float b=0,float clock=2,bool detail=true,bool optics=true,float blink=0,Mesh testMesh=null,float shadow=.31f,Vector3 light=default,float softness=.56f,Action<SkinnedMeshRenderer> pose=null,RenderingPath path=RenderingPath.Forward,float panPixels=0,CBStyleProfile studio=null,int testLight=0,VeilSetup veil=null){
+ public static Texture2D Render(CharacterRecipe recipe,float yaw,int crop,int wet,float a=0,float b=0,float clock=2,bool detail=true,bool optics=true,float blink=0,Mesh testMesh=null,float shadow=.31f,Vector3 light=default,float softness=.56f,Action<SkinnedMeshRenderer> pose=null,RenderingPath path=RenderingPath.Forward,float panPixels=0,CBStyleProfile studio=null,int testLight=0,VeilSetup veil=null,CBWave25Preview wave=null){
   var prefab=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Output/"+recipe.rig.id+"/Avatar.prefab");
   if(!prefab)throw new Exception("找不到角色预制体，请先构建角色。");
   var scene=EditorSceneManager.NewPreviewScene();var old=RenderTexture.active;
   int width=crop>=7?1024:512,height=crop==7?480:crop==9?1024:704;
   var rt=RenderTexture.GetTemporary(width,height,24,RenderTextureFormat.ARGB32);
+  var waveState=wave!=null?new Portrait.WavePreviewState():null;
   bool priorGuide=recipe.rig.bakedContour;
   Material[] mats=null;Portrait fx=null;Camera cam=null;Mesh previewMesh=null;
   try{
@@ -169,10 +170,17 @@ public sealed class ToonPreview:EditorWindow {
     CBStyleCompiler.ApplyBuild(recipe.rig.id,mats,recipe.surfaces.Select(s=>s.slot).ToArray());
    }
    CBStyleCompiler.FitWave(recipe.rig.id,sm,mats);
-   if(veil==null)veil=VeilSetup.Read(recipe.rig.id);
+   if(veil==null)veil=VeilSetup.ForModel(recipe.rig.id,recipe.surfaces.Select(x=>x.slot).ToArray(),mats);
    if(veil!=null){
-    if(veil.enabled)veil.Apply(recipe.surfaces.Select(x=>x.slot).ToArray(),mats,false);
+    if(veil.enabled)veil.Apply(recipe.surfaces.Select(x=>x.slot).ToArray(),mats,false,sm.sharedMesh);
     else foreach(var m in mats)if(m.HasProperty("_CBFeatureRole"))m.SetFloat("_CBFeatureRole",0);
+   }
+   if(wave!=null){
+    wave.Controls(mats,recipe.rig.id);
+    shadow=wave.shadow;softness=wave.soft;
+    if(!wave.active&&testLight>=4)testLight=0;
+    var head=sm.bones.FirstOrDefault(t=>t&&(t.name=="head"||t.name=="Head"||t.name=="頭"||t.name==recipe.rig.art?.role?.gaze?.head));
+    if(head)head.rotation=Quaternion.AngleAxis(wave.headTurn,sm.transform.up)*head.rotation;
    }
    sm.sharedMaterials=mats;go.SetActive(true);
    if(blink>0)foreach(var key in recipe.rig.blinkKeys){
@@ -211,17 +219,24 @@ public sealed class ToonPreview:EditorWindow {
    }
    cam.orthographic=true;cam.orthographicSize=dist*.5f;
    cam.transform.position=focus+Quaternion.Euler(0,yaw,0)*Vector3.forward*(3*bounds.size.y);
+   if(wave!=null&&wave.camera){
+    cam.orthographic=false;cam.fieldOfView=wave.fov;
+    float d=dist*.5f/Mathf.Tan(cam.fieldOfView*.5f*Mathf.Deg2Rad);
+    cam.nearClipPlane=Mathf.Min(.03f,d*.05f);
+    cam.transform.position=focus+Quaternion.Euler(0,yaw,0)*Vector3.forward*d;
+   }
    cam.transform.LookAt(focus);
    cam.transform.position+=cam.transform.right*(dist*panPixels/height);
    var own="Assets/Recipes/"+recipe.rig.id+"/Private/Portrait.shader";
    fx=new Portrait(recipe.rig,AssetDatabase.LoadAssetAtPath<Shader>(CBStyleCompiler.PortraitPath(File.Exists(own)?own:"Assets/Portrait.shader",mats[0])));
    if(studio&&testLight>=4&&testLight<=7){
-    var rig=new LightingRig();
+    var rig=wave?.rig??new LightingRig();
     light=testLight==4?rig.StudioAxis(cam):new Vector3(.44f,.72f,.54f).normalized;
     if(testLight==4)shadow*=rig.shadow;
     else if(testLight==6)shadow*=.52f;
-    foreach(var m in mats)Trial(m,testLight,rig,light);
+    foreach(var m in mats){Trial(m,testLight,rig,light);wave?.Scene(m,testLight,light);}
    }
+   if(wave!=null)wave.ApplyLines();
    fx.SetShadows(shadow,softness,light.sqrMagnitude>0?light:new Vector3(.26f,.40f,1));
    fx.Configure(recipe.style.gain,1);fx.Track(sm,null);if(studio)fx.SetPreview(sm,true);fx.Weather(wet,0);
    WetFoot Foot(float depth){
@@ -233,6 +248,7 @@ public sealed class ToonPreview:EditorWindow {
    var output=new Texture2D(width,height,TextureFormat.RGB24,false){hideFlags=HideFlags.HideAndDontSave};
    output.ReadPixels(new Rect(0,0,width,height),0,0);output.Apply();return output;
   }finally{
+   waveState?.Dispose();
    if(studio){Portrait.SetContour(null,Color.white,0,0,false);recipe.rig.bakedContour=priorGuide;}
    fx?.Dispose();if(cam)cam.targetTexture=null;
    RenderTexture.active=old;RenderTexture.ReleaseTemporary(rt);
@@ -258,4 +274,3 @@ public sealed class ToonPreview:EditorWindow {
   }finally{DestroyImmediate(a);DestroyImmediate(b);}
  }
 }
-

@@ -46,7 +46,7 @@ public static class CBGameShader {
   var copy=look.Copy();
   copy.generation=generation;
   if(generation==Generation.Second){
-   Key(copy);
+   if(Key(copy)=="StarRail")copy.artInk=true;
    // A new default is applied only on explicit migration or preset selection.
    if(copy.name=="混合光照/鸣潮" && copy.waveTone==CBStyleProfile.Presets.Single(v=>v.name==copy.name).waveTone)
     copy.waveTone=new Vector4(.28f,.16f,1,.8f);

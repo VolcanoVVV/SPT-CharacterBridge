@@ -4,8 +4,32 @@
 #ifndef CB_EF12
 #define CB_EF12
 float4 _EFRegion; // kind, explicit packed layout, normal present, emission present
+#ifdef CB_EF31
+// Match the directional sign convention of EF12Field, but reconstruct
+// the broad cheek from the rest frame. Do not treat painted local SDF
+// islands as a second nose on top of the separately baked nose channel.
+float EF31Field(float original,float3 rest,float2 light,float bias,float soft){
+ if(_EF25Layout.z<1.5||_EF25Anchor.w<.0001)return original;
+ float3 p=(rest-_EF25Anchor.xyz)/_EF25Anchor.w;
+ float weight=(1-smoothstep(1.14,1.92,abs(p.x)))*(1-smoothstep(.73,1.52,abs(p.y+.43)));
+ float noseLine=1-smoothstep(.06,.29,abs(p.x));
+ float ridge=exp2(-6.7*(p.y-_EF31NoseHeight)*(p.y-_EF31NoseHeight));
+ float projected=p.x*(.171+.045*ridge*noseLine);
+ float travel=atan2(abs(light.x),light.y+.00001)*.31830989;
+ float side=2*smoothstep(-.11,.11,light.x)-1;
+ float w=max(.04,.47*soft)+min(.08,fwidth(projected));
+ float field=smoothstep(-w,w,travel-.5-side*projected+bias);
+ return lerp(original,field,weight*_EF31Detail.x*saturate(_EF25Tune.x));
+}
+#endif
 float4 _EFGrade, _EFLight, _EFSkin, _EFHair, _EFLocks, _EFEye, _EFPbr;
 struct EF12Input {
+ #ifdef CB_EF25
+ float3 bindPos;
+ #ifdef CB_EF27
+ float4 contact;
+ #endif
+ #endif
  float3 base, shaded, n, view, light, strand, emission;
  float2 headLight, uv, normalRG;
  float4 packed;
@@ -60,6 +84,27 @@ float3 EF12Paint(EF12Input a){
   if(face>.5 && _EFRegion.y>8.5){
    float front=a.headLight.y*rsqrt(max(.001,dot(a.headLight,a.headLight)));
    field=1-CB2FaceMap(a.uv,a.headLight.x,front,1-field);
+  }
+  #endif
+  #ifdef CB_EF25
+  // Existing authored angle maps always win. The bake is a directional threshold fallback.
+  if(face>.5&&_EF25Layout.x==1&&_EFRegion.y!=6&&_EFRegion.y<8.5&&_EF25Layout.z>1.5&&_EF25Anchor.w>.0001){
+   float2 pos=(a.bindPos.xy-_EF25Anchor.xy)/_EF25Anchor.w;
+   float2 pair=UNITY_SAMPLE_TEX2D(_EF25Chart,saturate(.5+pos/6)).rg;
+   float travel=atan2(abs(a.headLight.x),a.headLight.y+.00001)*.31830989;
+   float threshold=lerp(pair.g,pair.r,smoothstep(-.11,.11,a.headLight.x));
+   float w=max(.018,soft*.55)+min(.06,.55*fwidth(threshold));
+   float valid=(1-smoothstep(2.5,2.95,max(abs(pos.x),abs(pos.y))))*smoothstep(.75,.95,pair.x+pair.y);
+   field=lerp(field,smoothstep(-w,w,travel-threshold+_EFSkin.w),saturate(_EF25Tune.x)*valid);
+  }
+  #endif
+  #ifdef CB_EF31
+  if(face>.5&&_EFRegion.y==6)field=EF31Field(field,a.bindPos,a.headLight,_EFSkin.w,soft);
+  else if(face<.5){
+   // At the legacy neutral value preserve the established skin ramp.
+   float t=saturate((soft-.18)/.82);
+   float extended=smoothstep(-1.32,1.32,nl+.16);
+   wrap=lerp(wrap,extended,.62*t);
   }
   #endif
   float mask=smoothstep(.20,.61,base.r);

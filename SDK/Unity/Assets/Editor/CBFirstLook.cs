@@ -8,17 +8,25 @@ using UnityEngine;
 // Batch entry points for the first art pass of a new SDK project.
 // Existing RenderStyle assets stay under control of the material editor.
 public static class CBFirstLook {
- [Serializable] sealed class Entry {
+ [Serializable] internal sealed class Entry {
   public int index;
   public string name,part,zone,region,note,baseMap,packedMap,normalMap,layout;
+  public bool efBangs,efSkip;
+  public string efFinish;
+  public bool waveBangs,waveExclude,bakeRegion;
   public bool bakeFace,separateSclera,usePacked,useNormal,positiveY,checkedSlot;
  }
  [Serializable] sealed class Plan {
   public string role,preset;
   public int generation;
-  public bool sceneLight=true,tuneWave;
+  public bool sceneLight=true,tuneWave,wave25,ef25,ef26,ef27,ef28,ef30,ef31,ef40,ef41,ef42,ef43;
+  public Vector4 ef43Hair=new Vector4(.84f,.82f,.77f,.58f);
+  public Vector4 ef42Mix=Vector4.one;
+  public Vector4 ef41Mix=Vector4.one;
+  public Vector4 ef40Mix=Vector4.one;
+  public Vector4 waveAnchor,efAnchor;
   public float waveMix=.92f,coolFill=1,midTone=.96f,shadeDepth=.8f,noseHeight=-.735f,softness=.079f;
-  public string[] choices,parts,zones,regions,layouts;
+  public string[] choices,parts,zones,regions,layouts,efFinishes;
   public Entry[] slots;
  }
  const string Folder="../FirstLook";
@@ -59,7 +67,7 @@ public static class CBFirstLook {
     }
     CBStyleCompiler.Prepare("Preview",true,p.style);
     void Take(string name,int light,int yaw,int crop){
-     var frame=ToonPreview.Render(r,yaw,crop,0,studio:p,testLight:light);
+     var frame=ToonPreview.Render(r,yaw,crop,0,studio:p,testLight:light,wave:gen==2&&(p.style.wave25||EF25Studio.Active(p.style))?new CBWave25Preview():null);
      try{File.WriteAllBytes(dir+"/"+name+"-v"+gen+".png",frame.EncodeToPNG());}
      finally{UnityEngine.Object.DestroyImmediate(frame);}
     }
@@ -76,7 +84,7 @@ public static class CBFirstLook {
    CBGameShader.SuggestSlots(draft);
    var plan=new Plan{
     role=r.rig.id,generation=2,preset="",choices=CBStyleProfile.Presets.Select(x=>x.name).ToArray(),
-    parts=Enum.GetNames(typeof(CBStyleProfile.Part)),zones=Enum.GetNames(typeof(CBArtInk.Zone)),
+    efFinishes=Enum.GetNames(typeof(EF25Studio.Finish)),parts=Enum.GetNames(typeof(CBStyleProfile.Part)),zones=Enum.GetNames(typeof(CBArtInk.Zone)),
     regions=Enum.GetNames(typeof(CBEndfield.Region)),layouts=Enum.GetNames(typeof(CBStyleProfile.Layout)),
     slots=draft.slots.Select((s,i)=>new Entry{index=i,name=s.name,part=s.part.ToString(),zone=s.inkZone.ToString(),
      region=s.endfieldRegion.ToString(),layout=s.layout.ToString(),positiveY=s.positiveY,
@@ -87,14 +95,39 @@ public static class CBFirstLook {
    Debug.Log($"FIRSTLOOK INSPECT {plan.role} slots={plan.slots.Length}");
   }finally{UnityEngine.Object.DestroyImmediate(draft);}
  }
+ public static void Import40()=>Run(false,true);
  public static void Preview()=>Run(false);
  public static void Publish()=>Run(true);
  static string Digest(CharacterRecipe r,string text){
-  var key="game-shader-2.0.0"+text+"\n"+AssetDatabase.GetAssetDependencyHash(AssetDatabase.GetAssetPath(r))+"\n"+
+  var key=(text.Contains("\"ef43\"")?"game-shader-ef-4.3.0":text.Contains("\"ef42\"")?"game-shader-ef-4.2.0":text.Contains("\"ef41\"")?"game-shader-ef-4.1.0":text.Contains("\"ef40\"")?"game-shader-ef-4.0.0":text.Contains("\"ef31\"")?"game-shader-ef-3.1.0":text.Contains("\"ef30\"")?"game-shader-ef-3.0.0":text.Contains("\"ef28\"")?"game-shader-ef-2.8.0":text.Contains("\"ef27\"")?"game-shader-ef-2.7.0":text.Contains("\"ef26\"")?"game-shader-ef-2.6.0":text.Contains("\"ef25\"")?"game-shader-ef-2.5.0":text.Contains("\"wave25\"")?"game-shader-wave-2.5.0":"game-shader-2.0.0")+text+"\n"+AssetDatabase.GetAssetDependencyHash(AssetDatabase.GetAssetPath(r))+"\n"+
    AssetDatabase.GetAssetDependencyHash(AssetDatabase.GetAssetPath(CBStyleAssets.Avatar(r)));
+  if(text.Contains("\"ef40\""))key+="\n"+AssetDatabase.GetAssetDependencyHash(EF40Maps.PathOf(r.rig.id));
+  if(text.Contains("\"ef41\""))key+="\n"+AssetDatabase.GetAssetDependencyHash(EF41Maps.PathOf(r.rig.id));
   using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(key)));
  }
- static void Run(bool publish){
+ // Resolve all sources before baking any receivers. A plan fails atomically before Publish.
+ internal static void BakeWave(CBStyleProfile draft,Entry[] entries,SkinnedMeshRenderer sm,Vector4 anchor){
+  var v=draft.style;
+  if(CBGameShader.Key(v)!="WutheringWaves")throw new InvalidDataException("wave25 仅供第二代鸣潮使用");
+  if(anchor.w<0||float.IsNaN(anchor.sqrMagnitude)||float.IsInfinity(anchor.sqrMagnitude))
+   throw new InvalidDataException("waveAnchor 应是双眼中点和半眼距，自动识别请四项填零");
+  for(int i=0;i<entries.Length;i++){
+   var e=entries[i];var slot=draft.slots[i];var p=slot.part;
+   if((e.waveExclude&&(e.waveBangs||e.bakeFace||e.bakeRegion))||
+      (e.waveBangs&&p!=CBStyleProfile.Part.Hair)||
+      (e.bakeFace&&(p!=CBStyleProfile.Part.Face||e.usePacked))||
+      (e.bakeRegion&&p!=CBStyleProfile.Part.Hair&&p!=CBStyleProfile.Part.Skin&&
+       p!=CBStyleProfile.Part.Cloth&&p!=CBStyleProfile.Part.Metal))
+    throw new InvalidDataException("鸣潮 2.5 分区与烘焙选项冲突 "+i+" "+slot.name);
+   slot.waveBangs=e.waveBangs;slot.waveExclude=e.waveExclude;
+  }
+  if(entries.Any(e=>e.waveBangs)&&!entries.Any(e=>e.bakeFace))
+   throw new InvalidDataException("使用刘海投影源时请指定 bakeFace 接收槽");
+  v.wave25=true;v.waveAnchor=anchor;CBWave25Studio.Palette(v);
+  for(int i=0;i<entries.Length;i++)
+   if(entries[i].bakeFace||entries[i].bakeRegion)CBWave25Studio.BakeMesh(sm,draft,i);
+ }
+ static void Run(bool publish,bool import40=false){
   var r=Recipe();
   var text=File.ReadAllText(FileName);
   var plan=JsonUtility.FromJson<Plan>(text);
@@ -105,6 +138,19 @@ public static class CBFirstLook {
   try{
    if(plan.generation<0||plan.generation>2)throw new InvalidDataException("generation 应为 1 或 2");
    draft.style=CBGameShader.Set(style,plan.generation==2?CBGameShader.Generation.Second:CBGameShader.Generation.Legacy);draft.style.sceneLight=plan.sceneLight;
+   if(plan.ef43&&!plan.ef42)throw new InvalidDataException("4.3 需要 4.2");
+   if(plan.ef42&&!plan.ef41)throw new InvalidDataException("4.2 需要 4.1");
+   if(plan.ef41&&!plan.ef40)throw new InvalidDataException("终末地 4.1 需要 4.0");
+   if(plan.ef40&&(!plan.ef31||!plan.ef25))throw new InvalidDataException("终末地 4.0 需要 3.1");
+   if(plan.ef31&&!plan.ef30)throw new InvalidDataException("终末地 3.1 需要 ef30");
+   if(plan.ef30&&!plan.ef28)throw new InvalidDataException("终末地 3.0 需要 ef28");
+   if(plan.ef28&&!plan.ef27)throw new InvalidDataException("皮肤 2.8 需要 ef27");
+   if(plan.ef27&&!plan.ef26)throw new InvalidDataException("环境与接触 2.7 需要 ef26");
+   if(plan.ef26&&!plan.ef25)throw new InvalidDataException("半写实 2.6 需要同时开启 ef25 控制图");
+   if(plan.ef25){
+    if(plan.wave25||plan.tuneWave||CBGameShader.Key(draft.style)!="Endfield")throw new InvalidDataException("ef25 仅适用于第二代终末地");
+    draft.style.ef25=true;draft.style.ef26=plan.ef26;draft.style.ef27=plan.ef27;draft.style.ef28=plan.ef28;draft.style.ef30=plan.ef30;draft.style.ef31=plan.ef31;draft.style.ef43=plan.ef43;draft.style.ef43Hair=text.Contains("\"ef43Hair\"")?plan.ef43Hair:new Vector4(.84f,.82f,.77f,.58f);draft.style.ef42=plan.ef42;draft.style.ef42Mix=text.Contains("\"ef42Mix\"")?plan.ef42Mix:Vector4.one;draft.style.ef41=plan.ef41;draft.style.ef41Mix=text.Contains("\"ef41Mix\"")?plan.ef41Mix:Vector4.one;draft.style.ef40=plan.ef40;draft.style.ef40Mix=text.Contains("\"ef40Mix\"")?plan.ef40Mix:Vector4.one;draft.style.efAnchor=plan.efAnchor;draft.style.efControls=true;EF25Studio.Tables(draft.style);
+   }
    if(plan.tuneWave){
     if(!draft.style.waveFace||!(plan.waveMix>=0&&plan.waveMix<=1&&plan.coolFill>=0&&plan.coolFill<=1.5f&&
      plan.midTone>=.65f&&plan.midTone<=1.15f&&plan.shadeDepth>=0&&plan.shadeDepth<=1.5f&&
@@ -126,8 +172,32 @@ public static class CBFirstLook {
     if(e.useNormal&&!s.normal)throw new InvalidDataException("法线图缺失 "+s.name);
     if(!e.useNormal)s.normal=null;
     s.positiveY=e.positiveY;
-    if(e.bakeFace)CBGameMaps.Assign(r,draft,i);
+    if(plan.ef25){
+     if(e.waveBangs||e.waveExclude||e.efSkip&&(e.bakeFace||e.bakeRegion)||e.efBangs&&(e.efSkip||CBEndfield.Classify(s)!=CBEndfield.Region.Hair))
+      throw new InvalidDataException("请核对终末地前发设置 "+s.name);
+     s.efBangs=e.efBangs;s.efSkip=e.efSkip;
+     if(!string.IsNullOrEmpty(e.efFinish))s.efFinish=Value<EF25Studio.Finish>(e.efFinish);
+    }else if(!plan.wave25){
+     if(e.waveExclude||e.waveBangs||e.bakeRegion)throw new InvalidDataException("请在计划中启用 wave25");
+     if(e.bakeFace)CBGameMaps.Assign(r,draft,i);
+    }
    }
+   if(plan.ef25){
+    var sm=CBStyleAssets.Avatar(r).GetComponentInChildren<SkinnedMeshRenderer>(true);
+    if(plan.slots.Any(o=>o.efBangs)&&!plan.slots.Any(o=>o.bakeFace&&!o.efSkip))throw new InvalidDataException("刘海投影需要指定 bakeFace 接收槽");
+    for(int j=0;j<draft.slots.Length;j++){
+     var slot=draft.slots[j];var e=plan.slots[j];
+     if(e.bakeFace&&CBEndfield.Classify(slot)!=CBEndfield.Region.Face)throw new InvalidDataException("请指定脸部接收槽 "+slot.name);
+     if((e.bakeRegion||e.bakeFace)&&!e.efSkip)EF25Studio.Bake(sm,draft,j);
+    }
+   }
+   if(import40){
+    if(!plan.ef40)throw new InvalidDataException("请先在计划中启用 ef40");
+    EF40Maps.Import(draft,Environment.GetEnvironmentVariable("CB_EF40_SOURCE"));
+    if(plan.ef41)EF41Maps.Import(draft,Environment.GetEnvironmentVariable("CB_EF40_SOURCE"));
+    return;
+   }
+   if(plan.wave25)BakeWave(draft,plan.slots,CBStyleAssets.Avatar(r).GetComponentInChildren<SkinnedMeshRenderer>(true),plan.waveAnchor);
    if(publish){
     if(!File.Exists(Stamp)||File.ReadAllText(Stamp)!=Digest(r,text))throw new InvalidOperationException("请对最新计划和角色重新 Preview");
     CBStyleAssets.Publish(r,draft);
@@ -138,7 +208,7 @@ public static class CBFirstLook {
    File.WriteAllText(Stamp,"");
    CBStyleCompiler.Prepare("Preview",true,draft.style);
    void Shot(string key,float yaw,int crop,int light,int rain=0){
-    var pic=ToonPreview.Render(r,yaw,crop,rain,studio:draft,testLight:light);
+    var pic=ToonPreview.Render(r,yaw,crop,rain,studio:draft,testLight:light,wave:plan.ef25||plan.wave25?new CBWave25Preview():null);
     try{File.WriteAllBytes(Folder+"/"+key+".png",pic.EncodeToPNG());}
     finally{UnityEngine.Object.DestroyImmediate(pic);}
    }

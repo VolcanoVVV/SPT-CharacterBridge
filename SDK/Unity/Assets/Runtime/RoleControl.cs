@@ -9,6 +9,7 @@ namespace CharacterBridge {
 // Declarative inputs only. No callbacks, global properties or code supplied by a pack.
 [Serializable] public sealed class RoleControl {
  public string id,name,group,description,target,property,channel,legacySection;
+ public const int MaxControls=64;
  public const float MaxEyeMotion=5f;
  public float min,max,value;
  public int slot;
@@ -24,7 +25,7 @@ namespace CharacterBridge {
 
  public static void Validate(RoleSettings role){
   if(role.controls==null)role.controls=Array.Empty<RoleControl>();
-  if(role.controls.Length>48)throw new InvalidDataException("Too many role controls");
+  if(role.controls.Length>MaxControls)throw new InvalidDataException("Too many role controls");
   var keys=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
   bool Word(string s)=>!string.IsNullOrWhiteSpace(s)&&s.Length<=48&&s.All(x=>char.IsLetterOrDigit(x)||x=='_'||x=='-');
   foreach(var c in role.controls){

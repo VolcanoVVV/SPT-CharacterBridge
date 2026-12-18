@@ -5,6 +5,7 @@ using UnityEditor;
 using UnityEngine;
 
 public sealed class CBStyleWindow:EditorWindow {
+ CBWave25Preview wavePreview=new CBWave25Preview();
  [SerializeField] CharacterRecipe recipe;
  [SerializeField] GameObject model;
  [SerializeField] DefaultAsset folder;
@@ -38,7 +39,7 @@ public sealed class CBStyleWindow:EditorWindow {
   if(draft){draft.hideFlags=HideFlags.HideAndDontSave;folder=draft.folder;}
  }
  void SelectSource(CharacterRecipe r,GameObject go){
-  message=null;error=false;recipe=r;model=go;folder=null;SetDraft(null);
+  wavePreview=new CBWave25Preview();message=null;error=false;recipe=r;model=go;folder=null;SetDraft(null);
   if(r&&r.rig!=null&&!string.IsNullOrEmpty(r.rig.id)){
    var saved=AssetDatabase.LoadAssetAtPath<CBStyleProfile>(CBStyleCompiler.ProfilePath(r.rig.id));
    if(saved)SetDraft(Instantiate(saved));
@@ -61,6 +62,7 @@ public sealed class CBStyleWindow:EditorWindow {
   folder=Field("贴图目录（可选）",folder);
   using(new EditorGUI.DisabledScope(!recipe&&!model)){
    if(GUILayout.Button(draft?"重新扫描贴图并重置槽位":"自动识别贴图",GUILayout.Height(27)))Run(()=>{
+    wavePreview=new CBWave25Preview();
     var look=draft?draft.style:null;
     var next=CBStyleAssets.Scan(recipe,model,folder);
     if(look!=null)next.style=look;
@@ -82,6 +84,16 @@ public sealed class CBStyleWindow:EditorWindow {
   var v=draft.style;
   var game=CBGameShader.Key(v);
   if(game!=null)EditorGUILayout.LabelField("独立二代模块",game);
+  if(game=="Endfield"){
+   EF25Studio.Inspect(v);
+   if(v.ef25&&GUILayout.Button("生成终末地发束与调色表"))Run(()=>{EF25Studio.Tables(v);ClearPreview();return "已生成反光图和色表";});
+  }
+  if(game=="WutheringWaves"){
+   CBWave25Studio.Draw(v);
+   if(v.wave25&&GUILayout.Button("生成或更新五区色带和调色表"))Run(()=>{
+    CBWave25Studio.Palette(v);ClearPreview();return "已更新草稿中的独立色带和调色表。";
+   });
+  }
   if(game==null||v.endfield)CBEndfield.Inspector(v);
   if(game!=null)v.endfield=game=="Endfield";
   v.waveFace=EditorGUILayout.Toggle("鸣潮风格面部光影",v.waveFace);
@@ -102,7 +114,7 @@ public sealed class CBStyleWindow:EditorWindow {
    v.waveTone.z=EditorGUILayout.Slider("中间调亮度",v.waveTone.z,.65f,1.15f);
    v.waveTone.w=EditorGUILayout.Slider("暗面层次",v.waveTone.w,0,1.5f);
   }
-  v.artInk=EditorGUILayout.Toggle("分区描线",v.artInk);
+  if(v.ef42&&EF25Studio.Active(v))EditorGUILayout.LabelField("分区描线","4.2 启用，强度由分区描边控制");else v.artInk=EditorGUILayout.Toggle("分区描线",v.artInk);
   v.sceneLight=EditorGUILayout.Toggle("场景光照联动",v.sceneLight);
   if(v.sceneLight)EditorGUILayout.HelpBox("局内响应环境和附近一盏灯。试灯仅影响当前预览。",MessageType.None);
   advanced=EditorGUILayout.Foldout(advanced,"微调当前预设",true);
@@ -139,7 +151,7 @@ public sealed class CBStyleWindow:EditorWindow {
   if(item.normal)item.normalScale=EditorGUILayout.Slider("法线强度",item.normalScale,0,2);
   item.ink=Field("内线 · 红通道",item.ink);
   if(recipe){
-   if(draft.style.artInk){
+   if(draft.style.artInk||(draft.style.ef42&&EF25Studio.Active(draft.style))){
     item.inkZone=(CBArtInk.Zone)EditorGUILayout.EnumPopup("描线分区",item.inkZone);
     var zone=CBOutlineBake.ZoneFor(item);
     bool custom=EditorGUILayout.Toggle("自定线色与基准宽度",item.inkOverride);
@@ -154,6 +166,41 @@ public sealed class CBStyleWindow:EditorWindow {
    item.lineOffset=EditorGUILayout.Slider("几何线宽增减",item.lineOffset,-1,1);
    item.lineMap=Field("线宽图 · 红通道",item.lineMap);
    EditorGUILayout.HelpBox("0 沿用部位默认值，-1 关闭几何折线。线宽图按顶点采样，黑色收线、白色保留。请开启读写并关闭 sRGB。已有专属 UV5 的角色保留原始权重。",MessageType.None);
+  }
+  if(EF25Studio.Active(v)){
+   EF25Studio.InspectSlot(item);
+   if(recipe&&!item.efSkip){
+    if(GUILayout.Button("烘焙终末地当前槽"))Run(()=>{
+     EF25Studio.Bake(CBStyleAssets.Avatar(recipe).GetComponentInChildren<SkinnedMeshRenderer>(true),draft,slot);ClearPreview();return "已处理当前槽，请检查控制图。";
+    });
+    if(GUILayout.Button("终末地批量烘焙缺失控制图"))Run(()=>{
+     var sm=CBStyleAssets.Avatar(recipe).GetComponentInChildren<SkinnedMeshRenderer>(true);
+     var notes=new System.Collections.Generic.List<string>();
+     EF25Studio.Tables(v);
+     for(int j=0;j<draft.slots.Length;j++)if(!draft.slots[j].efChart&&!draft.slots[j].efSkip){
+      try{EF25Studio.Bake(sm,draft,j);}catch(InvalidDataException e){notes.Add(draft.slots[j].name+" "+e.Message);}
+     }
+     ClearPreview();return "已处理缺失项。"+string.Join(" · ",notes);
+    });
+   }
+  }
+  if(game=="WutheringWaves"&&v.wave25){
+   CBWave25Studio.Slot(item);
+   if(recipe&&!item.waveExclude&&item.part!=CBStyleProfile.Part.Auto&&item.part!=CBStyleProfile.Part.Eye){
+    if(GUILayout.Button("烘焙当前槽的鸣潮控制图"))Run(()=>{
+     CBWave25Studio.Bake(recipe,draft,slot);ClearPreview();return "已生成控制图。请预览左右侧光后保存。";
+    });
+    if(GUILayout.Button("批量烘焙已明确分区的槽位"))Run(()=>{
+     var messages=new System.Collections.Generic.List<string>();int baked=0;
+     for(int j=0;j<draft.slots.Length;j++){
+      var m=draft.slots[j];
+      if(m.part==CBStyleProfile.Part.Auto||m.part==CBStyleProfile.Part.Eye||m.waveExclude)continue;
+      if(m.part==CBStyleProfile.Part.Face&&m.packed&&!m.waveDetail||m.waveControl){messages.Add(m.name+" 保留已有图");continue;}
+      try{CBWave25Studio.Bake(recipe,draft,j);baked++;}catch(InvalidDataException err){messages.Add(m.name+" "+err.Message);}
+     }
+     ClearPreview();return "已烘焙 "+baked+" 项。"+string.Join(" · ",messages);
+    });
+   }
   }
   item.ramp=Field("横向明暗色带",item.ramp);
   item.emission=Field("自发光 · sRGB",item.emission);
@@ -184,13 +231,28 @@ public sealed class CBStyleWindow:EditorWindow {
    using(new EditorGUILayout.HorizontalScope()){
     face=GUILayout.Toggle(face,"面部特写");wet=GUILayout.Toggle(wet,"淋雨");
    }
+   if(EF25Studio.Active(draft.style)||CBGameShader.Key(draft.style)=="WutheringWaves"&&draft.style.wave25){
+    EditorGUILayout.LabelField("Bridge 参数回放",wavePreview.label);
+    wavePreview.camera=EditorGUILayout.Toggle("主界面透视相机",wavePreview.camera);
+    wavePreview.fov=EditorGUILayout.Slider("垂直视角",wavePreview.fov,8,65);
+    wavePreview.headTurn=EditorGUILayout.Slider("头部水平偏转",wavePreview.headTurn,-55,55);
+    if(GUILayout.Button("读取本机角色工坊配置"))Run(()=>{
+     string file=EditorUtility.OpenFilePanel("选择 volcano.characterbridge.cfg",Environment.GetEnvironmentVariable("CB_GAME")??"","cfg");
+     if(string.IsNullOrEmpty(file))return "取消读取";
+     wavePreview=CBWave25Preview.Read(file,recipe.rig.id);ClearPreview();return wavePreview.label;
+    });
+    if(GUILayout.Button("恢复 SDK 试灯默认值")){wavePreview=new CBWave25Preview();ClearPreview();}
+    EditorGUILayout.HelpBox("选择摄影棚、室外、室内或夜间。读取灯光与同名材质滑杆，仅用于试灯。没有游戏实时地图和后处理。",MessageType.Info);
+   }
    if(draft.style.sceneLight)lamp=EditorGUILayout.Popup("试灯",lamp,Lamps);
    else lamp=EditorGUILayout.Toggle("预览摄影棚",lamp==4)?4:0;
    angle=EditorGUILayout.Slider("角度",angle,-180,180);
    if(GUILayout.Button("刷新当前草稿预览",GUILayout.Height(26)))Run(()=>{
     ClearPreview();
     CBStyleCompiler.Prepare("Preview",true,draft.style);
-    preview=ToonPreview.Render(recipe,angle,face?1:0,wet?100:0,studio:draft,testLight:lamp);
+    bool wave=EF25Studio.Active(draft.style)||CBGameShader.Key(draft.style)=="WutheringWaves"&&draft.style.wave25;
+    preview=ToonPreview.Render(recipe,angle,face?1:0,wet?100:0,studio:draft,testLight:lamp,
+     path:wave?RenderingPath.DeferredShading:RenderingPath.Forward,wave:wave?wavePreview:null);
     caption=draft.style.name+" · "+(CBGameShader.Key(draft.style)??"第一代")+"   ·   "+angle.ToString("F0")+"°  "+Lamps[lamp];
     return "预览仅使用材质副本。修改参数后请刷新。";
    });

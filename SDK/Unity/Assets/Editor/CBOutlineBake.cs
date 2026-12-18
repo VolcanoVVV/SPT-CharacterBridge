@@ -31,7 +31,7 @@ public static class CBOutlineBake {
    if(part==Part.Auto)part=CBTextureMatch.Classify(names[slot]);
    float scale=part==Part.Eye?0:part==Part.Face?.36f:part==Part.Skin?.61f:part==Part.Hair?.94f:part==Part.Metal?1.09f:.86f;
    bool hair=part==Part.Hair;
-   if(style&&style.style!=null&&style.style.artInk){
+   if(style&&style.style!=null&&(style.style.artInk||(style.style.ef42&&EF25Studio.Active(style.style)))){
     var zone=ZoneFor(item);
     hair=zone==CBArtInk.Zone.Hair;
     scale=zone==CBArtInk.Zone.Protect?0:1;

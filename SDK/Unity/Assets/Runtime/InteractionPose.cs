@@ -3,7 +3,7 @@ using UnityEngine;
 namespace CharacterBridge {
 // Motion semantics belong to the host. These values carry no game object IDs
 // or references to the host's inventory, physics, or animation controllers.
-public enum HoldMotion { Shared, Melee, Throwable, Consume, Treat, Reload, Inspect, Interact, World, Released }
+public enum HoldMotion { Shared, Melee, Throwable, Consume, Treat, Reload, Inspect, Interact, World, Released, Firearm, Device, QuickUse }
 public enum TreatmentSite { Common, Head, Chest, Stomach, LeftArm, RightArm, LeftLeg, RightLeg }
 
 public sealed partial class Rig {
@@ -26,14 +26,27 @@ public sealed partial class Rig {
  // the minimum angle allowed by the shoulder-to-target triangle. No scaling.
  void ReachShoulder(Transform upper,Vector3 goal,float radius){
   if(reachShoulder==null)return;
-  var pivot=reachShoulder.dst;
+  Recruit(reachShoulder.dst,upper,goal,radius,14);
+  // For a very short avatar the clavicle alone can run out of travel.
+  // Allow a small upper-body lean only for an empty-hand scene reach.
+  if(hold!=HoldMotion.World||useChest==null||!reachShoulder.dst.IsChildOf(useChest.dst)||
+     (goal-upper.position).sqrMagnitude<=radius*radius)return;
+  var opposite=secondArm.a.dst;
+  var otherRotation=opposite.rotation;
+  var head=useHead?.dst;
+  var headRotation=head?head.rotation:Quaternion.identity;
+  Recruit(useChest.dst,upper,goal,radius,3);
+  opposite.rotation=otherRotation;
+  if(head)head.rotation=headRotation;
+ }
+ void Recruit(Transform pivot,Transform upper,Vector3 goal,float radius,float limit){
   var lever=upper.position-pivot.position;
   var ray=goal-pivot.position;
   float a=lever.magnitude,b=ray.magnitude;
   if(a<.01f||b<.01f)return;
   float angle=Vector3.Angle(lever,ray);
   float allowed=Mathf.Acos(Mathf.Clamp((a*a+b*b-radius*radius)/(2*a*b),-1,1))*Mathf.Rad2Deg;
-  float turn=Mathf.Clamp(angle-allowed,0,14)*P.ik;
+  float turn=Mathf.Clamp(angle-allowed,0,limit)*P.ik;
   var normal=Vector3.Cross(lever,ray);
   if(turn<.001f||normal.sqrMagnitude<1e-9f)return;
   var previous=upper.rotation;
@@ -44,30 +57,93 @@ public sealed partial class Rig {
  float contactDepth;
  bool LeftPrimary=>hold==HoldMotion.Treat&&site==TreatmentSite.RightArm;
  bool Split=>hold==HoldMotion.Reload||hold==HoldMotion.Inspect||hold==HoldMotion.Interact;
- bool Single=>hold==HoldMotion.Melee||hold==HoldMotion.Throwable||hold==HoldMotion.Consume||hold==HoldMotion.Treat||Split;
+ bool Single=>hold==HoldMotion.Device||hold==HoldMotion.QuickUse||hold==HoldMotion.Melee||hold==HoldMotion.Throwable||hold==HoldMotion.Consume||hold==HoldMotion.Treat||Split;
  bool WorldReach=>hold==HoldMotion.World||hold==HoldMotion.Interact||reachWithItem;
  Chain Primary=>LeftPrimary?firstArm:secondArm;
  public HoldMotion CurrentHold=>hold;
 
- // World translation needed to put an authored grip at the achieved palm.
- // Late reads account for terrain and garment corrections after Pose.
- Vector3 GripOffset(Chain arm){
-  float scale=Mathf.Lerp(1,ItemScale,P.ik);
-  var wrist=arm.c;
-  var delta=usePalm?arm.contact.GripTranslation(contactDepth,scale):wrist.dst.position-wrist.src.position;
-  return delta-(wrist.src.position-ItemPivot)*(scale-1);
+ // Sample each prop in its own space, independently of the host wrist.
+ // A subsequent render pass may move either side of the contact.
+ struct GripAnchor {
+  Transform item,parent,palm;
+  Vector3 localItem,localPalm;
+  public void Capture(Transform visual,Chain arm,bool useCenter,float depth){
+   var wrist=arm.c;
+   item=visual;parent=item.parent;palm=wrist.dst;
+   var native=useCenter?arm.contact.NativeGrip:wrist.src.position;
+   var display=useCenter?arm.contact.DisplayGrip(depth):palm.position;
+   localItem=item.InverseTransformPoint(native);
+   localPalm=palm.InverseTransformPoint(display);
+  }
+  public bool Matches(Transform visual)=>visual&&visual==item&&palm&&visual.parent==parent;
+  public Vector3 Offset(Vector3 pivot,float scale){
+   var from=item.TransformPoint(localItem);
+   return palm.TransformPoint(localPalm)-from-(from-pivot)*(scale-1);
+  }
  }
- public Vector3 ItemOffset=>Single?GripOffset(Primary):HandOffset*P.ik;
+ GripAnchor primaryGrip,offhandGrip,magazineGrip;
+ bool Anchored=>Rifle||Single;
+ bool Rifle=>hold==HoldMotion.Firearm;
+ bool SharedHold=>hold==HoldMotion.Shared||Rifle;
+ // Bound the common translation by both arm lengths, even when the
+ // height fit fades at the hip. Do not drag a firearm after a free hand.
+ void FitFirearmReach(){
+  if(heightWeight<=0||supportTime>0)return;
+  Vector3 Error(Chain arm)=>arm.c.src.position+arm.c.src.rotation*arm.tipOffset+
+   ArmTranslation(arm)+(usePalm?arm.contact.shift:Vector3.zero)-arm.a.dst.position;
+  var left=Error(firstArm);
+  var right=Error(secondArm);
+  float l=firstArm.upper+firstArm.lower-.0001f,r=secondArm.upper+secondArm.lower-.0001f;
+  if((left-right).sqrMagnitude>(l+r)*(l+r))return;
+  var adjustment=Vector3.zero;
+  for(int i=0;i<3;i++){
+   var a=left+adjustment;
+   var b=right+adjustment;
+   if(a.sqrMagnitude<=l*l&&b.sqrMagnitude<=r*r)break;
+   adjustment=Vector3.ClampMagnitude(a,l)-left;
+   adjustment=Vector3.ClampMagnitude(right+adjustment,r)-right;
+  }
+  adjustment*=heightWeight;
+  HandOffset+=adjustment;
+  supportDelta+=adjustment;
+ }
+ void CaptureGrip(){
+  primaryGrip.Capture(heldVisual,Primary,usePalm,contactDepth);
+  if(hold==HoldMotion.Reload)magazineGrip.Capture(heldVisual,firstArm,usePalm,contactDepth);
+ }
+ Vector3 HeldOffset()=>primaryGrip.Offset(ItemPivot,Mathf.Lerp(1,ItemScale,P.ik));
+ public bool MatchesGrip(Transform target)=>!Anchored||primaryGrip.Matches(target);
+ public Vector3 ItemOffset=>Anchored?(primaryGrip.Matches(heldVisual)?HeldOffset():Vector3.zero):HandOffset*P.ik;
+
+ // Only an explicitly owned, separate left-hand prop can use this channel.
+ public bool CaptureOffhand(Transform visual){
+  offhandGrip=default;
+  if(!visual||firstArm==null||P.ik<=0||LeftPrimary||hold==HoldMotion.Reload||
+     !visual.gameObject.activeInHierarchy||Anchor.IsChildOf(visual)||
+     heldVisual&&(visual.IsChildOf(heldVisual)||heldVisual.IsChildOf(visual)))return false;
+  offhandGrip.Capture(visual,firstArm,usePalm,contactDepth);
+  return true;
+ }
+ public bool TryOffhandOffset(Transform visual,out Vector3 offset){
+  offset=default;
+  if(!offhandGrip.Matches(visual)||!visual.gameObject.activeInHierarchy)return false;
+  offset=offhandGrip.Offset(Vector3.zero,1);
+  return true;
+ }
  // Extra translation for a magazine still parented under the scaled firearm.
  internal Vector3 SupportWrist=>firstArm.c.dst.position;
- public Vector3 MagazineOffset=>hold==HoldMotion.Reload?GripOffset(firstArm)-ItemOffset:Vector3.zero;
+ public Vector3 MagazineOffset=>hold==HoldMotion.Reload&&magazineGrip.Matches(heldVisual)?
+  magazineGrip.Offset(ItemPivot,Mathf.Lerp(1,ItemScale,P.ik))-ItemOffset:Vector3.zero;
+ // Called after RenderOffset applied the parent weapon's scale and position.
+ internal Vector3 RenderedMagazineOffset(Transform weapon)=>magazineGrip.Matches(weapon)?
+  magazineGrip.Offset(Vector3.zero,1):Vector3.zero;
 
  public void UpdateInteraction(Transform visual,HoldMotion motion,float height,float size,HandValues values,
                                float dt,int detail,MotionContacts.Quality quality,TreatmentSite treatment=TreatmentSite.Common,bool reaching=false){
   if(!visual&&motion!=HoldMotion.World)motion=HoldMotion.Released;
   bool held=motion!=HoldMotion.World&&motion!=HoldMotion.Released;
   if(!held){height=size=0;visual=null;}
-  if(motion==HoldMotion.Melee||motion==HoldMotion.Throwable||motion==HoldMotion.Consume||motion==HoldMotion.Treat)
+  if(motion==HoldMotion.Device||motion==HoldMotion.QuickUse||motion==HoldMotion.Melee||motion==HoldMotion.Throwable||motion==HoldMotion.Consume||motion==HoldMotion.Treat)
    size=0;
   bool contacts=values!=null&&values["palm"]>0&&SupportsHands&&P.ik>0&&detail<2&&quality!=MotionContacts.Quality.Legacy;
   prop=contacts?visual:null;tuning=contacts?values:null;step=dt;
@@ -78,12 +154,13 @@ public sealed partial class Rig {
 
  void BeginHold(HoldMotion next,Transform visual,TreatmentSite treatment,bool reaching){
   if(firstArm==null||secondArm==null||P.ik<=0||secondArm.c.src!=dominantWrist)next=HoldMotion.Shared;
+  primaryGrip=offhandGrip=magazineGrip=default;
   bool reset=!visual||visual!=heldVisual||step>.2f||step<0;
   bool wasSplit=Split;
   supportChanged=!reset&&next!=hold&&(wasSplit||next==HoldMotion.Interact||next==HoldMotion.Inspect||next==HoldMotion.Reload);
   if(reset)supportTime=0;
   hold=next;site=treatment;
-  reachWithItem=reaching&&(next==HoldMotion.Melee||next==HoldMotion.Throwable);
+  reachWithItem=reaching&&(next==HoldMotion.Melee||next==HoldMotion.Throwable||next==HoldMotion.Device||next==HoldMotion.QuickUse);
   if(reset)remaining=0;
   else if(wasSplit!=Split)remaining=1;
   heldVisual=visual;
@@ -96,7 +173,7 @@ public sealed partial class Rig {
    float span=(firstArm.c.src.position-secondArm.c.src.position).magnitude;
    assist=1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.32f,.50f,span));
   }
-  else if(hold==HoldMotion.Throwable||hold==HoldMotion.Consume||hold==HoldMotion.Treat){
+  else if(hold==HoldMotion.Throwable||hold==HoldMotion.Consume||hold==HoldMotion.Treat||hold==HoldMotion.Device||hold==HoldMotion.QuickUse){
    // The support hand can pull a pin or a cap, then go its own way.
    float span=(firstArm.c.src.position-secondArm.c.src.position).magnitude;
    assist=1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.14f,.31f,span));
@@ -144,10 +221,10 @@ public sealed partial class Rig {
   else if(hold==HoldMotion.Melee)target=Vector3.zero;
   else{
    target=ShoulderDelta(Primary);
-   if(hold==HoldMotion.Consume||hold==HoldMotion.Treat)target=BodyDelta(target);
+   if(hold==HoldMotion.Consume||hold==HoldMotion.Treat||hold==HoldMotion.Device&&site==TreatmentSite.Head)target=BodyDelta(target);
    target*=Mathf.Clamp01(strength);
   }
-  if(!heldVisual||!Split&&remaining==0&&hold!=HoldMotion.Shared)return target;
+  if(!heldVisual||!Split&&remaining==0&&!SharedHold)return target;
   // Blend only the change of reference frame. Holding still adds no latency.
   var local=Quaternion.Inverse(Anchor.rotation)*target;
   if(remaining==1)transition=previousOffset-local;
@@ -164,7 +241,7 @@ public sealed partial class Rig {
  void ResolveSupport(){
   supportDelta=Vector3.zero;
   if(!heldVisual||firstArm==null||LeftPrimary)return;
-  if(!Split&&hold!=HoldMotion.Shared&&supportTime==0&&!supportChanged){
+  if(!Split&&!SharedHold&&supportTime==0&&!supportChanged){
    supportDelta=SupportTarget(firstArm);return;
   }
   var inverse=Quaternion.Inverse(Anchor.rotation);

@@ -3,13 +3,25 @@
 param(
  [string]$GameDir=$env:CB_GAME,
  [ValidatePattern('^[A-Za-z][A-Za-z0-9]{1,29}$')][string]$Role='Nova01',
- [ValidateRange(1025,65535)][int]$Port=27943
+ [ValidateRange(1025,65535)][int]$Port=27943,
+ [switch]$KeepTest
 )
 $ErrorActionPreference='Stop'
 $src=Join-Path (Resolve-Path -LiteralPath $GameDir).Path SPT_Runtime
 $zip=Join-Path $PSScriptRoot "Build/$Role-Server.zip"
 if(!(Test-Path $zip)){throw '请先构建角色，再执行隔离服注册验证'}
-$dest=Join-Path $PSScriptRoot ("LocalTest/"+[guid]::NewGuid().ToString("N"))
+$id=[guid]::NewGuid().ToString("N")
+$dest=Join-Path $PSScriptRoot "LocalTest/$id"
+$helper=Join-Path $PSScriptRoot "Tools/WorkspaceCleanup.ps1"
+$cleanup=$false
+if(Test-Path -LiteralPath $helper){
+ . $helper
+ Assert-CbPlainPath $PSScriptRoot -IgnorePins
+ if(Test-Path -LiteralPath "$PSScriptRoot/LocalTest"){Assert-CbPlainPath "$PSScriptRoot/LocalTest" -IgnorePins}
+ $cleanup=!$KeepTest -and $env:CB_KEEP_WORKSPACE -ne '1'
+}
+# A prior or concurrent test must never become ours.
+New-Item -ItemType Directory -Path $dest -ErrorAction Stop | Out-Null
 New-Item -ItemType Directory -Path "$dest/SPT_Runtime/user/mods" -Force | Out-Null
 Write-Host "隔离服测试目录 $dest"
 $test="$dest/SPT_Runtime"
@@ -23,6 +35,11 @@ $c.ip=$c.backendIp='127.0.0.1'
 $c.port=$c.backendPort=$Port
 $c | ConvertTo-Json -Depth 32 | Set-Content -LiteralPath $config -Encoding utf8
 $log="$dest/registration.log"
+$stamp=$null
+if($cleanup){
+ try{$stamp=Get-CbRegistrationStamp $PSScriptRoot $id}
+ catch{Write-Warning "保留测试副本 $($_.Exception.Message)"}
+}
 $p=Start-Process "$test/SPT.Server.exe" -WorkingDirectory $test -PassThru -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError "$dest/errors.log"
 try{
  $ok=$false
@@ -35,4 +52,13 @@ try{
  Select-String -LiteralPath $log -SimpleMatch "Volcano.$Role]" | Select-Object -ExpandProperty Line
  Write-Host "KIT REGISTRATION PASS"
 }finally{if(!$p.HasExited){Stop-Process -InputObject $p}}
-
+# Only reachable after the registration marker and a successful test.
+if($stamp -and $p.WaitForExit(10000)){
+ try{
+  Assert-CbPlainPath $dest
+  $proof=[IO.File]::Open("$dest/.cb-verified",'CreateNew','Write','None')
+  try{$proof.Write([Text.Encoding]::UTF8.GetBytes("CB1 $id $($stamp.Digest)"))}finally{$proof.Dispose()}
+  $result=Invoke-CbCleanup -Project $PSScriptRoot -Id $id -Apply
+  Write-Host "LocalTest $($result.State) $($result.Removed) bytes $($result.Reason)"
+ }catch{Write-Warning "保留测试副本 $($_.Exception.Message)"}
+}

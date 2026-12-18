@@ -59,6 +59,220 @@ public static class CBStyleCompiler {
    bool ef=legacyDraft||style?.endfield==true;
    text=text.Replace("Shader \"CharacterBridge/","Shader \""+prefix)
     .Replace("Properties {","Properties {"+Properties+(ef?CBEndfield.Properties:""));
+   if(EF25Studio.Active(style)){
+    string efProps=EF25Studio.Props;
+    if(style.ef43){
+     if(!style.ef42)throw new InvalidDataException("4.3 需要 4.2");
+     efProps+="  _EF43Hair (\"银发、柔光、透射、渐隐长度\",Vector)=(0,0,0,0)\n";
+     text=text.Replace("#include \"Assets/ArtInk.cginc\"","#define CB_EF43 1\n   #include \"Assets/ArtInk.cginc\"");
+    }
+    if(style.ef42){
+     if(!style.ef41)throw new InvalidDataException("4.2 需要 4.1");
+     efProps+="  [HideInInspector] _EF42HasPile (\"Pile\",Float)=0\n  _EF42Mix (\"轮廓、发质、投影、绒边\",Vector)=(1,1,1,1)\n";
+     text=text.Replace("#include \"Assets/ArtInk.cginc\"","#define CB_EF42 1\n   #include \"Assets/ArtInk.cginc\"");
+    }
+    if(style.ef41){
+     if(!style.ef40)throw new InvalidDataException("4.1 需要 4.0 资源基础");
+     efProps+=@"  _EF41Mix (""透光、梢端、高光、遮蔽"",Vector)=(0,0,0,0)
+  [HideInInspector] _EF41Source (""Alpha、SW、刘海、有效性"",Vector)=(0,0,0,0)
+  [NoScaleOffset] _EF41Mask (""发束光学遮罩"",2D)=""white""{}
+";
+    }
+    if(style.ef40){
+     if(!style.ef31)throw new InvalidDataException("4.0 需要 3.1 基础层");
+     efProps+=@"  _EF40Mix (""材质、皮肤、发眼、绒毛"",Vector)=(0,0,0,0)
+  [HideInInspector] _EF40Flags (""P、局部、色带、绒毛"",Vector)=(0,0,0,0)
+  [NoScaleOffset] _EF40RD (""漫反射"",2D)=""white""{}
+  [NoScaleOffset] _EF40RS (""高光"",2D)=""white""{}
+  [NoScaleOffset] _EF40Detail (""区域细节"",2D)=""gray""{}
+  [NoScaleOffset] _EF40LUT (""肤色"",2D)=""gray""{}
+  [NoScaleOffset] _EF40Fur (""绒毛密度"",2D)=""gray""{}
+";
+    }
+    if(style.ef31){
+     if(!style.ef30)throw new InvalidDataException("3.1 需要 3.0 角色光照");
+     efProps+=@"  _EF31Detail (""鼻影、发梢、投影、绒边"",Vector)=(1,1,1,1)
+  [HideInInspector] _EF31Fibre (""Shared fibre submesh"",Float)=0
+  _EF31NoseHeight (""鼻尖相对高度"",Float)=-.74
+";
+     if(file=="Portrait"){
+      int at=text.LastIndexOf('}',text.LastIndexOf("Fallback",StringComparison.Ordinal));
+      text=text.Insert(at,@" Pass {
+   Name ""FibreShell""
+   Cull Front ZTest LEqual ZWrite Off
+   Blend One OneMinusSrcAlpha
+   CGPROGRAM
+   #pragma target 3.5
+   #pragma vertex FleeceVertex
+   #pragma fragment FleeceFragment
+   #include ""PortraitSurface.cginc""
+   // A single expanded back shell. Depth rejects its interior. World length,
+   // projected width and the material weight all limit its extent.
+   VOut FleeceVertex(VIn v){
+    VOut o=vertLook(v);
+    float3 dir=normalize(o.normal+1.e-7);
+    float d=max(.02,o.pos.w);
+    float height=_ScreenParams.y*abs(UNITY_MATRIX_P._m11);
+    bool tail=_EF31Fibre>.5;
+    if(tail&&v.pm.y>=0){o.pos=float4(0,0,0,1);o.pm.w=0;return o;}
+    float size=min(tail?.0021:.0022,13*d/max(height,1));
+    float fade=1-smoothstep(7,12,d*min(1,1.73205/max(.01,abs(UNITY_MATRIX_P._m11))));
+    float strength=saturate(_EF31Detail.w*_EF30Material.z*_EF25Tune.z*_EF25Tune.x*_EFGrade.x);
+    float seed=dot(v.rest.xyz,float3(173,373,421));
+    float amount=.76+.24*sin(seed);
+    float3 offset=dir*size*amount*fade*strength;
+    o.pos=UnityWorldToClipPos(o.wp+offset);
+    o.pm.w=fade*strength;
+    return o;
+   }
+   #ifdef CB_EF40
+   // Emit a denser undercoat only for near shots. Same draw, no additional CPU traversal.
+   #ifdef CB_EF42
+   [maxvertexcount(9)]
+   #else
+   [maxvertexcount(6)]
+   #endif
+   void E40Shell(triangle VOut inputTri[3], inout TriangleStream<VOut> stream){
+    if(max(inputTri[0].pm.w,max(inputTri[1].pm.w,inputTri[2].pm.w))<=0)return;
+    float close=(1-smoothstep(1.3,3.8,inputTri[0].pos.w/max(1,abs(UNITY_MATRIX_P._m11))))*_EF40Mix.w;
+    [unroll] for(int j=0;j<2;j++){
+     if(j==0&&close<.003)continue;
+     [unroll] for(int k=0;k<3;k++){
+      VOut o=inputTri[k];
+      if(j==0){o.pos=lerp(UnityWorldToClipPos(o.wp),o.pos,.56);o.pm.w*=close*.78;}
+      o.pm.y=j;
+      stream.Append(o);
+     }
+     stream.RestartStrip();
+    }
+    #ifdef CB_EF42
+    // An independent outer tip on near fleece only. Displace in the bind
+    // frame at the vertex stage; never displace the eye or the shadow pass.
+    if(close*_EF42Mix.w>.003&&_EF31Fibre<.5){
+     [unroll] for(int u=0;u<3;u++){
+      VOut f=inputTri[u];
+      float4 origin=UnityWorldToClipPos(f.wp);
+      float phase=dot(f.rest.xyz,float3(317,177,299));
+      float tuft=.84+.16*sin(phase);
+      f.pos=lerp(origin,f.pos,1+1.27*tuft*_EF42Mix.w);
+      float3 down=mul((float3x3)UNITY_MATRIX_V,float3(0,-1,0));
+      f.pos.xy+=down.xy*float2(UNITY_MATRIX_P._m00,abs(UNITY_MATRIX_P._m11))*min(.0046,24*origin.w/max(1,_ScreenParams.y*abs(UNITY_MATRIX_P._m11)))*tuft*close*f.pm.w*_EF42Mix.w;
+      f.pm.y=2;f.pm.w*=close*_EF42Mix.w;
+      stream.Append(f);
+     }
+     stream.RestartStrip();
+    }
+    #endif
+   }
+   #endif
+   half4 FleeceFragment(VOut i):SV_Target {
+    float3 n=normalize(i.normal+1.e-7);
+    float3 v=normalize(UnityWorldSpaceViewDir(i.wp)+1.e-7);
+    float f=abs(dot(n,v));
+    float2 g=(i.rest.xy+float2(.42,.65)*i.rest.z)*float2(1090,870);
+    float footprint=max(fwidth(g.x),fwidth(g.y));
+    float fibre=E30Grain(g)*(1-smoothstep(.9,3.2,footprint));
+    float bunch=E30Grain(g*.27+1.3)*(1-smoothstep(1.1,4.5,footprint));
+    float density=saturate(.43+fibre*.84+bunch*.53);
+    #ifdef CB_EF40
+    if(_EF40Mix.w>0){
+     float mask=E40Pile(i.rest.xyz);
+     float coverage=smoothstep(.19,.78,mask+.31*fibre+.24*bunch-.09*i.pm.y);
+     density=lerp(density,coverage*1.36,_EF40Mix.w);
+    }
+    #endif
+    float alpha=density*i.pm.w*(1-smoothstep(.10,.62,f))*.46;
+    #ifdef CB_EF42
+    if(i.pm.y>1.5){
+     float2 flow=(i.rest.xy+i.rest.z*float2(.58,-.09))*float2(810,133);
+     flow.x+=.42*sin(flow.y*1.43);
+     float fade=1-smoothstep(.53,1.76,fwidth(flow.x));
+     float strand=E30Grain(flow)*fade;
+     float cluster=E30Grain(flow*.36);
+     float tuft=smoothstep(.36,.75,.44+.78*strand+.27*cluster+.13*density);
+     alpha=tuft*i.pm.w*(1-smoothstep(.20,.94,f))*.84;
+    }
+    #endif
+    clip(alpha-.003);
+    float3 viewN=normalize(n+v*max(0,-dot(n,v))+1.e-6);
+    float3 key=E25Light(mul(float3(.42,.74,.56),(float3x3)UNITY_MATRIX_V),i.wp);
+    float wrap=saturate(.58+.42*dot(viewN,key));
+    float3 dye=tex2D(_MainTex,i.uv.xy).rgb;
+    #ifndef UNITY_COLORSPACE_GAMMA
+     dye=LinearToGammaSpace(dye);
+    #endif
+    float3 c=dye*lerp(float3(.65,.675,.76),float3(1,.995,1.01),wrap);
+    c*=.92+.08*saturate(i.pm.x);
+    #ifdef CB_EF40
+    c*=1-.135*(1-min(i.pm.y,1))*_EF40Mix.w;
+    #ifdef CB_EF42
+    c*=1-.12*_EF42Mix.w*(1-smoothstep(.04,.45,f));
+    #endif
+    #endif
+    #ifdef CB_STUDIO_SCENE
+     c=CBReceiveEnvironment(c,i.wp,viewN,v,0,_EFLight.w);
+    #endif
+    alpha*=smoothstep(.035,.33,E25Y(dye));
+    alpha*=CBMmdOpacity(i.uv.xy,n,v,1);
+    return CBScenePixel(CBOutput(CBRigPaint(c,viewN,v,_StudioGain)),i.wp,viewN)*alpha;
+   }
+   ENDCG
+  }
+");
+     }
+    }
+    if(style.ef40&&file=="Portrait")
+     text=text.Replace("\r\n","\n").Replace("#pragma target 3.5\n   #pragma vertex FleeceVertex","#pragma target 4.0\n   #pragma geometry E40Shell\n#define CB_EF40_SHELL 1\n   #pragma vertex FleeceVertex");
+    if(style.ef30){
+     if(!style.ef28)throw new InvalidDataException("终末地 3.0 需要 2.8 皮肤数据");
+     efProps+=@"  _EF30Light (""环境、五官、头发、皮肤"",Vector)=(1,1,1,1)
+  _EF30Material (""工业、接触、绒毛、色调"",Vector)=(1,1,1,1)
+  [NoScaleOffset] _EF30Diffusion (""皮肤预积分"",2D)=""gray""{}
+";
+     text=text.Replace("\"CBComposite\"=\"PremulRGBA\"","\"CBComposite\"=\"EF30\"");
+     if(file=="Portrait")text=text.Replace("half4 portrait=tex2D(_MainTex,i.uv);","#include \"Assets/CBStyles/Gen2/EF30AA.cginc\"");
+    }
+    if(style.ef28){
+     if(!style.ef27)throw new InvalidDataException("2.8 需要 2.7 环境与接触");
+     efProps+=@"  _EF28Skin (""皮肤扩散、肤色、柔光、透光"",Vector)=(1,1,1,1)
+";
+    }
+    if(style.ef27){
+     if(!style.ef26)throw new InvalidDataException("2.7 需要 2.6 半写实材质");
+     efProps+=@"  _EF27Response (""环境反射、近场遮蔽、发梢透光、皮肤层次"",Vector)=(1,1,1,1)
+";
+    }
+    if(style.ef26)efProps+=@"  _EF26Light (""深色密度、材质反射、轮廓光、明暗塑形"",Vector)=(1,1,1,1)
+";
+    if(draft&&style.sceneLight)efProps+=@"  [HideInInspector] _CBSceneState (""Preview"",Vector)=(0,0,0,0)
+  [HideInInspector] _CBSceneSky (""Preview"",Vector)=(0,0,0,0)
+  [HideInInspector] _CBSceneFloor (""Preview"",Vector)=(0,0,0,0)
+  [HideInInspector] _CBSceneAxis (""Preview"",Vector)=(0,0,0,0)
+  [HideInInspector] _CBSceneSun (""Preview"",Vector)=(0,0,0,0)
+  [HideInInspector] _CBReceiver (""Preview"",Vector)=(0,0,0,0)
+";
+    text=text.Replace("Properties {","Properties {"+efProps);
+    text=text.Replace("Tags {","Tags { \"CBEndfieldVersion\"=\""+(style.ef43?"4.3":style.ef42?"4.2":style.ef41?"4.1":style.ef40?"4.0":style.ef31?"3.1":style.ef30?"3.0":style.ef28?"2.8":style.ef27?"2.7":style.ef26?"2.6":"2.5")+"\" ");
+   }
+   if(CBGameShader.Key(style)=="WutheringWaves"){
+    string waveProps=@"
+  [HideInInspector] _CB25Layout (""Wave 2.5 / Face / Control / Ramp row"",Vector)=(0,0,0,0)
+  _CB25Mix (""色带 / 调色 / 接触 / 刘海"",Vector)=(0,0,0,0)
+  _CB25Art (""渐变 / 补光 / 演出 / 调试"",Vector)=(0,0,0,0)
+  [NoScaleOffset] _CB25Control (""材质控制图"",2D)=""white""{}
+  [NoScaleOffset] _CB25Shadow (""刘海及接触遮罩"",2D)=""black""{}
+  [NoScaleOffset] _CB25Ramp (""五区双层色带"",2D)=""white""{}
+  [NoScaleOffset] _CB25LUT (""角色独立调色"",2D)=""white""{}
+";
+    if(draft&&style.sceneLight)waveProps+=@"  [HideInInspector] _CBSceneState (""Preview"",Vector)=(0,0,0,0)
+  [HideInInspector] _CBSceneSky (""Preview"",Vector)=(0,0,0,0)
+  [HideInInspector] _CBSceneFloor (""Preview"",Vector)=(0,0,0,0)
+  [HideInInspector] _CBSceneAxis (""Preview"",Vector)=(0,0,0,0)
+  [HideInInspector] _CBSceneSun (""Preview"",Vector)=(0,0,0,0)
+  [HideInInspector] _CBReceiver (""Preview"",Vector)=(0,0,0,0)
+";
+    text=text.Replace("Properties {","Properties {"+waveProps);
+   }
    bool scene=file=="Portrait"&&(legacyDraft||style?.sceneLight==true);
    if(draft)text=text.Replace("Properties {","Properties {\n [HideInInspector] _CBRigAxis (\"Rig axis\",Vector)=(0,0,0,0)\n [HideInInspector] _CBRigCurve (\"Rig curve\",Vector)=(0,0,0,0)\n [HideInInspector] _CBTestSky (\"Sky\",Vector)=(.042,.105,.201,0)\n [HideInInspector] _CBTestFloor (\"Bounce\",Vector)=(.042,.105,.201,0)\n [HideInInspector] _CBTestSun (\"Sun\",Vector)=(1,1,1,0)\n [HideInInspector] _CBLampTest (\"Test\",Vector)=(0,0,0,0)\n [HideInInspector] _CBLampColor (\"Test color\",Vector)=(0,0,0,0)\n");
    if(CBGameShader.Key(style)!=null){
@@ -68,6 +282,8 @@ public static class CBStyleCompiler {
     if(brace<0)throw new InvalidDataException("未找到子着色器标签");
     text=text.Insert(brace+1," \"CBGameShader\"=\""+CBGameShader.Key(style)+"\" \"CBShaderGeneration\"=\"2\" ");
    }
+   if(file=="Portrait"&&CBGameShader.Key(style)=="StarRail")
+    text=text.Replace("#define CB_INK_TRACE 1","#define CB_GAME_StarRail 1\n   #define CB_INK_TRACE 1");
    if(file=="Portrait"&&!draft){
     if(!text.Contains("\"CBComposite\"="))throw new InvalidDataException("Missing portrait composite tag");
     if(!scene)text=text.Replace("\"CBSceneResponse\"=\"2\"","\"CBSceneResponse\"=\"0\"");
@@ -76,7 +292,22 @@ public static class CBStyleCompiler {
    }
    foreach(string include in new[]{"Palette","PortraitSurface","ActorShadows","WaterFilm","SilkFiber","Hosiery"}){
     string enable=include=="Palette"||include=="PortraitSurface"?"#define CB_STUDIO_RENDER 1\n":"";
-    if(enable.Length>0)enable+=CBGameShader.Tag(style);
+    if(enable.Length>0){
+     enable+=CBGameShader.Tag(style);
+     if(EF25Studio.Active(style)){
+      enable+="#define CB_EF25 1\n";
+      if(style.ef43)enable+="#define CB_EF43 1\n";
+      if(style.ef42)enable+="#define CB_EF42 1\n";
+      if(style.ef41)enable+="#define CB_EF41 1\n";
+      if(style.ef40)enable+="#define CB_EF40 1\n";
+      if(style.ef31)enable+="#define CB_EF31 1\n";
+      if(style.ef30)enable+="#define CB_EF30 1\n";
+      if(style.ef28)enable+="#define CB_EF28 1\n";
+      if(style.ef27)enable+="#define CB_EF27 1\n";
+      if(style.ef26)enable+="#define CB_EF26 1\n";
+     }
+     if(CBGameShader.Key(style)=="WutheringWaves")enable+="#define CB_WAVE25 1\n";
+    }
     if(enable.Length>0 && (legacyDraft || style!=null && style.technique!=CBStyleProfile.Look.Technique.Standard))
      {
       enable+="#define CB_DIRECTED_PAINT 1\n";
@@ -88,6 +319,7 @@ public static class CBStyleCompiler {
      enable+="#define CB_STUDIO_SCENE 1\n"+(draft?"#define CB_SCENE_DRAFT 1\n":"");
     text=text.Replace("#include \""+include+".cginc\"",enable+"#include \"Assets/"+include+".cginc\"");
    }
+   if(EF25Studio.Active(style)&&style.ef26)return text.Replace("\r\n","\n");
    return text;
  }
  public static void Prepare(string id,bool draft=false,CBStyleProfile.Look preview=null){
@@ -154,6 +386,24 @@ public static class CBStyleCompiler {
    m.SetVector("_CBWaveKey",v.waveKey);
   }
   CBEndfield.Apply(m,v,slot);
+  if(EF25Studio.Active(v)){
+   EF25Studio.Assign(m,v,slot);
+   if(v.ef40)EF40Maps.Assign(m,p,slot);
+   if(v.ef41)EF41Maps.Assign(m,p,slot);
+   if(v.ef43){
+    if(!m.HasProperty("_EF43Hair"))throw new InvalidDataException("4.3 材质未更新");
+    for(int j=0;j<4;j++)if(!(v.ef43Hair[j]>=0&&v.ef43Hair[j]<=1))throw new InvalidDataException("4.3 参数越界");
+    bool hair43=!slot.efSkip&&m.GetVector("_EF25Layout").x==3&&m.GetVector("_EF41Source").w>.5f;
+    m.SetVector("_EF43Hair",hair43?v.ef43Hair:Vector4.zero);
+   }
+   if(v.ef42){
+    if(!m.HasProperty("_EF42Mix"))throw new InvalidDataException("4.2 材质未更新");
+    for(int j=0;j<4;j++)if(!(v.ef42Mix[j]>=0&&v.ef42Mix[j]<=1))throw new InvalidDataException("4.2 参数越界");
+    m.SetVector("_EF42Mix",v.ef42Mix);
+    m.SetFloat("_EF42HasPile",System.Array.Exists(p.slots,t=>t!=null&&CBOutlineBake.ZoneFor(t)==CBArtInk.Zone.Fur)?1:0);
+   }
+  }
+  CBWave25Studio.Apply(m,p,slot,part);
   m.SetVector("_CBWaveTone",v.waveTone);
   m.SetFloat("_ToneEdge",v.edge);
   m.SetVector("_CBLightShape",v.light);
@@ -162,7 +412,25 @@ public static class CBStyleCompiler {
   m.SetVector("_CBShadowColor",v.shadow);
   if(m.HasProperty("_CBPaintMode"))m.SetVector("_CBPaintMode",new Vector4((int)v.technique,part==Part.Eye?1:0,0,0));
   m.SetVector("_CBPart",new Vector4(face?1:0,part==Part.Hair?1:0,part==Part.Metal?1:0,part==Part.Skin||face?1:0));
-  if(v.artInk)CBArtInk.Apply(m,CBOutlineBake.ZoneFor(slot),slot.inkOverride?(Vector4?)slot.inkTint:null);
+  if(v.artInk||(v.ef42&&EF25Studio.Active(v))){
+   var inkZone=CBOutlineBake.ZoneFor(slot);
+   Vector4? inkColor=slot.inkOverride?(Vector4?)slot.inkTint:null;
+   bool railInk=!slot.inkOverride&&CBGameShader.Key(v)=="StarRail";
+   if(railInk)inkColor=CBStarRailStudio.Ink(inkZone);
+   bool endInk=v.ef42&&EF25Studio.Active(v);
+   if(endInk&&!slot.inkOverride){
+    switch(inkZone){
+     case CBArtInk.Zone.Hair:inkColor=new Vector4(.39f,.47f,.59f,1.34f);break;
+     case CBArtInk.Zone.Face:inkColor=new Vector4(.57f,.375f,.32f,1.63f);break;
+     case CBArtInk.Zone.Skin:inkColor=new Vector4(.64f,.455f,.38f,1.46f);break;
+     case CBArtInk.Zone.Cloth:inkColor=new Vector4(.29f,.31f,.35f,1.22f);break;
+     case CBArtInk.Zone.Metal:inkColor=new Vector4(.28f,.31f,.36f,1.05f);break;
+    }
+   }
+   CBArtInk.Apply(m,inkZone,inkColor);
+   if(endInk)m.SetVector("_CBStrokeTune",new Vector4(1,1.18f,1,slot.inkOverride?1:.62f));
+   if(railInk)m.SetVector("_CBStrokeTune",new Vector4(1,1.12f,1,.26f));
+  }
   else if(m.HasProperty("_CBStrokeStyle"))m.SetVector("_CBStrokeStyle",Vector4.zero);
   m.SetVector("_CBMapOptions",new Vector4(packed?(int)slot.layout:0,slot.emission?1:0,slot.ramp?1:0,slot.positiveY?1:-1));
   EditorUtility.SetDirty(m);

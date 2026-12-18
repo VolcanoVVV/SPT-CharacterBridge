@@ -159,7 +159,8 @@ public sealed class CameraGaze {
   // than the actual rig can cover, even below the configured threshold.
   var reserve=Travel(Vector2.ClampMagnitude(target,Mathf.Max(0,threshold)))*eyes;
   var turn=Vector2.ClampMagnitude(target-reserve,Mathf.Max(0,limit));
-  turn.y=Mathf.Clamp(turn.y,-26,26);
+  // Negative pitch looks up. Keep the downward range independent.
+  turn.y=Mathf.Clamp(turn.y,-30f,26f);
   headAim=turn*neck;
   // Let eyes take over when neck travel or head gain has been limited.
   eyeAim=Travel(reserve+(target-headAim-reserve)*eyes);

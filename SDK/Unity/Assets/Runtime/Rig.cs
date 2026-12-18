@@ -284,7 +284,27 @@ public sealed partial class Rig : IDisposable {
   relaxed=Mathf.Clamp01(strength);clearance=Mathf.Clamp(extra,-.035f,.11f);
   try{Pose(height,0,false);}finally{relaxed=0;clearance=0;}
  }
+ // A lowered knife has no fixed world target. The calibrated upper arm
+ // and forearm rotations already describe the host gesture at this rig's
+ // own segment lengths. Retain them instead of pulling the wrists back
+ // up to a taller actor's hip. The visual follows the solved palm below.
+ float MeleeFollow(Chain arm){
+  if(hold!=HoldMotion.Melee||!arm.arm||heightWeight<=0||
+     (arm==firstArm&&WorldReach))return 0;
+  var up=(firstArm.a.src.position+secondArm.a.src.position)*.5f-Anchor.position;
+  var shoulder=arm.a.src.position;
+  var elbow=arm.b.src.position;
+  var wrist=arm.c.src.position;
+  float span=(elbow-shoulder).magnitude+(wrist-elbow).magnitude;
+  if(span<.01f||up.sqrMagnitude<.0001f)return 0;
+  // Independent, dimensionless weights. Reach forward and overhead with
+  // the original IK, including the left hand during scene interactions.
+  float drop=Vector3.Dot(shoulder-wrist,up.normalized)/span;
+  return heightWeight*EquipmentProfile.Ramp(.20f,.72f,drop);
+ }
  void Solve(Chain t){
+  float ik=P.ik*(1-MeleeFollow(t));
+  if(ik<=0)return;
   var a=t.a.dst;var b=t.b.dst;var c=t.c.dst;
   var offset=t.arm?ArmTranslation(t):Vector3.zero;
   Vector3 start=a.position,goal=t.c.src.position+t.c.src.rotation*t.tipOffset+offset;
@@ -328,8 +348,8 @@ public sealed partial class Rig : IDisposable {
   a.rotation=Quaternion.FromToRotation(b.position-start,elbow-start)*a.rotation;
   b.rotation=Quaternion.FromToRotation(c.position-b.position,start+axis*d-b.position)*b.rotation;
   var goalB=b.rotation;
-  a.rotation=Quaternion.Slerp(oldA,a.rotation,P.ik);
-  b.rotation=Quaternion.Slerp(oldB,goalB,P.ik);
+  a.rotation=Quaternion.Slerp(oldA,a.rotation,ik);
+  b.rotation=Quaternion.Slerp(oldB,goalB,ik);
   c.rotation=oldC;
   #if UNITY_EDITOR
   if(ReportChains) Debug.Log($"KIT chain={c.name} unreachable={Mathf.Abs(length-d):F6} error={(goal-c.position).magnitude:F6}");
@@ -365,7 +385,20 @@ public sealed partial class Rig : IDisposable {
   if(patient)foreach(var t in chains)if(TreatFirst(t))Solve(t);
   HandOffset=held?HoldOffset(handHeight):MatchHandHeight(handHeight);
   ResolveSupport();
-  if(P.ik>0)foreach(var t in chains)if(!patient||!TreatFirst(t))Solve(t);
+  if(Rifle){
+   // The trigger hand owns the rigid weapon. Transfer its reach residual
+   // to the support goal before solving the other arm, without stretching.
+   FitFirearmReach();
+   Solve(secondArm);
+   CaptureGrip();
+   supportDelta+=HeldOffset()-HandOffset*P.ik;
+  }
+  // A scene reach can rotate the chest. Solve it before the other arm.
+  bool world=hold==HoldMotion.World;
+  if(world)Solve(firstArm);
+  if(P.ik>0)foreach(var t in chains)
+   if((!world||t!=firstArm)&&(!Rifle||t!=secondArm)&&(!patient||!TreatFirst(t)))Solve(t);
+  if(Single)CaptureGrip();
   if(prop){
    var offset=ItemOffset;
    FinishHand(firstArm,offset);
@@ -376,7 +409,7 @@ public sealed partial class Rig : IDisposable {
  void PrepareHand(Chain arm){
   float gain=Participation(arm);
   if(gain<=0)arm.contact.Clear();
-  else arm.contact.Prepare(prop,step,tuning,ItemScale,precision,P.ik,gain);
+  else arm.contact.Prepare(prop,step,tuning,ItemScale,precision,P.ik,gain,Rifle);
  }
  void FinishHand(Chain arm,Vector3 offset){
   if(Participation(arm)<=0)return;
@@ -462,7 +495,3 @@ public sealed class Matcher {
  }
 }
 }
-
-
-
-

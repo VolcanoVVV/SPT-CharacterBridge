@@ -26,7 +26,7 @@ internal sealed class StudioPanel:IDisposable {
     new Plugin.ConfigurationManagerAttributes{Browsable=true,Category="角色工坊",DispName="工坊快捷键",Order=100}));
  }
  const string Common="通用设置", All="全部";
- static readonly string[] CommonOrder={"基础","界面","身体适配","动作","动作镜头","动作视线","动作仓库","动作音频","联机跟跳","渲染","外轮廓","环境光照","场景切换","预览摄影棚","日间室外","室内与夜间","装备适配","优化","诊断"};
+ static readonly string[] CommonOrder={"基础","界面","身体适配","动作","动作镜头","动作视线","动作仓库","动作音频","联机跟跳","渲染","外轮廓","环境光照","场景切换","预览摄影棚","日间室外","室内与夜间","装备适配","装备渲染","优化","诊断"};
  sealed class Row {
   public Action clearFace;
   public ConfigEntryBase entry;

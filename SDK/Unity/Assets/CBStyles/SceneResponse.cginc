@@ -69,8 +69,26 @@ float4 CBResponse(float3 wp,float3 n,float3 v,float4 part){
 half4 CBScenePixel(half4 rgba,float3 wp,float3 n){
  if(_CBSceneState.x<=0)return rgba;
  float4 r=CBResponse(wp,n,UnityWorldSpaceViewDir(wp),_CBReceiver);
+ #ifdef CB_EF26
+ // Compress the extinction of reflected light in dim scenes. The operation
+ // is multiplicative, vanishes without scene input, and leaves NVG alone.
+ float3 transmission=max(0,r.a+r.rgb);
+ float peak=max(transmission.r,max(transmission.g,transmission.b));
+ #if defined(UNITY_COLORSPACE_GAMMA)
+  float photopic=peak*peak;
+ #else
+  float photopic=peak;
+ #endif
+ float adapt=saturate(_CBSceneState.x)*(1-saturate(_CBSceneState.w))*smoothstep(.022,.14,photopic);
+ // Monotone shoulder in display space. No offset or inversion at twilight.
+ float lift=1+.74*adapt*(1-sqrt(saturate(photopic)));
+ #if !defined(UNITY_COLORSPACE_GAMMA)
+  lift*=lift;
+ #endif
+ rgba.rgb*=transmission*lift;
+ #else
  rgba.rgb*=r.a+r.rgb;
+ #endif
  return rgba;
 }
 #endif
-

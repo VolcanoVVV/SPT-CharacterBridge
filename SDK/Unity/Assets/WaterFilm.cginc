@@ -189,7 +189,7 @@ CBMoisture CBMoisten(VOut i,float weave,CBRegion region){
   float2 map=tex2D(_RainExposureMap,uv).rg;
   map*=lerp(1,float2(.69+.31*region.sky,region.ao),region.mix);
   // The baked field is directional. Blend it out for horizontal/reverse rain.
-  map*=1-saturate(i.shelter)*float2(.48,.36)*saturate(-m.gravity.y);
+  map*=1-saturate(i.shelter.xy)*float2(.48,.36)*saturate(-m.gravity.y);
   float up=-dot(normalize(i.normal),m.gravity);
   float facing=lerp(.12,.74,smoothstep(-.94,-.04,up))+.26*smoothstep(0,.94,up);
   float exposed=_SurfaceExposure*map.r*lerp(.32,1,map.g)*facing;

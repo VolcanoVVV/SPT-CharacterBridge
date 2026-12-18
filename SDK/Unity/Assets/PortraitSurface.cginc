@@ -14,12 +14,19 @@
    #include "Hosiery.cginc"
    float _CBPortraitFade;
    half4 CBOutput(half3 paint){
+    #ifdef CB_WAVE25
+    paint=CB25Grade(paint,_StudioGain);
+    #endif
     half opacity=1-saturate(_CBPortraitFade);
     #ifdef CB_ZENLESS_STYLE
      float3 outputColor=CBZenExpose(paint*_StudioGain);
      return half4(fromPaint(saturate(outputColor))*opacity,opacity);
     #else
+     #ifdef CB_EF30
+     return half4(fromPaint(saturate(E30Tone(paint*_StudioGain)))*opacity,opacity);
+    #else
      return half4(fromPaint(saturate(paint*_StudioGain))*opacity,opacity);
+    #endif
     #endif
    }
    half4 preview(VOut i):SV_Target{
@@ -33,7 +40,13 @@
     #endif
     half3 n;
     float tone;
+    #ifdef CB_EF40
+    half occlusion=0;
+    if(i.uv.z<=.5||_CBMmd.x>=3)occlusion=CBShadow(i.wp,i.rest.w,normalize(i.normal),_Face);
+    half3 palette=surfaceLook(i,n,tone,saturate(1-occlusion));
+    #else
     half3 palette=surfaceLook(i,n,tone);
+    #endif
     // No rain beads, skin shading or hosiery on the cornea.
     UNITY_BRANCH if(i.uv.z>.5 && _CBMmd.x<3){
      #ifdef CB_STUDIO_SCENE
@@ -58,10 +71,15 @@
     if(_SurfaceDebug>.5 && region.mix>0)return CBOutput(CBIDColor(region.id));
     CBMoisture water=CBMoisten(i,mask,region);
     half wet=water.film;
+    #ifdef CB_EF25
+     palette=E25Water(palette,n,view,E25Light(float3(.2,.72,.64),i.wp),wet);
+    #endif
     UNITY_BRANCH if(_HMode==0 && _CBSilk.x>0 && _Fabric>0 && _Weave>0)
      fiber=CBSilkLayer(i,palette,fiber,view,facing,wet);
     if(_HMode==0)palette=lerp(palette,fiber,saturate(mask*_Weave));
+    #ifndef CB_EF40
     half occlusion=CBShadow(i.wp,i.rest.w,normalize(i.normal),_Face);
+    #endif
     #ifdef CB_ZENLESS_STYLE
      // The PMX eye already has an upper lid shadow decal.
      if(_CBZenEye>.5)occlusion*=lerp(1.,_CBZenEye<1.5?.14:.23,saturate(_CBPlay.y));
@@ -76,11 +94,33 @@
     #ifdef CB_GENERATION_TWO
      occlusion=CB2Contact(occlusion,i);
     #endif
+    #ifdef CB_EF40
+    // Some direct energy has already been occluded in E40Material.
+    occlusion*=1-.29*_EF40Mix.x*saturate(_EF25Tune.x*_EF25Tune.w*_EFGrade.x);
+    #endif
     palette=CBWaveFace(i,palette,_CBSelfLight,occlusion);
     if(_CBWaveShape.x<.5){
      half3 shadowed=palette*(1-occlusion*lerp(half3(.94,1,.90),half3(.72,1,.96),_Face));
      #ifdef CB_EF_STYLE
       shadowed=lerp(shadowed,EF12Contact(palette,occlusion),saturate(_EFGrade.x));
+     #endif
+     #ifdef CB_EF28
+      // Soft, channel-dependent absorption for an external blocker. Avoid
+      // driving blue to zero at high settings on already warm complexions.
+      if(_EF25Layout.x==2&&occlusion>.11){
+       float amount=saturate(occlusion*_EFLight.x);
+       float strong=smoothstep(.11,.39,amount);
+       float weight=E28Weight()*saturate(_EF28Skin.x)*saturate(_EFGrade.x);
+       float3 covered=palette*exp2(-amount*float3(1.82,2.52,2.92));
+       #ifdef CB_EF31
+       float pigment=smoothstep(.018,.085,palette.r-palette.b);
+       float softCast=saturate(_EF31Detail.z*_EF30Material.y)*pigment;
+       float penumbra=4*amount*(1-amount);
+       float3 returnLight=float3(.009,.014,.025)+float3(.006,.005,.007)*penumbra;
+       covered+=palette*returnLight*softCast*smoothstep(.07,.32,amount);
+       #endif
+       shadowed=lerp(shadowed,covered,strong*weight);
+      }
      #endif
      palette=shadowed;
     }
@@ -104,9 +144,50 @@
     UNITY_BRANCH if(water.liquid>.0001)
      palette=CBFilm(palette,i,n,view,water,occlusion,opacity);
     #ifdef CB_SOFT_VEIL
+     #ifdef CB_EF30
+      // Restrict transmission to the existing late hair pass and the
+      // feature mask. No depth holes on opaque hair or on unrelated layers.
+      if(_EF25Layout.x==3&&_CBFeatureRole>5.5){
+       float tip=smoothstep(.63,1,i.pm.w);
+       float narrow=1-smoothstep(.12,.46,fwidth(i.uv.x)*270);
+       transmission=saturate(transmission*(1+.28*tip*narrow*_EF30Light.z*_EF25Tune.x));
+       #ifdef CB_EF31
+       // Only the existing late bangs pass has valid skin underneath.
+       // Keep its depth. Fade the terminal region per lock, never the scalp.
+       float3 p=(i.rest.xyz-_EF25Anchor.xyz)/max(.0001,_EF25Anchor.w);
+       float front=step(.0001,_EF25Anchor.w)*smoothstep(.16,.62,p.z)*(1-smoothstep(1.55,2.26,abs(p.x)));
+       front*=1-smoothstep(.34,1.26,abs(p.y));
+       float2 q=float2(211*i.uv.x+1.1*i.uv.y,9*i.uv.y);
+       float detail=1-smoothstep(.29,1.32,fwidth(q.x));
+       float fibre=E30Grain(q)*detail;
+       float endDistance=max(0,i.pm.y);
+       float tipWidth=max(.00035,min(.002,fwidth(endDistance)));
+       float taper=(1-smoothstep(.0001,.009+tipWidth+.004*fibre,endDistance))*smoothstep(.34,.91,i.pm.w);
+       front*=step(0,i.pm.y);
+       float hairY=E25Y(palette);
+       float tint=lerp(.66,1,smoothstep(.20,.73,hairY));
+       float amount=front*taper*tint*(.64+.43*fibre)*saturate(_EF31Detail.y*_EF30Light.z*_EF25Tune.x*_EF25Tune.z);
+       #ifdef CB_EF41
+       transmission=E41Veil(i,p,transmission+amount*(1-transmission),transmission,fibre,tipWidth
+       #ifdef CB_EF43
+       ,hairY
+       #endif
+       );
+       #else
+       transmission+=amount*(1-transmission);
+       #endif
+       #endif
+      }
+     #endif
      opacity*=1-transmission;
     #endif
     half a=CBMmdOpacity(i.uv.xy,normalize(i.normal),view,opacity);
+    #ifdef CB_EF31
+     if(_EF31Fibre<-.5){
+      float edge=smoothstep(.00025,.0075,max(0,i.pm.y));
+      a*=lerp(1,lerp(.028,.34,edge),saturate(_EF31Detail.y*_EF30Light.z));
+     }
+    #endif
     #ifdef CB_BACK_WALL
      if(_CBMmd.x==4)a*=.5;
     #endif

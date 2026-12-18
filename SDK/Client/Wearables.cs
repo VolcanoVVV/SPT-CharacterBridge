@@ -25,14 +25,14 @@ public sealed partial class Plugin {
   if(!self||__instance==null||!__instance._playerBody||__instance.Model==null&&__instance.Dresses==null)return;
   try{
    foreach(var layer in self.layers.Values)
-    if(layer.wear?.body==__instance._playerBody)ClearWear(layer);
+    {if(layer.gearItems.owner==__instance._playerBody)layer.gearItems.Clear();if(layer.wear?.body==__instance._playerBody)ClearWear(layer);}
   }catch(Exception ex){self.Note(ex);}
  }
  static void EquipmentChanged(PlayerBody __instance){
   var self=owner;
   if(!self||!__instance)return;
   if(self.poseBody==__instance)self.hostChanged=true;
-  foreach(var layer in self.layers.Values)if(layer.wear?.body==__instance)layer.wear.next=0;
+  foreach(var layer in self.layers.Values){if(layer.wear?.body==__instance)layer.wear.next=0;if(layer.gearItems.owner==__instance)layer.gearItems.next=0;}
  }
  sealed class Wardrobe:IDisposable {
   public PlayerBody body;
@@ -102,7 +102,7 @@ public sealed partial class Plugin {
    foreach(var visual in carried)visual.Dispose();
    carried.Clear();roots.Clear();sideSlot=null;
   }
-  void Carry(PlayerBody.SlotView view,Transform held,bool dance){
+  void Carry(PlayerBody.SlotView view,Transform held,bool dance,bool follow){
    var slot=view.EquipmentSlot;
    if(slot!=EquipmentSlot.FirstPrimaryWeapon&&slot!=EquipmentSlot.SecondPrimaryWeapon&&slot!=EquipmentSlot.Holster)return;
    if(!dance&&slot==EquipmentSlot.Holster)return;
@@ -111,7 +111,7 @@ public sealed partial class Plugin {
       held&&(item==held||held.IsChildOf(item)||item.IsChildOf(held))||!roots.Add(item))return;
    var driver=fit.AnchorFor(item.parent)??fit.AnchorFor(view._bone);
    var region=slot==EquipmentSlot.Holster?Region.Auto:Region.Torso;
-   var visual=new CarriedVisual(item,driver,dance?fit.Socket(driver,region):null);
+   var visual=new CarriedVisual(item,driver,follow?fit.Socket(driver,region):null);
    carried.Add(visual);
    if(slot==EquipmentSlot.Holster)sideSlot=visual;
   }
@@ -129,7 +129,7 @@ public sealed partial class Plugin {
      var view=slots.GetByIndex(i);
      if(view==null)continue;
      if(!Wearable(view.EquipmentSlot)){
-      if(view.Model){excluded.Add(view.Model.transform);if(dance||resize)Carry(view,held,dance);}
+      if(view.Model){excluded.Add(view.Model.transform);if(dance||resize||dress&&!rig.Preview)Carry(view,held,dance,dance||dress&&!rig.Preview);}
       continue;
      }
      if(!dress)continue;
@@ -237,7 +237,7 @@ public sealed partial class Plugin {
     ClearWear(layer);layer.wear=w=new Wardrobe(rig,adjustment,surfaceFit.Value,settings,detail);
    }
    if(!w.fit.Ready&&!dance&&!resize){ClearWear(layer);return;}
-   var held=(resize||dance)?CurrentVisual(rig,layer):null;
+   var held=(resize||dance||dress&&!rig.Preview)?CurrentVisual(rig,layer):null;
    var wearer=layer.wearBody;
    if(!rig.Preview&&layer.actor)wearer=layer.actor.PlayerBody;
    if(!wearer)wearer=w.body&&Time.unscaledTime<w.next?w.body:Wearer(rig,layer);
@@ -263,12 +263,12 @@ public sealed partial class Plugin {
    if(w==null||!pair.Key.Showing)continue;
    var rig=pair.Key;
    if(cam.cameraType==CameraType.Preview&&!rig.Preview)continue;
-   if((w.dancing||w.scaling)&&rig.Skin&&rig.Skin.shadowCastingMode!=UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly&&
+   if(w.carried.Count!=0&&rig.Skin&&rig.Skin.shadowCastingMode!=UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly&&
       (cam.cullingMask&(1<<rig.Skin.gameObject.layer))!=0&&
       (ExternalView(rig,pair.Value)||((observing||returning)&&pair.Value.actor&&pair.Value.actor==dancer))){
     var held=CurrentVisual(rig,pair.Value);
     float scale=ArmSize.DisplayFactor(rig.ArmRatio,gunScale.Value,rig.P.ik);
-    foreach(var visual in w.carried)visual.Apply(cam,w.dancing&&hideCarried.Value,w.dancing,visual==w.sideSlot?1:scale,held);
+    foreach(var visual in w.carried)visual.Apply(cam,w.dancing&&hideCarried.Value,w.dancing||w.ordinary&&!rig.Preview,visual==w.sideSlot?1:scale,held);
    }
    foreach(var binding in w.bound.Values)if(!binding.Skinned)binding.Apply(cam);
   }
@@ -283,4 +283,3 @@ public sealed partial class Plugin {
  }
 }
 }
-

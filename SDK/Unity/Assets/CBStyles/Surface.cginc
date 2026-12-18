@@ -4,6 +4,9 @@
   #include "LightRig.cginc"
  #endif
 #endif
+#ifdef CB_EF25
+ #include "Gen2/EF25.cginc"
+#endif
 #include "WaveTone.cginc"
 #include "Decode.cginc"
 #ifdef CB_GENERATION_TWO
@@ -27,7 +30,26 @@
 #ifdef CB_GENERATION_TWO
  #include "Gen2/Dispatch.cginc"
 #endif
+#ifdef CB_EF27
+ #include "Gen2/EF27.cginc"
+#endif
+#ifdef CB_EF28
+ #include "Gen2/EF28Skin.cginc"
+#endif
+#ifdef CB_EF30
+ #include "Gen2/EF30.cginc"
+#endif
+#ifdef CB_EF26
+ #include "Gen2/EF26.cginc"
+#endif
+#ifdef CB_EF40
+#ifdef CB_EF41
+ #include "Gen2/EF41.cginc"
+#endif
+half3 CBBaseLook(VOut i,out half3 n,out float tone,float selfVis){
+#else
 half3 CBBaseLook(VOut i,out half3 n,out float tone){
+#endif
  CBStudioData s=CBDecodeStudio(i.uv.xy);
  half2 xy=(tex2D(_NormalXY,i.uv.xy).rg-.5)*half2(2,2*_CBMapOptions.w);
  float relief=_Strength;
@@ -69,6 +91,9 @@ half3 CBBaseLook(VOut i,out half3 n,out float tone){
   key=CBLocalKey(key,i.wp,.86);
  }
  #endif
+ #ifdef CB_EF25
+ key=E25Light(key,i.wp);
+ #endif
  half edge=abs(dot(normalize(i.normal),view));
  half contour=1-smoothstep(.02,clamp(fwidth(edge)*1.2,.085,.28),edge);
  half lines=(1-s.ink*.34*_ToneInk)*(1-contour*_ToneEdge*lerp(.49,.10,_CBPart.x));
@@ -103,6 +128,12 @@ half3 CBBaseLook(VOut i,out half3 n,out float tone){
  #ifdef CB_EF_STYLE
  UNITY_BRANCH if(_EFGrade.x>0 && _EFRegion.x>.5){
   EF12Input a;
+  #ifdef CB_EF25
+  a.bindPos=i.rest.xyz;
+  #ifdef CB_EF27
+  a.contact=i.pm;
+  #endif
+  #endif
   a.base=s.albedo;a.shaded=beforeGrade;
   a.n=n;a.view=view;a.light=key;a.uv=i.uv.xy;a.emission=s.emission;
   a.strand=i.b+i.t*xy.x*.26;a.normalRG=xy;a.packed=s.field;
@@ -125,9 +156,50 @@ half3 CBBaseLook(VOut i,out half3 n,out float tone){
    a.daylight=saturate(.81*_CBEnvSun.w);
    a.sky=saturate(EF12Y(_CBEnvSky.rgb));
   #endif
+  #if defined(CB_EF25) && defined(CB_STUDIO_SCENE)
+  if(_CBSceneState.x>0){
+   a.scene=saturate(_CBSceneState.x);
+   a.daylight=E25Day();a.sky=saturate(EF12Y(_CBSceneSky.rgb));
+  }
+  #endif
   float3 ef=EF12Paint(a);
   #ifdef CB_GENERATION_TWO
    ef=CB2Endfield(a,ef);
+   #ifdef CB_EF25
+    #ifdef CB_EF26
+    float zone26=_EF25Layout.x;
+    if(zone26==3||zone26==6||zone26==7||zone26==8)
+     #ifdef CB_EF40
+     ef=E26Surface(a,i.t,i.b,ef,selfVis);
+     #else
+     ef=E26Surface(a,i.t,i.b,ef);
+     #endif
+    else
+    #endif
+    ef=E25Surface(ef,s.albedo,a.n,key,view,i.b,i.t,i.rest.xyz,i.uv.xy,a.headLight,a.surface,xy,0);
+    #ifdef CB_EF27
+    if(zone26==1||zone26==2){
+     ef=E27Skin(a,ef,i.pm);
+     #ifdef CB_EF28
+     ef=E28Skin(a,ef);
+     #endif
+    }
+    #endif
+   #endif
+  #endif
+  #ifdef CB_EF30
+  if(zone26==1||zone26==2){
+   ef=E30Diffuse(a,ef,i.wp);
+   if(zone26==1)ef=E30Face(a,ef);
+   #ifdef CB_EF40
+   UNITY_BRANCH if(_EF40Mix.y>0)ef=E40Skin(a,ef);
+   #endif
+  }
+  #ifdef CB_EF41
+  UNITY_BRANCH if(zone26==3&&_EF41Source.w>.5&&_EF25Anchor.w>.001)
+   ef=E41Hair(a,ef,i.shelter.zw,E41Near(i.wp));
+  #endif
+  ef=E30Bounce(ef,a.n,a.base,i.pm.x);
   #endif
   stock=lerp(stock,ef,saturate(_EFGrade.x));
  }

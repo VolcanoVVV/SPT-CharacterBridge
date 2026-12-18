@@ -107,7 +107,9 @@ for i,(n,tex,color,flags,count) in enumerate(m.materials):
   else:
    target='Tex%03d'%i+f.suffix.lower();textures[f]=target;shutil.copyfile(f,directory/target)
  slots.extend([len(mats)]*len(t));tri.append(t);partBySlot.append(part)
- mats.append(dict(mmd=report[i],name='M%03d_'%i+n,lit=target,shade='',normal='',ink='',tint=[1,1,1] if target and report[i]['mode']=='Legacy' else list(color[:3]),brightness=1.04,face=float(entry['face']),guide=0,dark=.79,strength=0))
+ renderName=entry.get('renderName',n)
+ if 'renderName' in entry:require(isinstance(renderName,str) and re.fullmatch(r'[\w .-]{1,64}',renderName),'无效的材质显示名称')
+ mats.append(dict(mmd=report[i],name='M%03d_'%i+renderName,lit=target,shade='',normal='',ink='',tint=[1,1,1] if target and report[i]['mode']=='Legacy' else list(color[:3]),brightness=1.04,face=float(entry['face']),guide=0,dark=.79,strength=0))
 T=np.concatenate(tri);slots=np.array(slots)
 ab,ac=V[T[:,1]]-V[T[:,0]],V[T[:,2]]-V[T[:,0]]
 if (np.sum(np.cross(ab,ac)*N[T[:,0]],axis=1)>0).mean()<.5:T=T[:,::-1]
@@ -120,10 +122,19 @@ for k,p in parent.items():
  joints[k][1]-=floor;ix[k]=len(rig)
  rig.append(dict(name=k,parent=ix[p],p=joints[k].tolist(),q=axes[k]))
 require(.6<joints['head'][1]<2.5,'请检查模型比例，头部位置（米）'+str(joints['head']))
+# Only disconnected accessory roots may be pinned. Keep the imported bind positions.
+attachments={}
+for pin in conf.get('attachRoots',[]):
+ i=pin['index'];target=pin['joint']
+ require(rich and isinstance(i,int) and 0<=i<len(m.B) and i not in ids and i not in attachments and
+         m.B[i][0]==pin['name'] and m.B[i][2]==-1 and target in names,
+         '挂件根骨无效，请确认骨名、索引、父级及宿主关节')
+ attachments[i]=target
 def project(i):
  seen=set()
  while i>=0 and i not in ids:
   require(i<len(m.B) and i not in seen,'PMX 父级索引越界或形成循环')
+  if i in attachments:return attachments[i]
   seen.add(i);i=m.B[i][2]
  return ids.get(i,'pelvis')
 mapped=[project(i) for i in range(len(m.B))]
@@ -166,6 +177,8 @@ if rich:
   perf.validate(m,plan)
   perf.write(planfile,plan)
  data=perf.rigging(m,conf,plan,ids,rig,ix,factor,floor,used)
+ for i,target in attachments.items():
+  rig[ix['pmx_b'+str(i)]]['parent']=ix[target]
  displayWeights=data[1];secondary=data[2]
  sparse=perf.compose(m,W,D,used,factor,data,ids,conf,plan,digest)
 elif (D/'Performance.json').exists():
@@ -189,6 +202,7 @@ require(abs(lift)<.35,'骨盆高度修正超出范围，请检查整体比例 sc
 if conf.get('zenless'):
  profile['studioGain']=float(conf['zenless'].get('gain',1.01))
  require(.5<=profile['studioGain']<=1.5,'Zenless gain')
+if conf.get('renderPreset')=='StarRail':profile['studioGain']=.968
 profile.update(id=role,firstPerson=role+'_hands',selectors=[role+'_'+s for s in ['head','top','bottom']],scale=1.,rootLift=lift,secondary=secondary,blinkKeys=[k for k in faces if k.endswith('_blink_pose')])
 for chain in profile['chains']:
  if chain['end'].startswith('foot'):chain['tipLift']=min(.149,max(-.149,joints[chain['end']][1]-B[chain['end']][1]))
@@ -269,5 +283,3 @@ if conf.get("privateShaders",False):
  if not (recipe/'RoleSettings.json').exists():save(recipe/'RoleSettings.json',dict(version=1,label=role))
 save(D/'renderer.json',dict(embedded=bool(conf.get('privateShaders',False))))
 print('KIT PREP PASS' ,role,'材质数',len(mats),'高度（米）',V[used,1].max(),'骨盆修正',lift,'IDs',prefix)
-
-

@@ -97,15 +97,17 @@ public sealed partial class Plugin {
   return animator&&animator.isInitialized?animator.GetInteger(PlayerAnimator.WEAPON_TYPE):-1;
  }
  void UpdateBodyPose(Rig rig){
-  if(!layers.TryGetValue(rig,out var layer)||!ExternalView(rig,layer)){rig.UpdatePose();return;}
-  layer.scaledItem=null;layer.heldController=null;
+  if(!layers.TryGetValue(rig,out var layer)){rig.UpdatePose();return;}
+  layer.scaledItem=null;layer.heldController=null;layer.leftVisual=null;
+  if(!ExternalView(rig,layer)){rig.UpdatePose();return;}
   // Resolve the visual even when item scaling is disabled or the span is standard.
   if(layer.view.ActionId==0&&!layer.view.BodyAction&&(handHeight.Value>0||gunScale.Value>0||layer.pack.bindings.hands["palm"]>0)){
+   if(!rig.Preview)layer.leftVisual=LeftVisual(layer.actor);
    Transform visual=null;
    if(rig.Preview)visual=PreviewItem(rig,layer);
    else if(Alive(layer.actor)&&layer.actor.HandsController is {} controller&&!(controller is Player.EmptyHandsController)){
-    var item=controller.ControllerGameObject;
-    if(item){visual=item.transform;layer.heldController=controller;}
+    visual=HandVisual(controller);
+    if(visual)layer.heldController=controller;
    }
    if(visual&&visual.gameObject.activeInHierarchy&&!rig.Anchor.IsChildOf(visual)){
     var site=TreatmentSite.Common;
@@ -119,10 +121,18 @@ public sealed partial class Plugin {
     float dt=rig.Preview?Time.unscaledDeltaTime:Time.deltaTime;
     float height=motion==HoldMotion.Shared&&!resize&&!rig.Preview?0:handHeight.Value;
     if(motion!=HoldMotion.Released&&motion!=HoldMotion.World)layer.scaledItem=visual;
-    bool reaching=!rig.Preview&&(motion==HoldMotion.Melee||motion==HoldMotion.Throwable)&&Reaching(layer.actor);
+    if(layer.leftVisual&&motion==HoldMotion.Firearm)motion=HoldMotion.Interact;
+    bool reaching=!rig.Preview&&(motion==HoldMotion.Melee||motion==HoldMotion.Throwable||
+     motion==HoldMotion.Device||motion==HoldMotion.QuickUse)&&(layer.leftVisual||Reaching(layer.actor));
     rig.UpdateInteraction(visual,motion,height,size,layer.pack.bindings.hands,dt,tier,SelectedContacts,site,reaching);
+    if(layer.leftVisual&&!rig.CaptureOffhand(layer.leftVisual))layer.leftVisual=null;
     return;
    }
+  }
+  if(layer.leftVisual){
+   rig.UpdatePose(handHeight.Value,0);
+   if(!rig.CaptureOffhand(layer.leftVisual))layer.leftVisual=null;
+   return;
   }
   bool free=rig.Preview?!PreviewItem(rig,layer):
    layer.actor&&(layer.actor.HandsController==null||layer.actor.HandsController is Player.EmptyHandsController);
@@ -150,21 +160,25 @@ public sealed partial class Plugin {
       (cam.cullingMask&(1<<rig.Skin.gameObject.layer))==0)continue;
    // Both menu views use a preview actor. Stow independently of scaling.
    bool hide=rig.Preview&&layer.previewDance&&ActionBus.Active;
-   var offset=hide?Vector3.zero:rig.ItemOffset;
-   if(!hide&&(!layer.scaledItem||(offset.sqrMagnitude<1e-10f&&rig.ItemScale==1&&rig.CurrentHold!=HoldMotion.Reload)))continue;
+   if(!rig.Preview&&layer.leftVisual&&layer.view.ActionId==0&&!layer.view.BodyAction&&
+      layer.leftVisual==LeftVisual(layer.actor)&&!cam.transform.IsChildOf(layer.leftVisual)&&
+      rig.TryOffhandOffset(layer.leftVisual,out var leftShift))
+    layer.leftOffset.Apply(cam,layer.leftVisual,leftShift);
+   if(!hide&&!layer.scaledItem)continue;
    Transform target;
    if(rig.Preview)target=PreviewItem(rig,layer);
    else{
-    if(layer.view.ActionId!=0||!Alive(layer.actor))continue;
+    if(layer.view.ActionId!=0||layer.view.BodyAction||!Alive(layer.actor))continue;
     var controller=layer.actor.HandsController;
     if(!SameController(layer,controller))continue;
-    var item=controller.ControllerGameObject;
-    target=item?item.transform:null;
+    target=HandVisual(controller);
    }
    if(!target||!target.gameObject.activeInHierarchy||rig.Anchor.IsChildOf(target)||cam.transform.IsChildOf(target))continue;
    if(hide){layer.itemOffset.Hide(cam,target);continue;}
    // A pooled or replaced visual must never inherit the last item's grip.
-   if(!layer.scaledItem||target!=layer.scaledItem)continue;
+   if(!layer.scaledItem||target!=layer.scaledItem||!rig.MatchesGrip(target))continue;
+   var offset=rig.ItemOffset;
+   if(offset.sqrMagnitude<1e-10f&&rig.ItemScale==1&&rig.CurrentHold!=HoldMotion.Reload)continue;
    float scale=Mathf.Lerp(1,rig.ItemScale,rig.P.ik);
    layer.itemOffset.Apply(cam,target,offset,rig.ItemPivot,scale);
    if(rig.CurrentHold==HoldMotion.Reload&&layer.heldController is Player.FirearmController gun&&MagInHand(gun))

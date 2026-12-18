@@ -61,7 +61,7 @@ public static class CBEndfield {
  }
  static readonly Spec[] specs={
   new Spec("Grade","终末地调色","Mix Exposure Warmth Saturation","风格混合 曝光EV 暖冷偏移 饱和度",new float[]{0,-4,-3,0},new float[]{1,3,4,4}),
-  new Spec("Light","终末地光照","Shadow Soft Rim Fill","阴影浓度 明暗柔度 轮廓光 环境补光",new float[]{0,.005f,0,0},new float[]{3,.95f,8,2}),
+  new Spec("Light","终末地光照","Shadow Soft Rim Fill","阴影浓度 明暗柔度 轮廓光 环境补光",new float[]{0,.005f,0,0},new float[]{3,1,8,2}),
   new Spec("Skin","终末地肌肤","Peach Shade Smooth Boundary","肤色暖度 肤色暗面 柔光混合 脸部明暗偏移",new float[]{-4,0,0,-1},new float[]{5,4,1,1}),
   new Spec("Hair","终末地发色","HairEV Gold Sheen Width","发束曝光EV 发色暖度 发束反光 高光带宽",new float[]{-4,-4,0,.05f},new float[]{3,5,8,6}),
   new Spec("Locks","终末地发丝","Fiber Shift Line Root","发丝起伏 高光偏移 发束内线 发根压暗",new float[]{0,-1,0,0},new float[]{8,1,5,6}),
@@ -81,10 +81,10 @@ public static class CBEndfield {
   Draw(0,ref v.efGrade);Draw(1,ref v.efLight);Draw(2,ref v.efSkin);Draw(3,ref v.efHair);
   Draw(4,ref v.efLocks);Draw(5,ref v.efEye);Draw(6,ref v.efPbr);
  }
- static bool Affected(int group,int channel,Material m){
+ static bool Affected(int group,int channel,Material m,bool detail){
   var k=(Region)Mathf.RoundToInt(m.GetVector("_EFRegion").x);
   switch(group){
-   case 1:return channel==1?k==Region.Face||k==Region.Cloth||k==Region.Metal||k==Region.Hair||k==Region.Fur:true;
+   case 1:return channel==1?detail&&k==Region.Skin||k==Region.Face||k==Region.Cloth||k==Region.Metal||k==Region.Hair||k==Region.Fur:true;
    case 2:return k==Region.Face||(channel!=3&&k==Region.Skin);
    case 3:case 4:return k==Region.Hair||k==Region.Fur;
    case 5:return k==Region.Iris||(channel==2&&k==Region.Glint);
@@ -97,21 +97,74 @@ public static class CBEndfield {
   if(!p||!p.style.endfield||!p.style.efControls)return source;
   string raw=File.ReadAllText(source);
   var previous=RoleSettings.Parse(raw);
+  int capacity=p.style.ef42?RoleControl.MaxControls:48;
   var extra=new List<RoleControl>();
   for(int g=0;g<specs.Length;g++)for(int j=0;j<4;j++){
    var s=specs[g];
-   var slots=Enumerable.Range(0,mats.Length).Where(k=>Affected(g,j,mats[k])).ToArray();
+   var slots=Enumerable.Range(0,mats.Length).Where(k=>Affected(g,j,mats[k],p.style.ef31)).ToArray();
    for(int i=0;i<slots.Length;i+=32){
     string suffix=i==0?"":"_"+(1+i/32);
     float value=mats[slots[i]].GetVector(s.prop)[j];
     extra.Add(new RoleControl{id="ef"+s.ids[j]+suffix,name=s.names[j]+suffix,group=s.label,
       description=s.names[j]+"，预设 "+value.ToString("0.###",System.Globalization.CultureInfo.InvariantCulture)+"。极值用于测试。"+(g==1&&j==3?"仅在场景联动时可见。":""),
       target="vector",property=s.prop,channel="xyzw"[j].ToString(),slot=slots[i],also=slots.Skip(i+1).Take(31).ToArray(),
-      min=s.min[j],max=s.max[j],value=value,percent=false});
+      min=s.min[j],max=!p.style.ef31&&g==1&&j==1?Mathf.Max(.95f,value):s.max[j],value=value,percent=false});
+   }
+  }
+  if(EF25Studio.Active(p.style)){
+   var more=EF25Studio.Controls(mats.Select(m=>Mathf.RoundToInt(m.GetVector("_EF25Layout").x)).ToArray(),int.MaxValue);
+   foreach(var item in more){
+    if(previous.controls.Any(c=>c.id==item.id))continue;
+    if(item.id.StartsWith("ef25Hair")&&!p.style.efSilk||item.id.StartsWith("ef25Grade")&&!p.style.efColor)continue;
+    if(previous.controls.Length+extra.Count>=capacity){
+     Debug.LogWarning("角色设置已达上限，未加入 "+item.id);
+     continue;
+    }
+    item.value=mats[item.slot].GetVector(item.property)["xyzw".IndexOf(item.channel)];
+    extra.Add(item);
+   }
+  }
+  if(EF25Studio.Active(p.style)&&p.style.ef26){
+   var targets=Enumerable.Range(0,mats.Length).Where(i=>{
+    var t=mats[i].GetVector("_EF25Layout");
+    return t.y!=9&&(t.x==3||t.x==6||t.x==7||t.x==8);
+   }).ToArray();
+   string[] ids={"Density","Reflection","Rim","Shape"};
+   string[] labels={"深色密度","材质反射","轮廓光","明暗塑形"};
+   foreach(int j in Enumerable.Range(0,4)){
+    for(int first=0;first<targets.Length;first+=32){
+     string suffix=first==0?"":"_"+(1+first/32);
+     string key="ef26"+ids[j]+suffix;
+     if(previous.controls.Any(c=>string.Equals(c.id,key,StringComparison.OrdinalIgnoreCase)))continue;
+     if(extra.Count+previous.controls.Length>=capacity){
+      Debug.LogWarning("角色设置已达上限，未加入 "+key);
+      continue;
+     }
+     extra.Add(new RoleControl{id=key,name=labels[j]+suffix,group="终末地质感26",target="vector",
+      property="_EF26Light",channel="xyzw"[j].ToString(),slot=targets[first],also=targets.Skip(first+1).Take(31).ToArray(),
+      value=mats[targets[first]].GetVector("_EF26Light")[j],min=0,max=1.5f,percent=true,
+      description="调整发丝、绒毛与衣料材质，不改变地图光照。"});
+    }
+   }
+  }
+  if(EF25Studio.Active(p.style)&&p.style.ef43){
+   var slots43=Enumerable.Range(0,mats.Length).Where(i=>mats[i].HasProperty("_EF43Hair")&&mats[i].GetVector("_EF25Layout").x==3&&mats[i].GetVector("_EF41Source").w>.5f).ToArray();
+   string[] ids43={"Silver","Soft","Tip","Span"};
+   string[] names43={"银发提亮","发丝柔光","发梢透明","渐隐长度"};
+   string[] tips43={"只提亮浅色低饱和发束，保留环境与发根阴影。","柔化条带状反光，保留发丝方向。","末端附加透光量，零沿用原透眉。需前发延迟层。","发梢从末端向根部渐隐的范围，与透明强度配合。"};
+   for(int first=0;first<slots43.Length;first+=32){
+    string tail43=first==0?"":"_"+(first/32+1);
+    if(previous.controls.Length+extra.Count+4>capacity){Debug.LogWarning("控件容量不足，保留原有参数和 SDK 发束值");break;}
+    for(int j=0;j<4;j++){
+     string name43="ef43"+ids43[j]+tail43;
+     if(previous.controls.Any(c=>string.Equals(c.id,name43,StringComparison.OrdinalIgnoreCase)))continue;
+     extra.Add(new RoleControl{id=name43,name=names43[j]+tail43,description=tips43[j],group="终末地发束43",target="vector",property="_EF43Hair",
+      channel="xyzw"[j].ToString(),slot=slots43[first],also=slots43.Skip(first+1).Take(31).ToArray(),value=p.style.ef43Hair[j],min=0,max=1,percent=true});
+    }
    }
   }
   if(extra.Count==0)return source;
-  if(previous.controls.Length+extra.Count>48)throw new InvalidDataException("终末地调节项合并后超过 48 项，请减少自定项或关闭材质工作室的随包调节项。");
+  if(previous.controls.Length+extra.Count>capacity)throw new InvalidDataException("终末地调节项合并后超过上限，请减少自定项或关闭材质工作室的随包调节项。");
   var at=Regex.Match(raw,"\\\"controls\\\"\\s*:\\s*\\[");
   var fields=string.Join(",",extra.Select(x=>JsonUtility.ToJson(x)));
   if(at.Success)raw=raw.Insert(at.Index+at.Length,fields+(previous.controls.Length>0?",":""));

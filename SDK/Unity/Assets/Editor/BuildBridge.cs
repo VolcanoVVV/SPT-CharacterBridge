@@ -125,7 +125,7 @@ public static class BuildBridge {
    }
    for(int i=0;i<bones.Length;i++){int j=src.bones[i].parent;bones[i].SetParent(j<0?go.transform:bones[j],true);}
    var mesh=MakeMesh(input+"source.bin",src,bones);
-   if(File.Exists(input+"Performance.json"))PmxBake.Apply(mesh,input);
+   if(File.Exists(input+"Performance.json"))PmxBake.Apply(mesh,input,CBStyleCompiler.Active(p.id),bones);
    RoleAuthoring.Find(p.id)?.MeshReady(mesh,src.materials.Select(s=>s.name).ToArray());
    bool bakedContour=CBOutlineBake.Bake(mesh,src.materials.Select(s=>s.name).ToArray(),CBStyleCompiler.Active(p.id));
    AssetDatabase.CreateAsset(mesh,folder+"/Mesh.asset");
@@ -169,10 +169,11 @@ public static class BuildBridge {
    for(int i=0;i<paints.Length;i++)src.materials[i].mmd?.Apply(paints[i]);
    CBStyleCompiler.ApplyBuild(p.id,sm.sharedMaterials,src.materials.Select(s=>s.name).ToArray());
    CBStyleCompiler.FitWave(p.id,sm,sm.sharedMaterials);
+   EF30Studio.BindFibres(mesh,bones,sm.sharedMaterials,CBStyleCompiler.Active(p.id));
    ZenlessBake.Apply(p.id,sm,src.materials.Select(s=>s.name).ToArray(),input,folder);
    var portrait=AssetDatabase.LoadAssetAtPath<Shader>(ShaderFile(p.id,"Portrait"));
-   var veil=VeilSetup.Read(p.id);
    var veilNames=src.materials.Select(m=>m.name).ToArray();
+   var veil=VeilSetup.ForModel(p.id,veilNames,sm.sharedMaterials,true);
    if(veil!=null&&veil.enabled){
     if(!Private(p.id)||!portrait||portrait.FindPropertyIndex("_CBFeatureRole")<0)
      throw new InvalidDataException("请使用带透眉 2.0 的角色独立渲染器 "+p.id);
@@ -181,7 +182,7 @@ public static class BuildBridge {
      foreach(string passName in new[]{"BrowFeatures","BrowLayers","SoftVeil","VeilDepth"})
       if(probe.FindPass(passName)<0)throw new InvalidDataException("透眉缺少绘制通道 "+passName);
     }finally{Object.DestroyImmediate(probe);}
-    veil.Apply(veilNames,sm.sharedMaterials,true);
+    veil.Apply(veilNames,sm.sharedMaterials,true,sm.sharedMesh);
    }
    string prefab=folder+"/Avatar.prefab";
    go.SetActive(false);PrefabUtility.SaveAsPrefabAsset(go,prefab);Object.DestroyImmediate(go);AssetDatabase.SaveAssets();
@@ -234,6 +235,19 @@ public static class BuildBridge {
    string config=CBStyleCompiler.Settings(p.id);
    if(veil!=null)config=veil.Settings(p.id,config,folder,veilNames);
    var inkSkin=AssetDatabase.LoadAssetAtPath<GameObject>(prefab).GetComponentInChildren<SkinnedMeshRenderer>(true);
+   var profile42=CBStyleCompiler.Active(p.id);
+   if(profile42&&profile42.style.ef42&&EF25Studio.Active(profile42.style)){
+    var paint42=inkSkin.sharedMaterials;
+    for(int j=0;j<paint42.Length;j++){
+     var mat=paint42[j];
+     if(mat.GetTag("CBEndfieldVersion",false)!=(profile42.style.ef43?"4.3":"4.2")||mat.GetVector("_CBStrokeStyle").x<.5f)
+      throw new InvalidDataException("4.2 缺少分区描边 "+mat.name);
+     var zone42=CBOutlineBake.ZoneFor(profile42.slots[j]);
+     if((zone42==CBArtInk.Zone.Face||zone42==CBArtInk.Zone.Hair)&&mat.GetVector("_CBStrokeStyle").x!=(int)zone42)
+      throw new InvalidDataException("4.2 头发或脸部被错误保护 "+mat.name);
+    }
+    Debug.Log("EF42 INK PASS "+p.id+" slots="+paint42.Length);
+   }
    config=CBArtInk.Settings(p.id,config,folder,inkSkin.sharedMaterials,portrait);
    config=CBEndfield.Settings(p.id,config,folder,inkSkin.sharedMaterials);
    if(File.Exists(config)){

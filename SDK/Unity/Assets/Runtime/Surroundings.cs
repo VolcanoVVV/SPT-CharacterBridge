@@ -10,6 +10,7 @@ public sealed partial class Portrait {
   contactMix=Mathf.Clamp01(contact);environmentMask=groundLayers;
  }
  sealed class Surroundings {
+  readonly EF30Frame ef30;
   static readonly int Sky=Shader.PropertyToID("_CBEnvSky"),Floor=Shader.PropertyToID("_CBEnvFloor"),
    Sun=Shader.PropertyToID("_CBEnvSun"),Key=Shader.PropertyToID("_CBEnvDirection"),
    Local=Shader.PropertyToID("_CBEnvBulb"),LightColor=Shader.PropertyToID("_CBEnvColor"),
@@ -20,10 +21,24 @@ public sealed partial class Portrait {
   Light lamp;
   readonly LightSet sources=new LightSet();
   public EyeLight optic=EyeLight.Studio;
+#if CB_CLIENT
+  public GearPass.Frame gearLight;
+  public Camera gearCamera;
+  public int gearFrame=-1;
+  void ShareGear(Camera cam,Vector3 dir,Color key,float lux,float open,float beam){
+   gearCamera=cam;gearFrame=Time.frameCount;
+   var tint=Color.Lerp(new Color(.72f,.8f,1),Color.white,open);
+   float peak=Mathf.Max(.01f,key.maxColorComponent);
+   gearLight=new GearPass.Frame{direction=dir,color=Color.Lerp(tint,key/peak,Mathf.Clamp01(.34f*lux+.63f*beam)),
+    energy=Mathf.Clamp(.045f+lux*.73f+open*.26f+.18f*beam,.04f,1.22f)*
+     (lighting==null?1:Mathf.Lerp(lighting.shadeGain,lighting.dayGain,open))};
+  }
+#endif
   public bool Relight{get;private set;}
   public bool Inline,OptOut;
   public int Selected{get;private set;}
-  public Surroundings(Profile p,SkinnedMeshRenderer skin,bool host,bool native,bool acceptsEnvironment){
+  public Surroundings(Profile p,SkinnedMeshRenderer skin,bool host,bool native,bool acceptsEnvironment,bool useEF30=false){
+   if(useEF30)ef30=new EF30Frame(skin);
    this.native=native;environment=acceptsEnvironment;
    if(p!=null&&!host&&p.chains!=null)soles=new WaterContact(skin,p);
   }
@@ -101,6 +116,7 @@ public sealed partial class Portrait {
    bool upgraded=!OptOut&&active&&setup.sceneResponse&&(Inline||receiver);
    Studio=active&&s.preview;
    float mix=environmentMix*(1-CharacterDetail.Fade(s.distance,24,49));
+   ef30?.Write(cb,s.skin,upgraded&&!s.preview&&!night&&mix>0,s.distance);
    if(s.preview||mix<=0||(!environment&&!active)){
     if(Studio){
      optic=SampleEyes(s,camera,setup.StudioAxis(camera),Mathf.Clamp01(.48f*setup.studioGain),Color.white,0);
@@ -155,6 +171,9 @@ public sealed partial class Portrait {
    float eyeLux=Mathf.Clamp01(.55f*upper.grayscale*scale+.52f*intensity);
    var eyeColor=sun?Emitter(sun):Color.white;
    optic=SampleEyes(s,camera,key,eyeLux,eyeColor,0);
+#if CB_CLIENT
+   ShareGear(camera,key,eyeColor,eyeLux,active?day*(1-cover*setup.roof):eyeLux,0);
+#endif
    if(upgraded){
     float open=day*(1-cover*setup.roof);
     if(reset)sources.Reset();
@@ -162,6 +181,9 @@ public sealed partial class Portrait {
     var eyeDir=key;
     sources.EyeSource(s,Selected,ref eyeDir,ref eyeColor,ref eyeLux,out float beam);
     optic=SampleEyes(s,camera,eyeDir,eyeLux,eyeColor,beam);
+#if CB_CLIENT
+    ShareGear(camera,eyeDir,eyeColor,eyeLux,open,beam);
+#endif
     cb.SetGlobalVector(AmbientTop,Paint(upper*scale,1));
     cb.SetGlobalVector(AmbientBase,Paint(lower*scale,contactMix));
     cb.SetGlobalVector(Solar,Paint(sun?Emitter(sun):Color.white,Mathf.Clamp01(intensity)));
@@ -185,4 +207,62 @@ public sealed partial class Portrait {
   }
  }
 }
+// Optional per-actor inputs for the Endfield 3 contract. No scene-wide
+// searches or mutable shared materials. Null probes retain the sky/floor path.
+internal sealed class EF30Frame {
+ static readonly int ProbeX=Shader.PropertyToID("_CB30ProbeX"),ProbeZ=Shader.PropertyToID("_CB30ProbeZ"),
+  ProbeY=Shader.PropertyToID("_CB30ProbeY"),Flex=Shader.PropertyToID("_CB30Flex");
+ static readonly Vector3[] dirs={Vector3.right,Vector3.left,Vector3.up,Vector3.down,Vector3.forward,Vector3.back};
+ readonly Color[] colors=new Color[6];
+ readonly Transform[] hinge=new Transform[4],ends=new Transform[4];
+ readonly Vector4[] data=new Vector4[4];
+ readonly Vector4[] targets=new Vector4[3],smooth=new Vector4[3];
+ float next=-1,last=-1;
+ Vector3 position;
+ public EF30Frame(SkinnedMeshRenderer renderer){
+  var bones=renderer.bones;
+  for(int i=0;i<4;i++){
+   string side=i%2==0?"_l":"_r";
+   var a=(i<2?"calf":"lowerarm")+side;var b=(i<2?"foot":"hand")+side;
+   foreach(var bone in bones)if(bone){if(bone.name==a)hinge[i]=bone;if(bone.name==b)ends[i]=bone;}
+  }
+ }
+ static Vector4 Delta(Color a,Color b){
+  var d=(a-b)*.5f;
+  if(!(Mathf.Abs(d.r)<32&&Mathf.Abs(d.g)<32&&Mathf.Abs(d.b)<32))return Vector4.zero;
+  return new Vector4(Mathf.Clamp(d.r,-.6f,.6f),Mathf.Clamp(d.g,-.6f,.6f),Mathf.Clamp(d.b,-.6f,.6f),1);
+ }
+ public void Write(CommandBuffer cb,SkinnedMeshRenderer renderer,bool active,float distance){
+  for(int i=0;i<4;i++){
+   var h=hinge[i];var e=ends[i];data[i]=Vector4.zero;
+   if(!h||!h.parent||!e||distance>=20)continue;
+   var p=h.position;var u=p-h.parent.position;var v=e.position-p;
+   if(u.sqrMagnitude<1e-6f||v.sqrMagnitude<1e-6f)continue;
+   float angle=1-Vector3.Dot(u.normalized,v.normalized);
+   float weight=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.012f,1.06f,angle))*(1-CharacterDetail.Fade(distance,13,20));
+   data[i]=new Vector4(p.x,p.y,p.z,weight);
+  }
+  cb.SetGlobalVectorArray(Flex,data);
+  if(!active||distance>=35){last=-1;Zero(cb);return;}
+  float now=Time.unscaledTime;Vector3 centre=renderer.bounds.center;
+  bool reset=last<0||now<last||now-last>1||(position-centre).sqrMagnitude>9;
+  if(reset||now>=next){
+   next=now+(distance<12?.125f:.38f);position=centre;
+   var probes=LightmapSettings.lightProbes;
+   SphericalHarmonicsL2 sh;
+   if(probes!=null&&probes.count>0)LightProbes.GetInterpolatedProbe(centre,renderer,out sh);
+   else sh=RenderSettings.ambientProbe;
+   sh.Evaluate(dirs,colors);
+   for(int i=0;i<3;i++)targets[i]=Delta(colors[2*i],colors[2*i+1]);
+  }
+  float k=reset?1:1-Mathf.Exp(-8*Mathf.Max(0,now-last));last=now;
+  for(int i=0;i<3;i++)smooth[i]=Vector4.Lerp(smooth[i],targets[i],k);
+  float fade=1-CharacterDetail.Fade(distance,24,35);
+  cb.SetGlobalVector(ProbeX,smooth[0]*fade);cb.SetGlobalVector(ProbeY,smooth[1]*fade);cb.SetGlobalVector(ProbeZ,smooth[2]*fade);
+ }
+ static void Zero(CommandBuffer cb){
+  cb.SetGlobalVector(ProbeX,Vector4.zero);cb.SetGlobalVector(ProbeY,Vector4.zero);cb.SetGlobalVector(ProbeZ,Vector4.zero);
+ }
+}
+
 }

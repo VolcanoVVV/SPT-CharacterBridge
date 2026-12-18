@@ -10,6 +10,9 @@ float4 _CBShadowColor;   // RGB paint-space multiplier, shade contribution
 float4 _CBMapOptions;    // channel layout, emission, ramp, normal Y sign
 float4 _CBPart;          // face, hair, metal, skin
 float4 _CBPaintMode;     // technique and eye flag, also used by standard Wave materials
+#ifdef CB_EF40
+float4 _EF40Mix,_EF40Flags;
+#endif
 struct CBStudioData {
  #ifdef CB_DIRECTED_PAINT
  half4 mask;
@@ -40,7 +43,11 @@ CBStudioData CBDecodeStudio(float2 uv) {
   #endif
   if(_CBMapOptions.x<1.5){s.ao=p.r;s.roughness=p.g;s.metal=p.b;} // ORM
   else if(_CBMapOptions.x<2.5){s.ao=p.b;s.roughness=p.r;s.metal=p.g;} // RMA
-  else if(_CBMapOptions.x<3.5){s.metal=p.r;s.ao=p.g;s.roughness=1-p.a;} // mask
+  else if(_CBMapOptions.x<3.5){s.metal=p.r;s.ao=p.g;s.roughness=1-p.a;
+   #ifdef CB_EF40
+   s.field=p;s.ao=lerp(p.g,lerp(1,p.b,.57),_EF40Mix.x*_EF40Flags.x);
+   #endif
+  } // mask
   else if(_CBMapOptions.x<4.5){s.gloss=p.r;s.ao=p.g;s.roughness=1-p.b;} // toon
   else if(_CBMapOptions.x<5.5)s.ao=p.r;
   #ifdef CB_EF_STYLE

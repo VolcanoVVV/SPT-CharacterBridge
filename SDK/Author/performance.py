@@ -166,7 +166,8 @@ def rigging(m,conf,plan,ids,rig,ix,factor,floor,used):
     # The existing motion solver accepts a positional guide in bind space.
     # Keep its assignment in the authored role plan, including for transparent seams.
     if 'guide' in tweak or 'follow' in tweak:
-     if tweak.get('guide') not in ids.values() or not 0<tweak.get('follow',0)<=1:
+     # The synthesized middle spine is a valid host joint without a source PMX index.
+     if tweak.get('guide') not in conf['bones'] or tweak['guide'] not in ix or not 0<tweak.get('follow',0)<=1:
       raise ValueError('无效的跟随骨或跟随权重 '+str(j))
      nodes[-1].update(guide=tweak['guide'],follow=tweak['follow'])
     params.append(row);done.add(i);status='弹簧近似'

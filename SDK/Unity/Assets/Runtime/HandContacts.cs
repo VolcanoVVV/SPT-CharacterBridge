@@ -82,7 +82,7 @@ public sealed partial class Rig {
   readonly Vector3[] pads=new Vector3[5];
   // Rotate about the palm anchor, never the wrist pivot alone. A single
   // least-squares small-angle step balances thumb opposition and the fingers.
-  public void Prepare(Transform prop,float dt,HandValues settings,float scale,int quality,float ik,float participation){
+  public void Prepare(Transform prop,float dt,HandValues settings,float scale,int quality,float ik,float participation,bool firearm){
    var pos=wrist.src.position;
    // Sample in the moving visual frame. Translation of the whole actor cancels.
    var local=Quaternion.Inverse(prop.rotation)*(pos-prop.position);
@@ -121,14 +121,13 @@ public sealed partial class Rig {
      actual=rot*actual;
     }
    }
-   shift=Vector3.ClampMagnitude(native-actual,Mathf.Min(.065f,width*1.15f))*gain;
+   shift=Vector3.ClampMagnitude(native-actual,Mathf.Min(.065f,width*1.15f))*(firearm?settings["palm"]:gain);
   }
   public Vector3 WorldShift(float depth){
    return Vector3.ClampMagnitude(Center(true,hostWidth*.16f)-Center(false,width*.16f+depth),Mathf.Min(.065f,width*1.15f));
   }
-  public Vector3 GripTranslation(float depth,float scale){
-   return wrist.dst.position-wrist.src.position+Center(false,width*.16f+depth)-Center(true,hostWidth*.16f)*scale;
-  }
+  public Vector3 NativeGrip=>wrist.src.position+Center(true,hostWidth*.16f);
+  public Vector3 DisplayGrip(float depth)=>wrist.dst.position+Center(false,width*.16f+depth);
   public void Finish(Vector3 pivot,Vector3 offset,float scale,float ik,HandValues values,int quality){
    Vector3 Map(Vector3 point)=>point+offset+(point-pivot)*((scale-1)*ik);
    var target=Map(wrist.src.position)+sample.target*(Mathf.Lerp(1,scale,ik)/scale);
@@ -208,7 +207,7 @@ public sealed partial class Rig {
   UpdateInteraction(visual,HoldMotion.Shared,height,size,values,dt,detail,quality);
  }
  public void UpdateMeleeContacts(Transform visual,HandValues values,float dt,int detail,MotionContacts.Quality quality){
-  UpdateInteraction(visual,HoldMotion.Melee,0,0,values,dt,detail,quality);
+  UpdateInteraction(visual,HoldMotion.Melee,1,0,values,dt,detail,quality);
  }
 }
 }

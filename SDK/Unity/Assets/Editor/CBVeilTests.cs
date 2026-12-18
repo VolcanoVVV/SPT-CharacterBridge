@@ -31,6 +31,14 @@ public static class CBVeilTests {
   Reject(()=>copy.Resolve(names),"参数范围");
   var minimal=VeilSetup.Suggest(new[]{"前发","眉"});
   Require(minimal.Controls(new[]{6,1}).Length==6,"无关的眼睛参数");
+  Func<int,bool> all=i=>true;
+  var combined=new[]{"M003_头发","M004_眉毛","M005_虹膜","M006_眼白","M007_目影","M008_眉影"};
+  var auto=VeilSetup.Auto(combined,all,out _);
+  Require(auto!=null&&auto.enabled&&auto.Resolve(combined).SequenceEqual(new[]{6,1,4,3,0,0}),"合并头发");
+  Require(VeilSetup.Auto(new[]{"Hair","Hair2","Iris"},all,out _)==null,"拒绝多义头发");
+  Require(VeilSetup.Auto(new[]{"HairBack","Iris"},all,out _)==null,"拒绝后发");
+  Require(VeilSetup.Auto(combined,i=>i!=2,out _)==null,"拒绝透明虹膜");
+  Require(VeilSetup.Auto(new[]{"Hair","Bangs","Iris"},all,out _).slots[0].kind==0,"优先前发");
   Debug.Log("VEIL authoring PASS");
  }
 }

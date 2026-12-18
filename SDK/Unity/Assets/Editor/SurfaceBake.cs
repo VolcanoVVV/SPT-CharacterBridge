@@ -18,7 +18,7 @@ internal static class SurfaceBake {
   public Vector4[] bent,normal;
   public float[] thickness;
  }
- public static Data Compute(Mesh m){
+ public static Data Compute(Mesh m,float[] near=null,bool[] face=null,int fringe=0){
   var pos=m.vertices;var normals=m.normals;int n=pos.Length;
   if(n==0||normals.Length!=n)throw new InvalidDataException("Normals required: "+m.name);
   var smooth=new Dictionary<Vector3Int,Vector3>();
@@ -55,6 +55,11 @@ internal static class SurfaceBake {
      float visibility=1;
      if(col.Raycast(new Ray(origin,dir),out RaycastHit hit,Radius)){
       visibility=Mathf.SmoothStep(0,1,hit.distance/Radius);hits++;
+      if(near!=null){
+       bool skin=face[i];
+       if(!skin||hit.triangleIndex<fringe&&hit.triangleIndex>=0)
+        near[i]+=(1-Mathf.SmoothStep(0,1,hit.distance/(skin?.046f:.027f)))/Rays;
+      }
      }
      ao+=visibility;sum+=visibility*dir;
     }
@@ -65,7 +70,7 @@ internal static class SurfaceBake {
     // Local first-hit chord, not a physical fibre depth. Zero means no hit.
     depths[i]=col.Raycast(new Ray(pos[i]-N*Offset,-N),out RaycastHit depth,MaxDepth-Offset)?depth.distance+Offset:0;
    }
-   if(hits==0&&n>500)throw new Exception("No occlusion hits, verify mesh collider");
+   if(hits==0&&n>500&&near==null)throw new Exception("No occlusion hits, verify mesh collider");
    data.thickness=depths;
    Debug.Log($"BAKE {m.name} vertices={n} hits={hits} depth={depths.Count(x=>x>0)}");
    return data;

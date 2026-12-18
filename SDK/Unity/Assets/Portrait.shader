@@ -162,6 +162,7 @@ Shader "CharacterBridge/Portrait" {
    #pragma fragment composite
    #include "UnityCG.cginc"
    sampler2D _MainTex;
+   float4 _MainTex_TexelSize;
    half4 composite(v2f_img i):SV_Target{
     half4 portrait=tex2D(_MainTex,i.uv);
     return portrait;

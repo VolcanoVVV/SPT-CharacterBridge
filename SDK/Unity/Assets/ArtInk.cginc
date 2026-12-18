@@ -2,6 +2,9 @@
 // Shared by all independent character renderers. A point-loaded RG half pair
 // stores relative eye depth in metres and a signed surface index (negative
 // means a protected region such as lashes). No camera stencil bits required.
+#ifdef CB_EF42
+float4 _EF42Mix;float _EF42HasPile;
+#endif
 float4 _CBInkFrame;       // target width, height, origin depth, guide available
 float4 _CBInkScale;       // width scale, alpha, light response, edge softening
 float4 _CBInkFixed;       // fixed-colour override in display space
@@ -21,17 +24,35 @@ struct InkInput {
  float4 tangent:TANGENT;
  float2 uv:TEXCOORD0;
  float4 guide:TEXCOORD5;
+ #ifdef CB_EF42
+ float4 rest:TEXCOORD4;
+ #ifdef CB_EF43
+ float4 branch:TEXCOORD7;
+ #endif
+ #endif
 };
 struct InkPixel {
  float4 pos:SV_POSITION;
  float2 uv:TEXCOORD0;
  float3 normal:TEXCOORD1;
  float2 depthWidth:TEXCOORD2;
+ #ifdef CB_EF42
+ float3 bind:TEXCOORD3;
+ #ifdef CB_EF43
+ float2 tip:TEXCOORD4;
+ #endif
+ #endif
 };
 InkPixel InkVertex(InkInput v){
  InkPixel o;
  o.pos=UnityObjectToClipPos(v.position);
  o.uv=v.uv;
+ #ifdef CB_EF42
+ o.bind=v.rest.xyz;
+ #ifdef CB_EF43
+ o.tip=v.branch.yw;
+ #endif
+ #endif
  float3 smoothN=v.tangent.xyz*v.guide.x+cross(v.normal,v.tangent.xyz)*v.tangent.w*v.guide.y+v.normal*v.guide.z;
  float3 n=(_CBInkFrame.w>.5&&dot(smoothN,smoothN)>.1)?smoothN:v.normal;
  o.normal=mul((float3x3)UNITY_MATRIX_IT_MV,n);
@@ -49,11 +70,33 @@ half4 InkBase(float2 uv){
 }
 float4 InkGuide(InkPixel i):SV_Target{
  InkBase(i.uv);
- return float4(i.depthWidth.x,_CBStrokeStyle.x>7.5?-4096:_CBInkIndex,0,0);
+ float guideID=_CBInkIndex;
+ #ifdef CB_EF42
+ if(_CBStrokeStyle.x==3){
+  guideID+=512.;
+  #ifdef CB_EF43
+  // IDs in [513,768] are hair. Add 256 to mark the translucent ends.
+  if(_CBFeatureRole>5.5&&E43OpacityLoss(i.tip.x,i.tip.y)>.32)guideID+=256.;
+  #endif
+ }else if(_CBStrokeStyle.x==7)guideID+=1024.;
+ #endif
+ return float4(i.depthWidth.x,_CBStrokeStyle.x>7.5?-4096:guideID,0,0);
 }
 #ifdef CB_INK_TRACE
 Texture2D<float2> _CBInkBuffer;
-float2 InkNeighbour(int2 p,float depth,float2 slope,float pixel,int2 delta){
+#ifdef CB_EF42
+ float E42Lock(int2 p,float z,int2 offset){
+  int2 q=clamp(p+offset,int2(0,0),int2(_CBInkFrame.xy)-1);
+  float2 sample42=_CBInkBuffer.Load(int3(q,0));
+  float dz=z-sample42.x;
+  float shadowWeight=1.;
+  #ifdef CB_EF43
+  shadowWeight=lerp(1.,.45,step(768.5,sample42.y));
+  #endif
+  return shadowWeight*step(512.5,sample42.y)*(1-step(1024.,sample42.y))*smoothstep(.0005,.004,dz)*(1-smoothstep(.053,.087,dz));
+ }
+ #endif
+ float2 InkNeighbour(int2 p,float depth,float2 slope,float pixel,int2 delta){
  int2 q=clamp(p+delta,int2(0,0),int2(_CBInkFrame.xy)-1);
  float2 m=_CBInkBuffer.Load(int3(q,0));
  if(abs(m.y)<.1)return float2(1,1);
@@ -62,6 +105,13 @@ float2 InkNeighbour(int2 p,float depth,float2 slope,float pixel,int2 delta){
  // Draw on the closer surface only. Subtract local plane slope to reject a
  // continuous, steeply receding surface, including the sides of the nose.
  float reach=length(float2(delta));
+ #ifdef CB_EF42
+ if(m.y>1024)m.y-=1024;
+ #ifdef CB_EF43
+ else if(m.y>768)m.y-=768;
+ #endif
+ else if(m.y>512)m.y-=512;
+ #endif
  bool other=abs(m.y-_CBInkIndex)>.49;
  float stepZ=dz-max(0,dot(slope,float2(delta)));
  float jump=smoothstep(max(.00065,pixel*.74),max(.0016,pixel*2.15),stepZ);
@@ -70,7 +120,27 @@ float2 InkNeighbour(int2 p,float depth,float2 slope,float pixel,int2 delta){
  float fold=jump*_CBStrokeStyle.w;
  if(_CBStrokeStyle.x<2.5)fold*=smoothstep(.007,.014,dz/reach);
  if(_CBStrokeStyle.x==3)fold*=smoothstep(.00085,.0024,dz/reach);
+ #ifdef CB_GAME_StarRail
+ // Thin cloth panels and their linings may share a depth plane. An ID change
+ // is not a contour when both neighbours lie on the same local surface.
+ if(_CBStrokeStyle.x==3)seam*=smoothstep(.00024,.0011,stepZ);
+ if(_CBStrokeStyle.x>=4){
+  float separation=smoothstep(.0012,.0036,stepZ);
+  seam*=separation;
+  fold*=separation;
+ }
+ #endif
+ #ifdef CB_EF42
+ // y distinguishes background silhouette, overlap, and same-material fold.
+ if(_CBStrokeStyle.x==3){
+  float layer=smoothstep(max(.00042,.55*pixel),max(.00145,1.6*pixel),stepZ/reach);
+  fold=max(fold,.84*layer);
+ }
+ if(_CBStrokeStyle.x<=2)fold=max(fold,smoothstep(.005,.012,stepZ/reach)*.87);
+ return float2(max(seam,fold),other?.5*seam:0);
+ #else
  return float2(max(seam,fold),0);
+ #endif
 }
 float2 InkRing(int2 p,float z,float2 slope,float pixel,int r){
  float2 x=InkNeighbour(p,z,slope,pixel,int2(r,0));
@@ -78,6 +148,14 @@ float2 InkRing(int2 p,float z,float2 slope,float pixel,int r){
  float2 a=InkNeighbour(p,z,slope,pixel,int2(0,r));
  float2 b=InkNeighbour(p,z,slope,pixel,int2(0,-r));
  float2 axial=max(max(x,y),max(a,b));
+ #ifdef CB_GAME_StarRail
+ // Keep diagonals close to the same radius as the four axes.
+ r=max(1,(int)floor(.707107*r+.5));
+ #endif
+ #ifdef CB_EF42
+ // One-pixel diagonals are preserved; outer taps sample only axial coverage.
+ UNITY_BRANCH if(r>1)return axial;
+ #endif
  float2 diagonal=InkNeighbour(p,z,slope,pixel,int2(r,r))+InkNeighbour(p,z,slope,pixel,int2(-r,r))
                  +InkNeighbour(p,z,slope,pixel,int2(-r,-r))+InkNeighbour(p,z,slope,pixel,int2(r,-r));
  return lerp(axial,saturate(.65*axial+.155*diagonal+.06*(x+y+a+b)),_CBInkScale.w);
@@ -94,17 +172,49 @@ half4 InkTrace(InkPixel i):SV_Target{
  float3 L=mul((float3x3)UNITY_MATRIX_V,_CBSelfLight);
  if(dot(L,L)<.01)L=float3(-.4,.8,.45);
  float sun=smoothstep(-.58,.86,dot(n,L)) * _CBInkScale.z*_CBStrokeStyle.z*_CBStrokeTune.w;
+ #ifdef CB_EF42
+ clip(_EF42Mix.x-.001);
+ #endif
  float size=_CBStrokeTint.w*i.depthWidth.y*_CBEdge.w*_CBStrokeTune.x*_CBInkScale.x;
+ #ifdef CB_GAME_StarRail
+ // The zone scale comes after the distance cap. Applying it before that cap
+ // makes the upper half of the range ineffective on a full-length portrait.
+ float factor=clamp(_CBStrokeTune.x,0.,5.);
+ size=min(32.,min(.0038*factor/pixel,size*(1-.18*sun)));
+ #else
  size=min(3.,min(.0038/pixel,size*(1-.18*sun)));
+ #endif
  clip(size-.008);
  int2 p=int2(i.pos.xy);
  // Negative IDs have enough magnitude to remain negative when MSAA
  // resolves even one protected sample next to opaque facial skin.
- if(_CBInkBuffer.Load(int3(p,0)).y<0)discard;
+ float centerId=_CBInkBuffer.Load(int3(p,0)).y;
+ if(centerId<0)discard;
+ #ifdef CB_GAME_StarRail
+ if(zone>=4&&abs(centerId-_CBInkIndex)>.49)discard;
+ #endif
  float2 coverage=InkRing(p,z,slope,pixel,1);
  UNITY_BRANCH if(size>1.0)coverage=max(coverage,InkRing(p,z,slope,pixel,2)*saturate(size-1));
+ #ifdef CB_GAME_StarRail
+ // Keep narrow seams at short range. Sample intermediate and boundary
+ // radii for wider strokes, with fractional coverage at the outer edge.
+ // Bound the number of taps even at 500% and high resolution.
+ UNITY_BRANCH if(size>2.0){
+  int inner=max(2,(int)floor(size));
+  UNITY_BRANCH if(inner>3)coverage=max(coverage,InkRing(p,z,slope,pixel,(inner+2)/2));
+  UNITY_BRANCH if(inner>2)coverage=max(coverage,InkRing(p,z,slope,pixel,inner));
+  coverage=max(coverage,InkRing(p,z,slope,pixel,inner+1)*frac(size));
+ }
+ #else
  UNITY_BRANCH if(size>2.0)coverage=max(coverage,InkRing(p,z,slope,pixel,3)*saturate(size-2));
+ #endif
  float edge=coverage.x*saturate(size);
+ #ifdef CB_EF42
+ float silhouette=smoothstep(.56,.91,coverage.y);
+ float boundary=smoothstep(.055,.44,coverage.y);
+ // Keep form lines on thin overlaps, give the exposed contour more weight.
+ edge*=zone==3?lerp(.78,1.04,boundary):lerp(.84,1.06,boundary);
+ #endif
  // Accent narrow painted borders only on cloth and hardware. The darker
  // side receives ink; skin, hair textures and smooth shading are untouched.
  UNITY_BRANCH if(zone>=4&&zone<=6){
@@ -116,7 +226,48 @@ half4 InkTrace(InkPixel i):SV_Target{
   float painted=smoothstep(.14,.4,high-mid)*smoothstep(.08,.28,mid)*saturate(size);
   edge=max(edge,painted*(zone==4?.24:.40));
  }
+ #ifdef CB_EF42
+ // Reuse the private depth guide, no scene colour grab. Sample towards the
+ // light at a physical distance and reject hair behind or far from the face.
+ float contact42=0;
+ float pile42=0;
+ // Integrate the fibre fringe over the camera-visible lock, in bind-space.
+ // The private guide identifies fleece coverage even at a front-facing hem.
+ float phase42=dot(i.bind,float3(3510,371,1431));
+ float footprint42=fwidth(phase42);
+ UNITY_BRANCH if(zone==3&&_EF42HasPile>.5&&pixel<.0019&&_EF42Mix.w>.001){
+  float fine42=sin(phase42+.55*sin(phase42*.43))*(1-smoothstep(1.4,3.14,footprint42));
+  float tuft42=.55+.109*fine42+.076*sin(phase42*.49)+.055*sin(phase42*.193);
+  float radius42=min(32.,.0047/max(.00001,pixel));
+  float2 axis42=float2(.21*n.x,1.);
+  #if UNITY_UV_STARTS_AT_TOP
+   axis42.y=-_ProjectionParams.x;
+  #endif
+  float2 reach42=axis42*radius42;
+  float2 a42=_CBInkBuffer.Load(int3(clamp(p+int2(round(reach42*tuft42)),int2(0,0),int2(_CBInkFrame.xy)-1),0));
+  float2 b42=_CBInkBuffer.Load(int3(clamp(p+int2(round(reach42*.94)),int2(0,0),int2(_CBInkFrame.xy)-1),0));
+  float fur42=step(1024.5,a42.y)*step(-.003,z-a42.x)*(1-smoothstep(.055,.085,z-a42.x));
+  float shade42=step(1024.5,b42.y)*step(-.003,z-b42.x)*(1-smoothstep(.055,.085,z-b42.x));
+  float2 c42=_CBInkBuffer.Load(int3(clamp(p+int2(round(reach42*(tuft42*.59))),int2(0,0),int2(_CBInkFrame.xy)-1),0));
+  float short42=step(1024.5,c42.y)*step(-.003,z-c42.x)*(1-smoothstep(.055,.085,z-c42.x));
+  pile42=(.27*fur42+.13*shade42+.21*short42)*(1-smoothstep(.00064,.0019,pixel))*_EF42Mix.w;
+ }
+
+ UNITY_BRANCH if(zone==1&&pixel<.002&&_EF42Mix.z>.001){
+  float2 toward=float2(.52*L.x,.93+.16*L.y);
+  #if UNITY_UV_STARTS_AT_TOP
+   toward.y*=-_ProjectionParams.x;
+  #endif
+  float2 offset=toward*min(26.,.00265/max(pixel,.00001));
+  float h0=E42Lock(p,z,int2(round(offset)));
+  float h1=E42Lock(p,z,int2(round(offset*.76)));
+  float h2=E42Lock(p,z,int2(round(offset*1.08)));
+  contact42=(.55*h0+.25*h1+.20*h2)*(1-smoothstep(.00072,.002,pixel))*_EF42Mix.z;
+ }
+ clip(max(max(contact42,pile42),edge)-.004);
+ #else
  clip(edge-.004);
+ #endif
  half3 base=tex.rgb*saturate(_CBTint.rgb);
  #ifndef UNITY_COLORSPACE_GAMMA
  base=LinearToGammaSpace(base);
@@ -133,12 +284,42 @@ half4 InkTrace(InkPixel i):SV_Target{
  float rim=coverage.y*smoothstep(.30,.86,sun);
  if(zone==3)ink=lerp(ink,lerp(base,half3(.82,.92,1),.56),rim);
  else ink=lerp(ink,base*.90,rim*.55);
+ #ifdef CB_EF42
+ if(_CBStrokeTune.w<.99){
+  half Y=dot(base,half3(.24,.66,.10));
+  if(zone==3){
+   half3 shadowDye=lerp(base*.48,half3(.30,.365,.48)*Y,smoothstep(.38,.86,Y));
+   half3 coloured=lerp(shadowDye,base*dye,.43);
+   half3 lit=lerp(coloured,base,.11+.16*sun);
+   ink=lerp(lit,coloured*.88,silhouette)*_CBEdge.rgb;
+  }else if(zone<=2){
+   half3 skinInk=lerp(base*dye,half3(.545,.337,.276)*Y,.53);
+   ink=lerp(skinInk,base,.045+.115*sun)*(1-.08*silhouette)*_CBEdge.rgb;
+  }else if(zone<7){
+   ink=base*dye*_CBEdge.rgb*(.93+.18*sun);
+  }
+ }
+ #endif
  ink=lerp(ink,_CBInkFixed.rgb,_CBInkFixed.w);
  #ifndef UNITY_COLORSPACE_GAMMA
  ink=GammaToLinearSpace(saturate(ink));
  #endif
  half alpha=saturate(edge*_CBInkScale.y*_CBStrokeStyle.y*_CBStrokeTune.y*(1-.26*sun)*saturate(_CBTint.a));
+ #ifdef CB_EF42
+ alpha*=saturate(_EF42Mix.x);
+  #ifdef CB_EF43
+  if(zone==3&&_CBFeatureRole>5.5){
+   float near43=1-smoothstep(.0035,.011,pixel);
+   alpha*=1-.91*near43*E43OpacityLoss(i.tip.x,i.tip.y);
+  }
+  #endif
+ #endif
  if(_CBFeatureRole>5.5)alpha*=1-CBFeatureRead(i.pos);
+ #ifdef CB_EF42
+ half ambient42=(.213*contact42+.83*pile42)*(1-alpha)*_EF42Mix.x;
+ return half4(ink*alpha+lerp(half3(.235,.156,.113),min(half3(.19,.18,.226),base*.46),step(.001,pile42))*ambient42,alpha+ambient42);
+ #else
  return half4(ink*alpha,alpha);
+ #endif
 }
 #endif

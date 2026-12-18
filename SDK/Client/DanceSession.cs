@@ -247,11 +247,12 @@ public sealed partial class Plugin {
   catch(Exception e){EndDance();Note(e);}
  }
  void AfterCamera(Camera cam){
+  try{gear?.End(cam);}catch(System.Exception ex){GearFault(ex);}
   try{DrawContacts(cam);}catch(System.Exception e){Note(e);}
   if(cam==assemblyCamera)RestoreAssembly();
   RestoreWearables(cam);
   orbit.After(cam);pov.After(cam);if(cam==liftedCamera)RestoreLift();
-  foreach(var layer in layers.Values){layer.magazine.After(cam);layer.itemOffset.After(cam);layer.gaze.After(cam);}
+  foreach(var layer in layers.Values){layer.magazine.After(cam);layer.itemOffset.After(cam);layer.leftOffset.After(cam);layer.gaze.After(cam);}
  }
 }
 }

@@ -74,7 +74,9 @@ public static class CBArtInk {
  public static string Settings(string id,string source,string folder,Material[] mats,Shader portrait){
   if(!mats.Any(m=>m.HasProperty("_CBStrokeStyle")&&m.GetVector("_CBStrokeStyle").x>.5f))return source;
   var probe=new Material(portrait);
+  bool rail=false;
   try{
+   rail=probe.GetTag("CBGameShader",false,"")=="StarRail";
    if(probe.FindPass("ArtInkGuide")<0||probe.FindPass("ArtInkTrace")<0||ShaderUtil.ShaderHasError(portrait))
     throw new InvalidDataException("分区描线缺少可用的引导或描线通道");
   }finally{UnityEngine.Object.DestroyImmediate(probe);}
@@ -88,8 +90,8 @@ public static class CBArtInk {
    for(int j=0;j<slots.Length;j+=32){
     var tag=j==0?"":"_"+(j/32+1);
     channels.Add(new RoleControl{id="artInk"+(Zone)i+tag,name=labels[i]+"线宽"+tag,group="分区描线",
-     description="按此区域的基准宽度缩放，0 关闭，1 使用角色配方",target="vector",property="_CBStrokeTune",
-     channel="x",slot=slots[j],also=slots.Skip(j+1).Take(31).ToArray(),min=0,max=2,value=1,percent=true});
+     description=rail?"0% 关闭分区描线，100% 为基准线宽，500% 为五倍。":"按此区域的基准宽度缩放，0 关闭，1 使用角色配方",target="vector",property="_CBStrokeTune",
+     channel="x",slot=slots[j],also=slots.Skip(j+1).Take(31).ToArray(),min=0,max=rail?5:2,value=1,percent=true});
    }
   }
   if(channels.Count==0)throw new InvalidDataException("分区描线没有可用的材质");

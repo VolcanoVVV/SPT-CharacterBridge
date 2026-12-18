@@ -3,7 +3,13 @@
 // x = eye offset from centre, y = eye level, z = rear cutoff, w = vertical radius.
 float4 _CBEyeWindow, _CBVeilUV, _CBStyleSwitch;
 #include "Assets/FeatureMask.cginc"
+// Negative w marks an eye-relative forward plane for a shared hair mesh.
+float4 _CBFeatureOptions;
+bool CBBehindFringe(VOut i){
+ return _CBFeatureRole>5.5&&_CBFeatureOptions.w<-.5&&i.rest.z<_CBFeatureOptions.z;
+}
 void CBFeatureClip(VOut i,half alpha){
+ if(CBBehindFringe(i))discard;
  if(_CBMmd.x==2)CBMmdClip(i.uv.xy);
  else if(_CBMmd.x==0)clip(alpha-.32);
 }
@@ -32,6 +38,13 @@ float CBTransparency(VOut i){
 // Keep native depth if another nearby actor requests the late pass but
 // this one is distant. Use the same projected distance as CharacterDetail.
 bool CBFeatureLate(VOut i){
+ #ifdef CB_EF43
+ // Rear roots stay in the original opaque pass. A tip may enter the late
+ // pass only with a matching colour/depth pair on a marked hair material.
+ if(CBBehindFringe(i)&&E43OpacityLoss(i.pm.y,i.pm.w)<.002)return false;
+ #else
+ if(CBBehindFringe(i))return false;
+ #endif
  float zoom=min(1.0,1.732051/max(.01,abs(UNITY_MATRIX_P._m11)));
  float3 delta=(_WorldSpaceCameraPos.xyz-i.wp)*zoom;
  return unity_OrthoParams.w>.5 || dot(delta,delta)<900;

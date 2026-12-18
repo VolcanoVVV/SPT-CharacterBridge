@@ -1,8 +1,16 @@
 # SPT CharacterBridge
 
-**第一作者 / Lead author**　[VolcanoVVV](https://github.com/VolcanoVVV)　·　**源码基线**　0.8.66.1　·　**目标环境**　SPT 4.1.6 / EFT 40743
+**第一作者 / Lead author**　[VolcanoVVV](https://github.com/VolcanoVVV)　·　**源码基线**　0.8.68.3　·　**目标环境**　SPT 4.1.6 / EFT 40743
 
 CharacterBridge 让 SPT 角色包使用独立的展示骨架、表情、服装和渲染效果。客户端负责运行时加载与动画，服务端负责头部和服装注册，Unity SDK 提供从 PMX 检查、材质与物理配置到导出验证的制作流程。
+
+## 0.8.68.3 源码更新
+
+- [终末地 Shader 4.3](SDK/Docs/终末地Shader4.3.md) 在 4.2 配方上加入银发提亮、发丝柔光、发梢透明和渐隐长度。发梢透明需要有效的发束标记和延迟合成。既有角色沿用原配方，启用新效果后需要重新打包。
+- 工坊「通用设置 → 渲染」支持按实际取景调节描边。默认近景倍率为 1.22，按 60° 垂直视角换算，在 2 米处恢复原宽，12 米处淡出。关闭「描边随距离变化」可恢复旧策略。
+- [鸣潮 2.5](SDK/Docs/鸣潮Shader2.5.md) 和[星穹铁道](SDK/Docs/星穹铁道风格.md) 提供各自的材质和制作流程。新配置默认使用 [Shader 目影](SDK/Docs/目影2.0.md)，保留已有选择。
+- 工坊「装备渲染」默认使用半写实 NPR，自动配色默认关闭。新增装备着色器嵌入客户端。升级源码后先完整构建一次，再使用增量编译。
+- [手部接触与动作重定向](SDK/Docs/手部接触与动作重定向.md) 补充近战、医疗、换弹和副手道具的握点跟随与释放。
 
 ## 源码入口
 
@@ -27,12 +35,12 @@ $env:CB_UNITY = 'D:\Unity\2022.3.43f1\Editor\Unity.exe'
 ./Build.ps1
 ```
 
-脚本从源码构建并回读七个资源包，再编译主插件和服务端注册模板。编译结果留在仓库内，脚本不会写入游戏目录。
+脚本从源码构建并回读八个资源包，再编译主插件和服务端注册模板。编译结果留在仓库内，脚本不会写入游戏目录。
 
 - **只编译客户端**　执行 `./Build.ps1 -CoreOnly`，可跳过服务端依赖。
 - **包含联机适配**　执行 `./Build.ps1 -FikaDll 'D:\SPT\BepInEx\plugins\Fika\Fika.Core.dll'`，需自行提供兼容版本。
 - **增量编译**　完成一次完整构建后，若未改 Shader 和眼部索引，可以使用 `./Build.ps1 -SkipUnity`。也可在 Unity 的 CharacterBridge 菜单中运行 Build Client Resources。
-- **输出**　主插件和三个外部资源包在 `SDK/Stage/BepInEx/plugins/CharacterBridge`，另四个资源包嵌入主 DLL。服务端模板编译结果位于 `SDK/ServerTemplate/bin/Release`，实际角色插件由制作工具在替换占位符后生成。Stage 会保留旧文件，打包前请核对 Fika 等可选项。
+- **输出**　主插件和三个外部资源包在 `SDK/Stage/BepInEx/plugins/CharacterBridge`，另五个资源包嵌入主 DLL。服务端模板编译结果位于 `SDK/ServerTemplate/bin/Release`，实际角色插件由制作工具在替换占位符后生成。Stage 会保留旧文件，打包前请核对 Fika 等可选项。
 
 ## 制作与验证
 

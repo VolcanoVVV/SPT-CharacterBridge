@@ -179,13 +179,13 @@ public sealed partial class Portrait : IDisposable {
    var desc=new RenderTextureDescriptor(64,64,RenderTextureFormat.RGHalf,0){msaaSamples=samples,sRGB=false};
    return SystemInfo.GetRenderTextureSupportedMSAASampleCount(desc)==samples;
   }
-  void ArtInk(Surface draw){
-   if(LineStrength<=0||draw.distance>=28)return;
+  void ArtInk(Surface draw,float gain){
+   if(gain<=0||LineStrength<=0||draw.distance>=28)return;
    int w=visible.width,h=visible.height;
    float fade=1-CharacterDetail.Fade(draw.distance,18,28);
    bool styled=contourParams.x>0&&contourParams.y>0;
-   float width=LineStrength*h/1080f*(styled?contourParams.y/1.15f:1);
-   float mix=fade*(styled?contourParams.x/.9f:1);
+   float width=gain*LineStrength*h/1080f*(styled?contourParams.y/1.15f:1);
+   float mix=fade*Mathf.Min(1,gain)*(styled?contourParams.x/.9f:1);
    var origin=draw.head?draw.head.position:draw.skin.bounds.center;
    float depth=Vector3.Dot(origin-camera.transform.position,camera.transform.forward);
    capture.SetGlobalVector(InkFrame,new Vector4(w,h,depth,draw.guided?1:0));
@@ -240,7 +240,8 @@ public sealed partial class Portrait : IDisposable {
     draw.BindFace(capture);
     bool mapped=shadows.Record(capture,camera,draw.skin,draw.anchor,draw.preview,draw.paint,draw.eyeL,draw.eyeR,draw.head,draw.headUp,draw.headWidth,visible.height,draw.scene.ShadowWeight,draw.scene.Studio);
     if(mapped){maps++;if(shadows.Detailed)detailMaps++;BindVisible();}
-    float width=inkPixels*(1-CharacterDetail.Fade(draw.distance,18,28));
+    float gain=inkCurve.y>0?InkFactor(camera,draw.head?draw.head.position:draw.skin.bounds.center):1;
+    float width=gain*inkPixels*(1-CharacterDetail.Fade(draw.distance,18,28));
     bool outline=inkPass>=0 && width>0 && draw.ink;
     capture.SetGlobalFloat(FadeId,CharacterDetail.Fade(draw.distance,55,80));
     if(outline)Ink(draw,inkPass,width*style.outerScale,style.outerOpacity,style.referenceHeight);
@@ -255,15 +256,25 @@ public sealed partial class Portrait : IDisposable {
     if(!art)Folds(capture,draw,folds,visible,outline?width:0);
     bool masked=BeginFeatures(draw);
     if(draw.veils!=null)foreach(int i in draw.veils)capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.veilDepth);
-    if(!art&&draw.lines!=null && draw.distance<28 && !outline && LineStrength>0)
+    if(!art&&draw.lines!=null && draw.distance<28 && !outline && LineStrength>0&&gain>0){
+     if(gain!=1)capture.SetGlobalVector(StyleId,new Vector4(1,Transmission,LineStrength*gain,0));
      foreach(int i in draw.lines)capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.linePass);
+     if(gain!=1)capture.SetGlobalVector(StyleId,new Vector4(1,Transmission,LineStrength,0));
+    }
     if(draw.veils!=null)foreach(int i in draw.veils){
      if(mapped&&shadows.Detailed)shadows.Select(capture,draw.headSlots[i]);
      if(draw.scene.Inline)capture.SetGlobalVector(Receiver,draw.regions[i]);
      capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.veilPass);
     }
+    if(!early&&draw.fleece!=null&&draw.distance<12){
+     foreach(int i in draw.fleece){
+      if(mapped&&shadows.Detailed)shadows.Select(capture,draw.headSlots[i]);
+      if(draw.scene.Inline)capture.SetGlobalVector(Receiver,draw.regions[i]);
+      capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.fleecePass);
+     }
+    }
     if(draw.scene.Relight)DrawResponse(capture,draw,0);
-    if(art)ArtInk(draw);
+    if(art)ArtInk(draw,gain);
     if(masked)EndFeatures();
     if(mapped)shadows.Release(capture);
     if(outline){
@@ -340,6 +351,7 @@ public sealed partial class Portrait : IDisposable {
   public List<int> features,fringe;public int featurePass,layerPass;
   public int artGuide,artTrace;
   public List<int> artSlots;
+  public List<int> fleece;public int fleecePass;
   public List<int> lines,veils;public int linePass,veilPass,veilDepth;
   public bool[] glass;public int glassPass,glassBack=-1;
   public int[] sourceSlots;
@@ -384,6 +396,26 @@ public sealed partial class Portrait : IDisposable {
  public bool DistanceLod {get;set;}=true;
  public float FaceFocus {get=>shadows.faceFocus;set=>shadows.faceFocus=Mathf.Clamp01(value);}
  public static float LineStrength{get;private set;}=1;
+ // The preview LOD distance may be forced to zero. Derive ink size
+ // independently from projected metres and the actual rendering matrix.
+ static Vector4 inkCurve; // x=near gain, y=start (zero disables), z=end, w=far gain
+ static readonly int StyleId=Shader.PropertyToID("_CBStyleSwitch");
+ public static void SetInkDistance(bool enabled,float close=1.22f,float start=2,float end=12,float far=0){
+  float Safe(float v,float d,float lo,float hi)=>float.IsNaN(v)||float.IsInfinity(v)?d:Mathf.Clamp(v,lo,hi);
+  start=Safe(start,2,.4f,6);
+  inkCurve=enabled?new Vector4(Safe(close,1.22f,1,2),start,Mathf.Max(start+.5f,Safe(end,12,1,28)),Safe(far,0,0,1)):Vector4.zero;
+ }
+ public static float InkFactor(Camera cam,Vector3 centre){
+  var c=inkCurve;
+  if(c.y<=0||!cam)return 1;
+  float projection=Mathf.Abs(cam.projectionMatrix.m11);
+  if(!(projection>.0001f)||float.IsInfinity(projection))return 1;
+  float z=cam.orthographic?1:Mathf.Abs(cam.worldToCameraMatrix.MultiplyPoint3x4(centre).z);
+  if(float.IsNaN(z)||float.IsInfinity(z))return 1;
+  float d=z*1.7320508f/projection;
+  return d<c.y?Mathf.SmoothStep(c.x,1,Mathf.InverseLerp(c.y*.25f,c.y,d)):
+   Mathf.SmoothStep(1,c.w,Mathf.InverseLerp(c.y,c.z,d));
+ }
  static float Transmission=.72f;
  public static void SetIllustration(float transmission,float lineScale){
   Transmission=Mathf.Clamp01(transmission);
@@ -474,6 +506,11 @@ public sealed partial class Portrait : IDisposable {
     }
     var mat=surface.paint[k]=new Material(screen.shader){hideFlags=HideFlags.HideAndDontSave};
     mat.CopyPropertiesFromMaterial(src);
+    // Resolve once per binding. No searches or allocations during camera traversal.
+    if(templates==null&&mat.HasProperty("_EF31Detail")&&(mat.GetVector("_EF25Layout").x==8||mat.GetFloat("_EF31Fibre")>.5f)&&
+       mat.GetVector("_EF31Detail").w>0&&mat.GetVector("_EF30Material").z>0&&
+       (surface.fleecePass=mat.FindPass("FibreShell"))>=0)
+     (surface.fleece??=new List<int>()).Add(k);
     if(templates==null&&inkPass<0&&mat.HasProperty("_CBStrokeStyle")){
      var zone=mat.GetVector("_CBStrokeStyle").x;
      if(zone>.5f&&zone<7.5f&&(surface.artGuide=mat.FindPass("ArtInkGuide"))>=0&&
@@ -526,7 +563,7 @@ public sealed partial class Portrait : IDisposable {
     if(paintLayers!=null)foreach(var layer in paintLayers)if(layer.slot==slot){kind=layer.kind;break;}
     surface.regions[i]=RegionOf(surface.paint[i],kind);
    }
-   surface.scene=new Surroundings(sceneProfile,skin,surface.host,nativeLights,environmentProfile!=null){Inline=sceneVersion=="2",OptOut=sceneVersion=="0"};
+   surface.scene=new Surroundings(sceneProfile,skin,surface.host,nativeLights,environmentProfile!=null,surface.paint.Length>0&&surface.paint[0].HasProperty("_EF30Light")){Inline=sceneVersion=="2",OptOut=sceneVersion=="0"};
    if(surface.eyeL&&surface.eyeR){
     var inverse=skin.sharedMesh.bindposes;
     int l=Array.IndexOf(bones,surface.eyeL),r=Array.IndexOf(bones,surface.eyeR);
@@ -588,11 +625,12 @@ public sealed partial class Portrait : IDisposable {
  }
  // Composite contracts are opt-in. A custom final filter cannot be run over
  // pixels belonging to a different shader. Older bundles predate the tag.
- enum Composite { Private, PremulRGB, PremulRGBA }
+ enum Composite { Private, PremulRGB, PremulRGBA, Endfield30 }
  Composite contract;
  public void SetCompositeContract(uint bundleCrc){
   string tag=screen.GetTag("CBComposite",false,"");
   if(tag=="PremulRGB")contract=Composite.PremulRGB;
+  else if(tag=="EF30")contract=Composite.Endfield30;
   else if(tag=="PremulRGBA")contract=Composite.PremulRGBA;
   else if(tag==""){
    switch(bundleCrc){
@@ -632,7 +670,7 @@ public sealed partial class Portrait : IDisposable {
  }
  public bool HasView(Camera cam)=>views.ContainsKey(cam);
  public RenderTexture LensTarget(Camera cam){
-  if(disposed||contract!=Composite.PremulRGBA||!views.TryGetValue(cam,out var view)||
+  if(disposed||(contract!=Composite.PremulRGBA&&contract!=Composite.Endfield30)||!views.TryGetValue(cam,out var view)||
      view.early||view.external||view.lastFrame!=Time.frameCount||!view.Fits(cam.pixelWidth,cam.pixelHeight,1))return null;
   // The fitted eyewear can extend outside the skinned character bounds.
   view.Full();

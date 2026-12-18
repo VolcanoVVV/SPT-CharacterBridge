@@ -22,6 +22,35 @@ public sealed partial class Plugin {
   for(int i=0;i<parts.Length;i++)if(parts[i]&&parts[i].gameObject.activeInHierarchy)return true;
   return false;
  }
+ // An auxiliary item and the compass have separate lifetimes from
+ // ControllerGameObject. Only accept a live visual owned by this actor.
+ static readonly System.Reflection.FieldInfo propTransforms=typeof(Player).GetField("_propTransforms",
+  System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Public);
+ static Transform LeftVisual(Player actor){
+  if(!actor||!Alive(actor))return null;
+  if(actor.LeftHandController is EFT.ItemInHandSubsystem.LeftHandController left){
+   var prop=left._leftHandItem;
+   if(prop&&prop.gameObject.activeInHierarchy&&left._handBone&&prop.parent==left._handBone&&
+      left._handBone==actor.PlayerBones?.LeftPalm)return prop;
+  }
+  if(actor.HandsController is Player.ItemHandsController hands&&hands&&!hands.Destroyed&&
+     hands.CompassState?.Value==true&&propTransforms?.GetValue(actor) is Transform[] props&&props.Length>0){
+   var compass=props[0];
+   if(compass&&compass.gameObject.activeInHierarchy&&compass.parent&&
+      compass.parent==actor.PlayerBones?.Ribcage?.Original)return compass;
+  }
+  return null;
+ }
+ static Transform HandVisual(Player.AbstractHandsController controller){
+  if(!controller||controller.Destroyed)return null;
+  var root=controller.ControllerGameObject;
+  if(!root)return null;
+  if(controller is Player.QuickUseItemController quick){
+   var child=quick._usableItemGameObject;
+   return child&&child.transform.IsChildOf(root.transform)?child.transform:null;
+  }
+  return root.transform;
+ }
  static TreatmentSite Site(Player.MedsController meds){
   // A multi-site treatment dequeues parts as each effect completes.
   var queue=meds.CurrentOperation?._bodyPartQueue;
@@ -52,17 +81,30 @@ public sealed partial class Plugin {
   if(controller.Destroyed)return HoldMotion.Released;
   if(controller is Player.BaseGrenadeHandsController grenade)return InHand(grenade)?HoldMotion.Throwable:HoldMotion.Released;
   if(controller is Player.BaseKnifeController)return HoldMotion.Melee;
+  if(controller is Player.QuickUseItemController)return HoldMotion.QuickUse;
+  if(controller is Player.UsableItemController device){
+   if(device is PortableRangeFinderController&&device.IsAiming)site=TreatmentSite.Head;
+   return HoldMotion.Device;
+  }
   if(controller is Player.MedsController meds){
    if(controller.Item is FoodDrink)return HoldMotion.Consume;
    if(controller.Item is Meds){site=Site(meds);return HoldMotion.Treat;}
   }
   if(controller is Gun gun){
    if(gun.Item!=null&&gun.Item.IsStationaryWeapon)return HoldMotion.Released;
-   if(gun.IsInReloadOperation()||gun.CurrentOperation is Gun.LauncherReload)return HoldMotion.Reload;
-   if(gun.CurrentOperation is Gun.UtilityOperation||gun.CurrentOperation is Gun.LauncherUtilityOperation)
-    return HoldMotion.Inspect;
-   if(Reaching(actor)||actor.LeftHandController?.InAction==true||gun.FirearmsAnimator?.Animator!=null&&gun.IsInInteraction())
+   // The host's reload predicate does not cover all ammunition handling.
+   // Release the support hand without attaching a loose round or accessory.
+   var op=gun.CurrentOperation;
+   if(gun.IsInReloadOperation()||op is Gun.LauncherReload||op is Gun.LoadAmmoToUnderbarrelWeapon||
+      op is Gun.DischargeAmmoFromUnderbarrelWeapon||op is Gun.DischargeOperation)return HoldMotion.Reload;
+   if(op is Gun.UtilityOperation||op is Gun.LauncherUtilityOperation||
+      op is Gun.ExamineMalfunctionTypeOperation||op is Gun.RepairMalfunction||op is Gun.RechamberOperation||
+      op is Gun.RollCylinderOperation||op is Gun.ToggleLauncherOperation||op is Gun.ToggleBipodOperation||
+      op is Gun.FoldStockOperation||op is Gun.AddModOperation||op is Gun.RemoveModOperation||
+      op is Gun.DropBackpackOperation)return HoldMotion.Inspect;
+   if(Reaching(actor)||actor.LeftHandController?.InAction==true||gun.CompassState?.Value==true||gun.FirearmsAnimator?.Animator!=null&&gun.IsInInteraction())
     return HoldMotion.Interact;
+   return HoldMotion.Firearm;
   }
   return HoldMotion.Shared;
  }

@@ -8,6 +8,7 @@
 | Jiggle Physics 10.3.1 | SDK/Unity/Packages/com.naelstrof.jigglephysics | Naelstrof · [MIT](SDK/Unity/Packages/com.naelstrof.jigglephysics/LICENSE.md) |
 | UnityMMDTools | [映射数据及版本](SDK/Author/UMT/README.md)与 PMX 材质检测移植 | Candidum Games · [映射许可](SDK/Author/UMT/LICENSE.md) · [材质许可](SDK/Author/UnityMMDTools-LICENSE.txt) |
 | lilToon | LilLayers.cginc 及对应示例 | lilxyzw · [MIT](SDK/Unity/Assets/lilToon-LICENSE.txt) |
+| Endfield_Character_Rendering | [发丝纵向高光算法与来源](SDK/Docs/终末地Shader3.0.md) | TheOnlyProblem · [MIT](SDK/Docs/Endfield-MIT.txt) |
 | Arknights-Endfield-MME-Shader | EndfieldRain.cginc 的雨滴算法及对应示例 | 克里斯提亚娜 · [MIT](SDK/Unity/Assets/EndfieldRain-LICENSE.txt) |
 
 游戏、Unity 编辑器、SPT、BepInEx、WTT、Fika 和 Blender 由使用者另行安装。仓库中用于 Unity 序列化的简化类型只声明构建所需字段，运行时的游戏实现来自本机依赖。

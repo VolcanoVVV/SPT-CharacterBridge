@@ -1,5 +1,8 @@
 // Compiled once per game for both vertex-compatible API 2 surfaces.
 // The actor's captured shadow field remains the only shadow source.
+#ifdef CB_WAVE25
+ #include "Wave25.cginc"
+#endif
 #include "Assets/WaveFace.cginc"
 #include "Common.cginc"
 #if defined(CB_GAME_Genshin)
@@ -51,6 +54,9 @@ float CB2Contact(float occ,VOut i){
 #ifndef CB_GAME_Endfield
 half3 CB2Paint(CBStudioData s,VOut i,float3 n,float3 v,float3 l,float lines,out float tone){
  CB2Pixel p;
+ #ifdef CB_WAVE25
+ l=CB25Dir(l);
+ #endif
  p.n=n;p.v=v;p.l=l;p.uv=i.uv.xy;p.strand=CBToneUnit(i.b);
  p.nl=dot(n,l);p.nv=saturate(abs(dot(n,v)));
  p.h=CBToneUnit(v+l);p.nh=saturate(dot(n,p.h));
@@ -60,6 +66,13 @@ half3 CB2Paint(CBStudioData s,VOut i,float3 n,float3 v,float3 l,float lines,out 
  #ifdef CB_STUDIO_SCENE
  if(_CBEnvSky.w>0)p.day=smoothstep(.05,.66,_CBEnvSun.w*.81+dot(_CBEnvSky.rgb,float3(.23,.68,.09)));
  #endif
+ #ifdef CB_WAVE25
+ if(_CB25Layout.x>.5)p.day=CB25Day();
+ #endif
+ #if defined(CB_GAME_StarRail)
+ return CB2Game(s,p,i.rest.xyz,i.wp,tone);
+ #else
  return CB2Game(s,p,tone);
+ #endif
 }
 #endif

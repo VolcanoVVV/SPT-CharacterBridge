@@ -19,6 +19,12 @@ public sealed class CBStyleProfile : ScriptableObject {
   public Texture2D lineMap;
   public bool positiveY;
   [Range(0,2)] public float normalScale=1;
+  public Vector4 efChartST=new Vector4(1,1,0,0);
+  public EF25Studio.Finish efFinish;
+  public Texture2D efChart,efCast;
+  public bool efProjected,efBangs,efSkip;
+  public bool waveDetail,waveBangs,waveExclude;
+  public Texture2D waveControl,waveShadow;
   public string note;
  }
  [Serializable] public sealed class Look {
@@ -30,6 +36,26 @@ public sealed class CBStyleProfile : ScriptableObject {
   public CBGameShader.Generation generation;
   public enum Technique { Standard, [InspectorName("原神")] Genshin, [InspectorName("异环")] NTE }
   [InspectorName("着色模型")] public Technique technique;
+  public bool ef25,ef26,ef27,ef28,ef30,ef31,ef40,ef41,ef42,ef43;
+  public Vector4 ef43Hair=new Vector4(.84f,.82f,.77f,.58f);
+  public Vector4 ef42Mix=Vector4.one;
+  public Vector4 ef41Mix=Vector4.one;
+  public Vector4 ef40Mix=Vector4.one;
+  public Vector4 ef31Detail=Vector4.one;
+  public Vector4 ef30Light=Vector4.one,ef30Material=Vector4.one;
+  public Vector4 ef28Skin=Vector4.one;
+  public Vector4 ef27Response=Vector4.one;
+  public Vector4 ef26Light=Vector4.one;
+  public Vector4 efTune=new Vector4(1,.87f,.84f,.82f),efLook=new Vector4(.82f,.56f,.9f,.86f),efAnchor;
+  public float efNose=-.735f;
+  public Vector3 efLutTuning=new Vector3(1.035f,.012f,1.025f);
+  public Texture2D efSilk,efColor;
+  public bool wave25;
+  public Texture2D waveRamp,waveLut;
+  public Color[] waveDay,waveNight;
+  public Vector3 waveLutTune=new Vector3(1.04f,.035f,1.035f);
+  public Vector4 waveMix25=new Vector4(.31f,.42f,.46f,.55f);
+  public Vector4 waveArt25=new Vector4(.39f,.32f,0,1);
   public bool waveFace;
   public bool endfield,efControls;
   public Vector4 efGrade=new Vector4(1,-.15f,.31f,1.04f);
@@ -48,7 +74,12 @@ public sealed class CBStyleProfile : ScriptableObject {
   public Look(string name,Vector4 light,Vector4 finish,Vector4 chroma,Color shadow,float edge){
    this.name=name;this.light=light;this.finish=finish;this.chroma=chroma;this.shadow=shadow;this.edge=edge;
   }
-  public Look Copy()=>(Look)MemberwiseClone();
+  public Look Copy(){
+   var v=(Look)MemberwiseClone();
+   if(waveDay!=null)v.waveDay=(Color[])waveDay.Clone();
+   if(waveNight!=null)v.waveNight=(Color[])waveNight.Clone();
+   return v;
+  }
  }
  public bool enabledForBuild;
  public string role;

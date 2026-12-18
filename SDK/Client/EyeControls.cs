@@ -45,8 +45,8 @@ public sealed partial class Plugin {
     bool receiver=layout.lids?.Ready==true;
     if(receiver){
      const string auto="自动",original="原生目影",shader="Shader 目影",blend="混合目影";
-     var mode=cfg.Bind(key,"shadowMode",auto,new ConfigDescription(
-      "自动优先使用原生层，没有原生层时使用 Shader。原生模式在无独立层时保留原画。混合按比例分配同一浓度，缺少原生层时等同 Shader。",
+     var mode=cfg.Bind(key,"shadowMode",shader,new ConfigDescription(
+      "默认使用 Shader。自动优先使用原生层，没有原生层时使用 Shader。原生模式在无独立层时保留原画。混合按比例分配同一浓度，缺少原生层时等同 Shader。",
       new AcceptableValueList<string>(auto,original,shader,blend),Row("目影模式","目影 2.0")));
      void SelectMode()=>eyes.mode=mode.Value==shader?EyeShadowMode.Shader:mode.Value==blend?EyeShadowMode.Hybrid:mode.Value==original?EyeShadowMode.Native:EyeShadowMode.Automatic;
      SelectMode();mode.SettingChanged+=(_,__)=>SelectMode();

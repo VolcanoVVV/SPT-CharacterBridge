@@ -12,13 +12,21 @@
   half4 _SkyPos,_SkyNeg;
   struct VIn {
    float4 pm:TEXCOORD7;
+   #ifdef CB_EF41
+   float4 shelter:TEXCOORD6;
+   #else
    float2 shelter:TEXCOORD6;
+   #endif
    float4 vertex:POSITION; float3 normal:NORMAL; float4 tangent:TANGENT;
    float2 texcoord:TEXCOORD0; float4 authored:TEXCOORD2; float4 eyeFrame:TEXCOORD3; float4 rest:TEXCOORD4;
   };
   struct VOut {
    float4 pm:TEXCOORD9;
+   #ifdef CB_EF41
+   float4 shelter:TEXCOORD8;
+   #else
    float2 shelter:TEXCOORD8;
+   #endif
    float4 pos:SV_POSITION;float3 uv:TEXCOORD0;float3 wp:TEXCOORD1;
    half3 normal:TEXCOORD2;half3 t:TEXCOORD3;half3 b:TEXCOORD4;half3 smoothN:TEXCOORD5;
    UNITY_FOG_COORDS(6)
@@ -104,19 +112,62 @@
   #endif
   #include "WaveFace.cginc"
   #include "PmxFinish.cginc"
+  #if defined(CB_EF40) && defined(CB_PAINT_CAPTURE)
+  half3 surfaceLook(VOut i,out half3 n,out float tone,float selfVis){
+  #else
   half3 surfaceLook(VOut i,out half3 n,out float tone){
+   #ifdef CB_EF40
+   float selfVis=1;
+   #endif
+  #endif
    CBMmdClip(i.uv.xy);
    tone=1;
    half3 paint=0;
    n=i.normal;
    UNITY_BRANCH if(i.uv.z>.5)paint=CBIris(i,n);
    else {
+    #ifdef CB_EF40
+    paint=CBBaseLook(i,n,tone,selfVis);
+    #else
     paint=CBBaseLook(i,n,tone);
+    #endif
    }
+   #ifdef CB_EF25
+   if(_EF25Layout.x==4){
+    float3 R=CBWaveUnit(_CBFaceAxisX,UnityObjectToWorldDir(float3(1,0,0)));
+    float3 U=CBWaveUnit(_CBFaceAxisY,UnityObjectToWorldDir(float3(0,1,0)));
+    paint=E25Refract(paint,i,E25U(UnityWorldSpaceViewDir(i.wp)),R,U);
+    float3 eyeV=E25U(UnityWorldSpaceViewDir(i.wp)),eyeL=E25Light(E25U(float3(-.42,.74,.56)),i.wp);
+    paint=E25Eye(paint,i.rest.xyz,eyeV,n,eyeL,R,U);
+    #ifdef CB_EF30
+    paint=E30Eye(paint,i.rest.xyz,eyeV,eyeL,R,U);
+    #ifdef CB_EF40
+    paint=E40Iris(paint,i.rest.xyz,eyeV,E25U(eyeV+eyeL),R,U);
+    #endif
+    #endif
+   }
+   paint=E25Tone(paint);
+   #ifdef CB_EF26
+   float zone=_EF25Layout.x;
+   if(zone==1||zone==2){
+    float pigment=smoothstep(.44,.95,E25Y(paint));
+    float3 skin=paint*lerp(float3(1.008,.994,.960),float3(.910,.905,.870),pigment);
+    float excess=smoothstep(.87,.97,E25Y(paint));
+    skin*=lerp(float3(1.019,1.020,1.030),float3(.96,.963,.974),excess);
+    paint=lerp(paint,skin,saturate(_EF25Tune.x*_EF25Tune.y));
+   }
+   if(zone==4){
+    float centre=smoothstep(.16,.52,E25Y(paint))*(1-smoothstep(.71,.99,E25Y(paint)));
+    float blue=smoothstep(.09,.27,paint.b-paint.r);
+    float3 eye=paint*float3(1.072,1.079,1.03)+.047;
+    eye=lerp(eye,lerp(eye,E25Y(eye).xxx,.22),blue);
+    paint=lerp(paint,eye,centre*saturate(_EF25Look.x*_EF25Tune.x));
+   }
+   #endif
+   #endif
    return PmxFinish(i,paint,n);
   }
   half room(){
    half3 a=max(0,ShadeSH9(half4(0,1,0,1)));
    return saturate(dot(toPaint(a),half3(.24,.65,.11)));
   }
-

@@ -11,6 +11,7 @@ public static class Starter {
  [MenuItem("CharacterBridge/构建并回读验证")]
  public static void Build(){
   AssetDatabase.Refresh();
+  CBStarRailStudio.Ensure();
   StarterHost.Run();
   BuildBridge.ModelOnly();
   var id=Path.GetFileNameWithoutExtension(Directory.GetFiles("../Profiles","*.json").Single());
@@ -43,6 +44,8 @@ public static class Starter {
   }
   Debug.Log("KIT PMX verified "+count+" slots");
  }
+ [Serializable] sealed class VeilSource {public VeilSlot[] materials=Array.Empty<VeilSlot>();}
+ [Serializable] sealed class VeilSlot {public string name="";}
  public static void Validate(){
   string id=Path.GetFileNameWithoutExtension(Directory.GetFiles("../Profiles","*.json").Single());
   var shared=AssetBundle.LoadFromFile(Path.GetFullPath(BuildBridge.Stage+"characterbridge-render.bundle"));
@@ -72,6 +75,8 @@ public static class Starter {
    rig.Show();rig.UpdatePose();var skin=rig.Skin;
    var shader=CharacterAsset.ResolveRenderer(p,pack,shared,skin);
    ValidateMaterials(skin,shader,id);
+   var veilNames=JsonUtility.FromJson<VeilSource>(File.ReadAllText("../Input/"+id+"/source.json")).materials.Select(m=>m.name).ToArray();
+   VeilSetup.Verify(id,veilNames,skin.sharedMaterials,shader,p.art.role);
    var profile=CBStyleCompiler.Active(id);
    if(profile){
     var wanted=CBGameShader.Key(profile.style)??"";
@@ -137,6 +142,35 @@ public static class Starter {
     Debug.Log("KIT joints="+p.joints.Length+" portrait diff="+diff+" endpoint="+rig.MaxContactError);
     if(rig.MaxContactError>.03f)Debug.LogWarning("KIT REVIEW reach exceeds 30 mm in reference pose · 参考姿势下末端偏差超过 30 毫米，请复核手部校准并保留原骨长。");
     if(diff<1000||float.IsNaN(rig.MaxContactError)||float.IsInfinity(rig.MaxContactError))throw new Exception("请检查骨架校准和角色预览渲染");
+    // Read the actual packed material copies, including the same role control as the client.
+    var transmission=p.art.role?.controls?.SingleOrDefault(c=>c.id=="veilStrength"&&c.property=="_CBFeatureHair");
+    if(transmission!=null&&transmission.value>0){
+     var head=skin.bones.FirstOrDefault(t=>t&&(t.name=="head"||t.name=="Base HumanHead"));
+     var pivot=head?head.position+Vector3.up*.05f:at;
+     var pos=cam.transform.position;var rot=cam.transform.rotation;var fov=cam.fieldOfView;
+     int best=0;
+     try{
+      cam.fieldOfView=9.5f;
+      foreach(int yaw in new[]{0,-32,32}){
+       cam.transform.position=pivot+Quaternion.Euler(0,yaw,0)*Vector3.forward*2.65f;
+       cam.transform.LookAt(pivot);
+       Color32[] Frame(float value,string test){
+        fx.SetControl(transmission,value);
+        if(!fx.Prepare(cam,0,0))throw new InvalidDataException("透眉回读相机未启动");
+        return Read("Veil"+yaw+test);
+       }
+       var covered=Frame(0,"Off");
+       var visible=Frame(transmission.value,"On");
+       best=Math.Max(best,covered.Zip(visible,(l,r)=>Math.Abs(l.r-r.r)+Math.Abs(l.g-r.g)+Math.Abs(l.b-r.b)).Count(q=>q>12));
+      }
+     }finally{
+      fx.SetControl(transmission,transmission.value);
+      cam.transform.SetPositionAndRotation(pos,rot);cam.fieldOfView=fov;
+     }
+     if(best<4)Debug.LogWarning("KIT VEIL REVIEW "+id+" 三个角度均未见明显透出，请确认刘海是否遮住眉眼与透眉分区。");
+     else Debug.Log("KIT VEIL IMAGE PASS "+id+" maxPixels="+best);
+    }
+
     PmxTests.Verify(rig,fx,cam);
     fx.Detach(cam);cam.targetTexture=null;rt.Release();Object.DestroyImmediate(tex);Object.DestroyImmediate(cam.gameObject);
    }

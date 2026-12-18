@@ -7,6 +7,7 @@ half CBMmdMask(float2 uv){
 }
 void CBMmdClip(float2 uv){
  if(_CBMmd.x<3)clip(_CBTint.a-.005);
+ else if(_CBMmd.y<=0)discard;
  UNITY_BRANCH if(_CBMmd.x==2)clip(CBMmdMask(uv)*_CBMmd.y-_CBMmd.z);
 }
 half CBMmdSheer(half a,half rim){
