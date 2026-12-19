@@ -71,6 +71,8 @@ half3 CB2Paint(CBStudioData s,VOut i,float3 n,float3 v,float3 l,float lines,out 
  #endif
  #if defined(CB_GAME_StarRail)
  return CB2Game(s,p,i.rest.xyz,i.wp,tone);
+ #elif defined(CB_GAME_Honkai3)
+ return CB2Game(s,p,i.rest.xyz,tone);
  #else
  return CB2Game(s,p,tone);
  #endif

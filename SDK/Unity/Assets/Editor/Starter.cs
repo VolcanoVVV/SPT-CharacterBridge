@@ -12,6 +12,7 @@ public static class Starter {
  public static void Build(){
   AssetDatabase.Refresh();
   CBStarRailStudio.Ensure();
+  CBHonkai3Studio.Ensure();
   StarterHost.Run();
   BuildBridge.ModelOnly();
   var id=Path.GetFileNameWithoutExtension(Directory.GetFiles("../Profiles","*.json").Single());

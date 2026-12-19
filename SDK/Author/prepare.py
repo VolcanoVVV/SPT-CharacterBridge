@@ -203,6 +203,9 @@ if conf.get('zenless'):
  profile['studioGain']=float(conf['zenless'].get('gain',1.01))
  require(.5<=profile['studioGain']<=1.5,'Zenless gain')
 if conf.get('renderPreset')=='StarRail':profile['studioGain']=.968
+if conf.get('renderPreset')=='Honkai3':
+ profile['studioGain']=float(conf.get('honkai3Gain',.96))
+ require(.5<=profile['studioGain']<=1.5,'Honkai3 gain')
 profile.update(id=role,firstPerson=role+'_hands',selectors=[role+'_'+s for s in ['head','top','bottom']],scale=1.,rootLift=lift,secondary=secondary,blinkKeys=[k for k in faces if k.endswith('_blink_pose')])
 for chain in profile['chains']:
  if chain['end'].startswith('foot'):chain['tipLift']=min(.149,max(-.149,joints[chain['end']][1]-B[chain['end']][1]))
