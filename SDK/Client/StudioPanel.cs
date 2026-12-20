@@ -59,6 +59,11 @@ internal sealed class StudioPanel:IDisposable {
  Rect numberArea;
  Row editing,binding,sliding;
  bool closing,dirty,onlyChanged,dragWindow,dragBar,dragSide,focusNumber,clearFocus,alphaDrag;
+ internal string SelectedRole=>page==Common?null:page;
+ internal string SwitchText,SwitchHelp;
+ internal bool CanSwitch;
+ internal Action<string> SwitchRole;
+ internal void MarkActive(string name)=>active=name;
  float phase,slide,scroll,goal,navScroll,navGoal,barOffset,saveIn;
  Vector2 anchor=new Vector2(.5f,.5f),grab;
  Matrix4x4 zoomMatrix;
@@ -115,6 +120,7 @@ internal sealed class StudioPanel:IDisposable {
   Rebuild();
  }
  void SelectPage(string name){
+  if(page!=name){CanSwitch=false;SwitchText=SwitchHelp=null;}
   page=name;group=All;tabStart=0;tabHistory.Clear();search="";onlyChanged=false;clearFocus=true;CancelInput();Rebuild();
  }
  void Rebuild(){
@@ -369,7 +375,8 @@ internal sealed class StudioPanel:IDisposable {
   Text(R(19,20,34,34),"CB",Ink,15,TextAnchor.MiddleCenter,true);
   Text(R(64,16,139,28),"角色工坊",White,19,TextAnchor.MiddleLeft,true);
   Text(R(64,42,139,17),"CHARACTER BRIDGE",Soft,10);
-  float height=h-268;
+  bool showSwitch=SelectedRole!=null&&SwitchRole!=null;
+  float height=h-268-(showSwitch?42:0);
   var viewport=R(9,74,w-14,height);
   ScrollBar(viewport,pages.Count*43+38,true);
   GUI.BeginGroup(viewport);
@@ -392,6 +399,13 @@ internal sealed class StudioPanel:IDisposable {
     y+=43;
    }
   }finally{GUI.EndGroup();}
+  if(showSwitch){
+   var button=R(18,h-226,w-36,33);
+   Box(button,CanSwitch?Mint:page==active?Active:Card,6,CanSwitch);
+   Text(button,SwitchText??"检查中…",CanSwitch?Ink:page==active?Mint:Soft,14,TextAnchor.MiddleCenter,true);
+   if(Over(button))help=SwitchHelp;
+   if(CanSwitch&&Hit(button))SwitchRole(page);
+  }
   var pass=R(18,h-184,w-36,31);
   if(Button(pass,AllowBackground?"面板外操作   开":"面板外操作   关",AllowBackground))Set(background,!AllowBackground);
   if(Over(pass))help="开启后，可在菜单或库存中操作面板外的区域。战局移动和射击仍锁定。";
