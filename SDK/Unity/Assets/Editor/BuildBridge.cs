@@ -18,7 +18,8 @@ public static class BuildBridge {
   var path="../Input/"+id+"/renderer.json";
   return File.Exists(path)&&JsonUtility.FromJson<RenderChoice>(File.ReadAllText(path)).embedded;
  }
- static string ShaderFile(string id,string file)=>CBStyleCompiler.Active(id)?CBStyleCompiler.ShaderPath(id,file):(Private(id)?"Assets/Recipes/"+id+"/Private/":"Assets/")+file+".shader";
+ static string ShaderFile(string id,string file)=>Z30Compiler.Enabled(id)?Z30Compiler.PathFor(id,file):
+  CBStyleCompiler.Active(id)?CBStyleCompiler.ShaderPath(id,file):(Private(id)?"Assets/Recipes/"+id+"/Private/":"Assets/")+file+".shader";
  public const string Stage="../Stage/BepInEx/plugins/CharacterBridge/";
  static void Require(bool ok,string msg){if(!ok)throw new Exception(msg);}
  static Texture2D Image(string id,string name,bool color=false,bool view=false){
@@ -114,7 +115,10 @@ public static class BuildBridge {
    string folder="Assets/Output/"+p.id;
    if(!AssetDatabase.IsValidFolder(folder))AssetDatabase.CreateFolder("Assets/Output",p.id);
    bool refreshAvatar=AssetDatabase.IsMainAssetAtPathLoaded(folder+"/Avatar.prefab")||File.Exists(CBStyleCompiler.ProfilePath(p.id));
-   if(CBStyleCompiler.Active(p.id)){
+   if(Z30Compiler.Enabled(p.id)){
+    if(!Private(p.id))throw new InvalidDataException("Zenless 3.0 需要 embedded 私有 Shader");
+    Z30Compiler.Prepare(p.id);
+   }else if(CBStyleCompiler.Active(p.id)){
     CBStyleCompiler.Validate(CBStyleCompiler.Active(p.id),src.materials.Select(s=>s.name).ToArray());
     CBStyleCompiler.Prepare(p.id);
    }
@@ -125,6 +129,9 @@ public static class BuildBridge {
    }
    for(int i=0;i<bones.Length;i++){int j=src.bones[i].parent;bones[i].SetParent(j<0?go.transform:bones[j],true);}
    var mesh=MakeMesh(input+"source.bin",src,bones);
+   var rainStyle=CBStyleCompiler.Active(p.id)?.style;
+   if(CBRenderModules.Resolve(rainStyle).Anchors)
+    RainShelter.BindNormals(mesh,mesh.normals);
    if(File.Exists(input+"Performance.json"))PmxBake.Apply(mesh,input,CBStyleCompiler.Active(p.id),bones);
    RoleAuthoring.Find(p.id)?.MeshReady(mesh,src.materials.Select(s=>s.name).ToArray());
    bool bakedContour=CBOutlineBake.Bake(mesh,src.materials.Select(s=>s.name).ToArray(),CBStyleCompiler.Active(p.id));
@@ -171,6 +178,7 @@ public static class BuildBridge {
    CBStyleCompiler.FitWave(p.id,sm,sm.sharedMaterials);
    EF30Studio.BindFibres(mesh,bones,sm.sharedMaterials,CBStyleCompiler.Active(p.id));
    ZenlessBake.Apply(p.id,sm,src.materials.Select(s=>s.name).ToArray(),input,folder);
+   if(Z30Compiler.Enabled(p.id))Z30Bake.Apply(p.id,sm,src.materials.Select(s=>s.name).ToArray(),input,folder);
    var portrait=AssetDatabase.LoadAssetAtPath<Shader>(ShaderFile(p.id,"Portrait"));
    var veilNames=src.materials.Select(m=>m.name).ToArray();
    var veil=VeilSetup.ForModel(p.id,veilNames,sm.sharedMaterials,true);
@@ -184,6 +192,15 @@ public static class BuildBridge {
     }finally{Object.DestroyImmediate(probe);}
     veil.Apply(veilNames,sm.sharedMaterials,true,sm.sharedMesh);
    }
+   if(CBRenderModules.Resolve(rainStyle).Actor){
+    var rainMaterials=sm.sharedMaterials;
+    for(int j=0;j<rainMaterials.Length;j++){
+     var f=recipe.surfaces[j];
+     f.rain.ApplyActor(rainMaterials[j],f.slot);
+    }
+   }
+   if(CBRenderModules.Resolve(rainStyle).Anchors)
+    RainSurfaceAnchors.Bake(sm.sharedMesh,sm.sharedMaterials,folder,CBRenderModules.Resolve(rainStyle).Dynamic,CBRenderModules.Resolve(rainStyle).Actor);
    string prefab=folder+"/Avatar.prefab";
    go.SetActive(false);PrefabUtility.SaveAsPrefabAsset(go,prefab);Object.DestroyImmediate(go);AssetDatabase.SaveAssets();
    // A preview may have loaded this prefab before CreateAsset replaced the
@@ -240,13 +257,14 @@ public static class BuildBridge {
     var paint42=inkSkin.sharedMaterials;
     for(int j=0;j<paint42.Length;j++){
      var mat=paint42[j];
-     if(mat.GetTag("CBEndfieldVersion",false)!=(profile42.style.ef43?"4.3":"4.2")||mat.GetVector("_CBStrokeStyle").x<.5f)
-      throw new InvalidDataException("4.2 缺少分区描边 "+mat.name);
+     if(mat.GetTag("CBEndfieldVersion",false)!="4.3"||mat.GetVector("_CBStrokeStyle").x<.5f||
+        mat.GetTag("CBEndfieldShader",false)!=(profile42.style.ef50?"5.0":"4.3"))
+      throw new InvalidDataException("终末地版本不符或缺少分区描边 "+mat.name);
      var zone42=CBOutlineBake.ZoneFor(profile42.slots[j]);
      if((zone42==CBArtInk.Zone.Face||zone42==CBArtInk.Zone.Hair)&&mat.GetVector("_CBStrokeStyle").x!=(int)zone42)
-      throw new InvalidDataException("4.2 头发或脸部被错误保护 "+mat.name);
+      throw new InvalidDataException("终末地头发或脸部被错误保护 "+mat.name);
     }
-    Debug.Log("EF42 INK PASS "+p.id+" slots="+paint42.Length);
+    Debug.Log((profile42.style.ef50?"EF50":"EF43")+" INK PASS "+p.id+" slots="+paint42.Length);
    }
    config=CBArtInk.Settings(p.id,config,folder,inkSkin.sharedMaterials,portrait);
    config=CBEndfield.Settings(p.id,config,folder,inkSkin.sharedMaterials);

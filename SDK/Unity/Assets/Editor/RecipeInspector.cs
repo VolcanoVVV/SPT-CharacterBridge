@@ -49,6 +49,9 @@ public sealed class RecipeInspector:Editor {
   Title("水珠与流痕");
   string rain=k+"rain.";
   Field(rain+"material","雨水材质预设");
+  Field(rain+"actorFinish","独立雨水预设（仅 Actor）");
+  Field(rain+"disableRainRefraction","禁用水滴纹理折射");
+  EditorGUILayout.HelpBox("独立雨水为可选效果。二代风格选择「独立表面雨滴 · 角色实例」后生效。混合贴图保留自动，单一材质可逐槽指定。",MessageType.None);
   var profile=(RainSurface.Profile)P(rain+"material").enumValueIndex;
   if(profile==RainSurface.Profile.Metal){
    Field(rain+"metallic","底材金属度");Field(rain+"roughness","底材粗糙度");

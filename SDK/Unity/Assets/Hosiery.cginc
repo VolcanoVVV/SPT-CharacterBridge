@@ -154,28 +154,61 @@ float HPattern(float2 uv,float px){
 // Dedicated sub-millimetre beads. Contact, shelter, exposure and gravity come
 // from WaterFilm. Only the sparse second population can travel down the yarn.
 float2 HBeads(VOut i,HFrame f,CBMoisture water,float wet,float knot,float3 h,float3 n){
+ #ifdef CB_ACTOR_RAIN
+ return 0; // Single population, lit in CBFilm.
+ #endif
  float2 result=0;
  UNITY_BRANCH if(wet>0 && _HRain.z>0 && f.px<.0018 && _CBWater.x>0){
   float3 p=i.rest.w>.5?i.rest.xyz:float3(i.uv.xy,0);
+  #ifdef CB_MATERIAL_RAIN
+  float3 face=CBRainFace(i.rainNormal.xyz,ddx(p),ddy(p));
+  float3 down=RainBindDown(face,water.gravity);
+  float fall=saturate(1-abs(dot(face,water.gravity)));
+  #else
   float3 a=ddx(i.wp),b=ddy(i.wp);
   float3 c=cross(a,b);
   c/=max(1e-24,dot(c,c));
   float3 dx=cross(b,c),dy=cross(c,a);
   float3 u=ddx(p),v=ddy(p);
   float3 down=u*dot(dx,water.gravity)+v*dot(dy,water.gravity);
+  float fall=saturate(1-abs(dot(n,water.gravity)));
+  #endif
   float density=saturate(wet*2)*_HRain.z*(.48+.84*knot);
   CBWaterShape bead=(CBWaterShape)0;
-  CBDrop(bead,p,f.px,float4(.77,1,1,13),.00235,_HRain.w,density);
+  #ifdef CB_MATERIAL_RAIN
+   #ifdef CB_RAIN_V2
+   float beadTime=(_CBPlanes.z>=0?_CBPlanes.z:_Time.y)*_CBWater.w;
+   #else
+   float beadTime=0;
+   #endif
+   if(CBHasSurface(i.rainNormal.w))
+    CBSurfaceBeads(bead,p,i.rainNormal.w,f.px,_HRain.w,density,down,face,0,0,beadTime,true);
+  else
+  #endif
+   CBDrop(bead,p,f.px,float4(.77,1,1,13),.00235,_HRain.w,density);
   float t=(_CBPlanes.z>=0?_CBPlanes.z:_Time.y)*_CBWater.w*_HWater.y;
-  float fall=saturate(1-abs(dot(n,water.gravity)));
+
+  #ifdef CB_RAIN_V2
+  float phase=frac(RainDriftPhase(t,.24,RainSeed(float3(round(i.rainNormal.w),17,53))));
+  #else
   float phase=frac(.24*t);
+  #endif
   float life=smoothstep(0,.1,phase)*(1-smoothstep(.87,1,phase));
   float3 move=CBUnit(down)*.022*phase;
+  #ifdef CB_MATERIAL_RAIN
+  if(CBHasSurface(i.rainNormal.w))
+   p+=.19*CBRand(round(i.rainNormal.w)*float3(.51,.21,1)).xyz;
+  #endif
   CBDrop(bead,p-move,f.px,float4(.94,1,1,47),.0047,_HRain.w,density*.28*fall*life*_CBWater.y);
+  #ifdef CB_MATERIAL_RAIN
+  result.x=saturate(bead.coverage*_CBWater.x)*.52;
+  result.y=result.x*.08*saturate(dot(n,h));
+  #else
   float3 slope=dx*dot(u,bead.slope)+dy*dot(v,bead.slope);
   float3 cap=CBUnit(n+slope*.74);
   result.x=saturate(bead.coverage*_CBWater.x);
   result.y=result.x*(pow(saturate(dot(cap,h)),48)+.24*bead.edge);
+  #endif
  }
  return result;
 }
@@ -226,7 +259,11 @@ half3 CBHosiery(half3 paint,VOut i,float3 normal,float3 view,float tone,float sh
  float3 key=CBKey();
  float3 h=CBUnit(key+view);
  float nv=saturate(abs(dot(n,view)));
+ #ifdef CB_RAIN_OFF
+ float wet=0;
+ #else
  float wet=saturate(max(_HRain.x,water.liquid)*_HRain.y);
+ #endif
  float2 drops=HBeads(i,f,water,wet,yarn.z,h,N);
  float trim=cut.y;
  float3 dye=lerp(_HDye.rgb,_HPrint.rgb,printMask)*(1-.26*trim);

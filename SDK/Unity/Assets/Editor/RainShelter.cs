@@ -4,6 +4,22 @@ using UnityEngine.Rendering;
 // Bake a small cone of sky visibility in the bind pose. No raycasts, hidden
 // colliders or texture readbacks in play mode. Zero means legacy/unoccluded.
 internal static class RainShelter {
+ // UV1.xy is authored. Store the unskinned normal in the unused zw pair.
+ // The offset distinguishes octahedral data from a missing/two-channel UV.
+ internal static void BindNormals(Mesh mesh,Vector3[] normals){
+  var data=new System.Collections.Generic.List<Vector4>(mesh.vertexCount);
+  mesh.GetUVs(1,data);
+  if(data.Count!=normals.Length||mesh.GetVertexAttributeDimension(VertexAttribute.TexCoord1)>2)return;
+  for(int i=0;i<data.Count;i++){
+   var n=normals[i];float scale=Mathf.Abs(n.x)+Mathf.Abs(n.y)+Mathf.Abs(n.z);
+   if(scale<1e-7f)continue;
+   n/=scale;
+   var xy=n.z>=0?new Vector2(n.x,n.y):
+     new Vector2((1-Mathf.Abs(n.y))*Mathf.Sign(n.x),(1-Mathf.Abs(n.x))*Mathf.Sign(n.y));
+   var v=data[i];v.z=3+xy.x;v.w=xy.y;data[i]=v;
+  }
+  mesh.SetUVs(1,data);
+ }
  const int Size=512;
  static readonly Vector2[] Slopes={
   Vector2.zero,new Vector2(.52f,0),new Vector2(-.52f,0),

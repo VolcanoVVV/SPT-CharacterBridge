@@ -19,6 +19,8 @@ Shader "Hidden/CharacterBridge/EdgeResolve" {
    #include "UnityCG.cginc"
    sampler2D _MainTex;
    float4 _MainTex_TexelSize,_Settings,_Dye,_CBInkControl;
+   float4 _CBInkEyeDiscs[16];
+   float _CBInkEyeCount;
    half4 resolve(v2f_img i):SV_Target{
     float2 uv=i.uv;
     half4 src=tex2D(_MainTex,uv);
@@ -63,6 +65,14 @@ Shader "Hidden/CharacterBridge/EdgeResolve" {
      half impulse=max(v.x+v.y,v.z+v.w)-2*h;
      half grad=max(abs(v.x-v.y),abs(v.z-v.w));
      mask=_Settings.w*.32*smoothstep(.12,.34,impulse)*smoothstep(.15,.39,grad)*saturate(_Settings.y);
+     UNITY_BRANCH if(mask>.001){
+      if(_CBInkEyeCount<0)mask=0;
+      [loop] for(int j=0;j<(int)_CBInkEyeCount;j++){
+       float4 eye=_CBInkEyeDiscs[j];
+       float2 q=(uv-eye.xy)*eye.zw;
+       mask*=smoothstep(.76,1.,dot(q,q));
+      }
+     }
     }
     UNITY_BRANCH if(mask<.001)return src;
     half3 base=src.rgb/max(src.a,.012);
@@ -106,12 +116,12 @@ Shader "Hidden/CharacterBridge/EdgeResolve" {
    #include "UnityCG.cginc"
    float4 _CBStrokeViewport,_CBStrokeColor,_Settings,_Dye,_CBInkControl;
    float4 _CBPen; // material width, opacity, atlas availability, alpha cutoff
-   float4 _CBPenST,_CBPenTint;
+   float4 _CBPenST,_CBPenTint,_CBInkSocket;
    float4 _CBSelfOptions;
    float3 _CBSelfLight;
    sampler2D _CBStrokeAtlas;
-   struct Source {float4 pos:POSITION; float3 n:NORMAL; float4 tangent:TANGENT; float2 uv:TEXCOORD0; float4 guide:TEXCOORD5;};
-   struct Stroke {float4 pos:SV_POSITION;float2 uv:TEXCOORD0;float strength:TEXCOORD1; float2 light:TEXCOORD2;};
+   struct Source {float4 pos:POSITION; float3 n:NORMAL; float4 tangent:TANGENT; float2 uv:TEXCOORD0; float3 rest:TEXCOORD4;float4 guide:TEXCOORD5;};
+   struct Stroke {float4 pos:SV_POSITION;float2 uv:TEXCOORD0;float strength:TEXCOORD1; float2 light:TEXCOORD2; float3 rest:TEXCOORD3;};
    Stroke vertexInk(Source s){
     Stroke o;
     float3 normal=s.n;
@@ -134,7 +144,7 @@ Shader "Hidden/CharacterBridge/EdgeResolve" {
     #else
      p.z+=.0000005*p.w;
     #endif
-    o.pos=p;o.uv=s.uv*_CBPenST.xy+_CBPenST.zw;
+    o.pos=p;o.rest=s.rest;o.uv=s.uv*_CBPenST.xy+_CBPenST.zw;
     o.strength=smoothstep(.09,.85,size);
     float3 N=normalize(viewN+float3(0,0,1e-6));
     float3 key=_CBSelfOptions.x>0?mul((float3x3)UNITY_MATRIX_V,_CBSelfLight):float3(-.38,.83,.41);
@@ -145,6 +155,11 @@ Shader "Hidden/CharacterBridge/EdgeResolve" {
    half4 fragmentInk(Stroke i):SV_Target{
     half4 tex=tex2D(_CBStrokeAtlas,i.uv);
     clip(tex.a-_CBPen.w);
+    if(_CBInkSocket.w>.001){
+     float3 q=(i.rest-_CBInkSocket.xyz)/_CBInkSocket.w;
+     float2 orbit=float2((abs(q.x)-1)*1.35,q.y*2.18);
+     i.strength*=max(smoothstep(.89,1.14,length(orbit)),smoothstep(1.1,1.45,abs(q.z)));
+    }
     half3 base=saturate(tex.rgb*_CBPenTint.rgb);
     #ifndef UNITY_COLORSPACE_GAMMA
      base=LinearToGammaSpace(base);
@@ -156,7 +171,11 @@ Shader "Hidden/CharacterBridge/EdgeResolve" {
     #ifndef UNITY_COLORSPACE_GAMMA
      strokeRGB=GammaToLinearSpace(strokeRGB);
     #endif
-    return half4(lerp(strokeRGB,_CBStrokeColor.rgb,max(_Settings.z,1-_CBPen.z))*a,a);
+    half exposure=_CBPenTint.a;
+    #ifndef UNITY_COLORSPACE_GAMMA
+     exposure*=exposure;
+    #endif
+    return half4(lerp(strokeRGB,_CBStrokeColor.rgb,max(_Settings.z,1-_CBPen.z))*a*exposure,a);
    }
    ENDCG
   }

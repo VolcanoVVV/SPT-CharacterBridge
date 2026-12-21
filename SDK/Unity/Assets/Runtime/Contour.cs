@@ -21,6 +21,7 @@ public sealed partial class Portrait {
  // Read material metadata once at registration. Per-frame drawing only binds the cached values.
  struct Pen {
   public Vector4 setup,st;
+  public bool face;
   public Texture atlas;
   public Color tint;
   public static Pen Read(Material m,bool guided){
@@ -43,6 +44,7 @@ public sealed partial class Portrait {
     tint=m.HasProperty("_Color")?m.GetColor("_Color"):Color.white,setup=new Vector4(width,strength,tex?1:0,cutoff)};
   }
  }
+ static readonly int socket=Shader.PropertyToID("_CBInkSocket");
  static readonly int strokeView=Shader.PropertyToID("_CBStrokeViewport"),strokeColor=Shader.PropertyToID("_CBStrokeColor"),
   strokeAtlas=Shader.PropertyToID("_CBStrokeAtlas"),mainAtlas=Shader.PropertyToID("_MainTex");
  public static void SetFoldStyle(float strength,float width,float contrast){
@@ -57,15 +59,19 @@ public sealed partial class Portrait {
   float amount=foldMix*contourParams.x*(1-.85f*Mathf.SmoothStep(0,1,Mathf.Clamp01(nativePixels/1.2f)));
   cmd.SetGlobalVector(strokeColor,new Vector4(dye.r,dye.g,dye.b,amount));
   for(int i=0;i<draw.paint.Length;i++){
-   if(draw.glass!=null&&draw.glass[i])continue;
+   if(draw.protectEyes[i]||draw.glass!=null&&draw.glass[i])continue;
    if(draw.lines!=null&&draw.lines.Contains(i)&&LineStrength>0)continue;
    var pen=draw.pens[i];
    if(pen.setup.y<=0)continue;
+   cmd.SetGlobalVector(socket,pen.face?draw.socketBind:Vector4.zero);
    cmd.SetGlobalVector(penId,pen.setup);cmd.SetGlobalVector(penST,pen.st);
-   cmd.SetGlobalVector(penTint,pen.tint);cmd.SetGlobalTexture(strokeAtlas,pen.atlas);
+   var tint=pen.tint;
+   tint.a=draw.scene.InkExposure;
+   cmd.SetGlobalVector(penTint,tint);cmd.SetGlobalTexture(strokeAtlas,pen.atlas);
    cmd.DrawRenderer(draw.skin,mat,i,1);
   }
   cmd.SetGlobalTexture(strokeAtlas,Texture2D.whiteTexture);
+  cmd.SetGlobalVector(socket,Vector4.zero);
   cmd.SetGlobalVector(strokeView,Vector4.zero);
   cmd.SetGlobalVector(strokeColor,Vector4.zero);
   cmd.SetGlobalVector(penId,Vector4.zero);cmd.SetGlobalVector(penST,Vector4.zero);cmd.SetGlobalVector(penTint,Vector4.zero);

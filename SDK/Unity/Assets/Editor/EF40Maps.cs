@@ -111,7 +111,7 @@ public sealed class EF40Maps : ScriptableObject {
   for(int j=0;j<4;j++)if(!(v.ef40Mix[j]>=0&&v.ef40Mix[j]<=1))throw new InvalidDataException("4.0 参数越界");
   m.SetVector("_EF40Flags",Vector4.zero);m.SetVector("_EF40Mix",Vector4.zero);
   if(!set||s.efSkip){
-   if(!set&&p.slots.Length>0&&p.slots[0]==s)Debug.LogWarning("未找到终末地 4.0 资源表，保留 3.1 渲染 "+p.role);
+   if(!set&&p.slots.Length>0&&p.slots[0]==s)Debug.LogWarning("未找到终末地资源表，使用无查找表的材质响应 "+p.role);
    return;
   }
   if(set.role!=p.role)throw new InvalidDataException("贴图资源表与配方不一致");
@@ -134,7 +134,6 @@ public sealed class EF40Maps : ScriptableObject {
   m.SetVector("_EF40Mix",mix);
  }
  public static void Panel(CBStyleProfile.Look v){
-  v.ef40=v.ef31&&EditorGUILayout.Toggle("4.0 原始资源着色",v.ef40);
   if(!v.ef40)return;
   var names=new[]{"工业材质","皮肤与脸部","发束与虹膜","绒毛层次"};
   for(int i=0;i<4;i++)v.ef40Mix[i]=EditorGUILayout.Slider(names[i],v.ef40Mix[i],0,1);

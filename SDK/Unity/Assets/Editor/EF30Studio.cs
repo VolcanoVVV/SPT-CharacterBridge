@@ -125,8 +125,6 @@ public static class EF30Studio {
    throw new InvalidDataException("请复核输出遮罩或法线贴图色彩空间 "+m.name);
  }
  public static void Panel(Look v){
-  v.ef30=v.ef28&&EditorGUILayout.Toggle("3.0 角色光照",v.ef30);
-  v.ef31=v.ef30&&EditorGUILayout.Toggle("3.1 局部细节",v.ef31);
   if(!v.ef30)return;
   if(v.ef31){
    string[] detail={"鼻影与脸颊分离","发梢渐隐","皮肤投影透光","绒毛轮廓"};

@@ -60,6 +60,10 @@ Shader "CharacterBridge/Portrait" {
   _CBLine ("边缘光响应",Vector)=(3.5,.5,.65,0)
   _CBEnable ("阴影、边缘光和遮罩",Vector)=(0,0,0,0)
   _CBEye ("眼球光学、纵深、光泽和纤维",Vector)=(0,1,1,1)
+  [HideInInspector] [NoScaleOffset] _CBSurfacePoints ("Surface points",2D)="black"{}
+  [HideInInspector] _CBSurfaceGrid ("Surface index",Vector)=(0,0,0,0)
+  [HideInInspector] [NoScaleOffset] _CBRainDrops ("Live drops",2D)="black"{}
+  [HideInInspector] _CBRainState ("Rain clock",Vector)=(0,0,0,0)
   _CBWater ("凝珠、流痕、尺寸和速度", Vector)=(1,1,1,1)
   _CBSilk ("丝绸混合、方向、织纹和拉伸",Vector)=(0,.7,.32,0)
   _CBRainCap ("雨滴冲击、法线、寿命和侧面",Vector)=(0,1,.65,.46)
@@ -270,6 +274,9 @@ Shader "CharacterBridge/Portrait" {
       _CBFeatureRole<2.5?_CBFeatureWeights.y:
       _CBFeatureRole<3.5?_CBFeatureWeights.z:
       _CBFeatureRole<4.5?lerp(_CBFeatureWeights.w,_CBFeatureDetail.x,highlight):_CBFeatureDetail.x;
+    #ifdef CB_ATLAS_BROW
+    value=CBAtlasBrow(i,tex.rgb,value);
+    #endif
     float lateral=_CBFeatureView.x;
     float facing=_CBFeatureView.y;
     float side=(i.rest.x-_CBFeatureView.z)*lateral;

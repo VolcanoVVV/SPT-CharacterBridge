@@ -16,6 +16,10 @@ public sealed class CBStyleWindow:EditorWindow {
  [SerializeField] int lamp;
  static readonly string[] Lamps={"菜单原光","暖光 · 左侧","暖光 · 右侧","冷光 · 右侧","预览摄影棚","日间室外","室内漫反射","夜间弱光"};
  [SerializeField] bool face=true,wet,advanced;
+ [SerializeField] int rainLevel=100,rainView;
+ [SerializeField] float rainSeconds=2;
+ static readonly string[] RainViews={"跟随面部特写开关","衣物","肩部","发丝","腿部","鞋面"};
+ static readonly int[] RainCrops={0,2,6,9,4,5};
  Texture2D preview;
  string message,caption;
  bool error;
@@ -74,21 +78,43 @@ public sealed class CBStyleWindow:EditorWindow {
  }
  void Style(){
   Heading("02    渲染风格");
+  int current=Array.IndexOf(Choices,draft.style.name);
+  if(current<0){
+   EditorGUILayout.HelpBox("原预设不在当前目录中。请选择新的游戏并核对材质，或停用风格。原文件仍保留。",MessageType.Warning);
+   int replacement=EditorGUILayout.Popup("更换预设",-1,Choices);
+   if(replacement>=0){
+    draft.style=CBGameShader.Set(CBStyleProfile.Presets[replacement],draft.style.generation);
+    ClearPreview();
+   }
+   return;
+  }
   var gen=(CBGameShader.Generation)EditorGUILayout.EnumPopup("着色器版本",draft.style.generation);
   if(gen!=draft.style.generation){draft.style=CBGameShader.Set(draft.style,gen);ClearPreview();}
-  int current=Array.IndexOf(Choices,draft.style.name);
-  int selected=EditorGUILayout.Popup("游戏参考",Math.Max(0,current),Choices);
+  int selected=EditorGUILayout.Popup("游戏参考",current,Choices);
   if(selected!=current)draft.style=CBGameShader.Set(CBStyleProfile.Presets[selected],gen);
   var transfer=Field<CBStyleProfile>("从其他预设复制参数",null);
-  if(transfer&&transfer.style!=null)draft.style=transfer.style.Copy();
+  if(transfer&&transfer.style!=null){
+   if(Array.IndexOf(Choices,transfer.style.name)<0){
+    message="不支持该预设，请选择目录内的游戏。";error=true;
+   }else{
+    draft.style=transfer.style.Copy();
+    selected=Array.IndexOf(Choices,draft.style.name);
+    ClearPreview();
+   }
+  }
   var v=draft.style;
   var game=CBGameShader.Key(v);
   if(game!=null)EditorGUILayout.LabelField("独立二代模块",game);
   if(game=="Endfield"){
    EF25Studio.Inspect(v);
+   EF50Studio.Inspect(v);
    if(v.ef25&&GUILayout.Button("生成终末地发束与调色表"))Run(()=>{EF25Studio.Tables(v);ClearPreview();return "已生成反光图和色表";});
   }
   if(game=="WutheringWaves"){
+   if(GUILayout.Button("应用鸣潮 2.5 精修配色并生成色带"))Run(()=>{
+    CBRenderModules.Wave25(v);CBWave25Studio.Palette(v);ClearPreview();
+    return "已更新草稿，保留本模型的锚点与贴图。新模型请按槽烘焙控制图。";
+   });
    CBWave25Studio.Draw(v);
    if(v.wave25&&GUILayout.Button("生成或更新五区色带和调色表"))Run(()=>{
     CBWave25Studio.Palette(v);ClearPreview();return "已更新草稿中的独立色带和调色表。";
@@ -114,9 +140,16 @@ public sealed class CBStyleWindow:EditorWindow {
    v.waveTone.z=EditorGUILayout.Slider("中间调亮度",v.waveTone.z,.65f,1.15f);
    v.waveTone.w=EditorGUILayout.Slider("暗面层次",v.waveTone.w,0,1.5f);
   }
-  if(v.ef42&&EF25Studio.Active(v))EditorGUILayout.LabelField("分区描线","4.2 启用，强度由分区描边控制");else v.artInk=EditorGUILayout.Toggle("分区描线",v.artInk);
+  if(v.ef42&&EF25Studio.Active(v))EditorGUILayout.LabelField("分区描线","强度由分区描边控制");else v.artInk=EditorGUILayout.Toggle("分区描线",v.artInk);
   v.sceneLight=EditorGUILayout.Toggle("场景光照联动",v.sceneLight);
-  if(v.sceneLight)EditorGUILayout.HelpBox("局内响应环境和附近一盏灯。试灯仅影响当前预览。",MessageType.None);
+  if(game!=null){
+   if(v.sceneLight)v.lightModule=(CBRenderModules.Light)EditorGUILayout.EnumPopup("场景响应",v.lightModule);
+   v.rainModule=(CBRenderModules.Rain)EditorGUILayout.EnumPopup("雨水实现",v.rainModule);
+   try{
+    var plan=CBRenderModules.Resolve(v);
+    EditorGUILayout.LabelField("构建选择",plan.game+" / "+plan.light+" / "+plan.rain);
+   }catch(System.IO.InvalidDataException ex){EditorGUILayout.HelpBox(ex.Message,MessageType.Error);}
+  }
   advanced=EditorGUILayout.Foldout(advanced,"微调当前预设",true);
   if(advanced){
    v.light.x=EditorGUILayout.Slider("明暗过渡",v.light.x,.02f,.6f);
@@ -169,6 +202,7 @@ public sealed class CBStyleWindow:EditorWindow {
   }
   if(EF25Studio.Active(v)){
    EF25Studio.InspectSlot(item);
+   if(v.ef50)EF50Studio.InspectSlot(item);
    if(recipe&&!item.efSkip){
     if(GUILayout.Button("烘焙终末地当前槽"))Run(()=>{
      EF25Studio.Bake(CBStyleAssets.Avatar(recipe).GetComponentInChildren<SkinnedMeshRenderer>(true),draft,slot);ClearPreview();return "已处理当前槽，请检查控制图。";
@@ -216,13 +250,14 @@ public sealed class CBStyleWindow:EditorWindow {
   if(recipe&&recipe.rig!=null){
    var id=recipe.rig.id;
    var saved=AssetDatabase.LoadAssetAtPath<CBStyleProfile>(CBStyleCompiler.ProfilePath(id));
-   EditorGUILayout.LabelField("下次构建",saved&&saved.enabledForBuild?saved.style.name+" · "+(CBGameShader.Key(saved.style)??"第一代"):"原渲染路径");
+   EditorGUILayout.LabelField("下次构建",saved&&saved.enabledForBuild?saved.style.name+" · "+(Array.IndexOf(Choices,saved.style.name)<0?"需更换预设":CBGameShader.Key(saved.style)??"第一代"):"原渲染路径");
    if(File.Exists("Assets/Recipes/"+id+"/Private/Toon.shader"))
     EditorGUILayout.HelpBox("此角色有私有着色器。启用后改用通用渲染，私有效果可能不同。原文件保留。",MessageType.Warning);
    if(saved&&saved.enabledForBuild&&GUILayout.Button("停用风格 · 下次构建恢复原渲染"))Run(()=>{
     CBStyleAssets.Disable(recipe);return "已停用。重新构建后生效。";
    });
   }
+  if(draft&&Array.IndexOf(Choices,draft.style.name)<0)return;
   if(!draft){
    EditorGUILayout.HelpBox("选择已构建过的 Recipe.asset，或直接选择导入 Unity 的模型。扫描只会生成草稿。",MessageType.Info);
    return;
@@ -230,6 +265,15 @@ public sealed class CBStyleWindow:EditorWindow {
   if(recipe){
    using(new EditorGUILayout.HorizontalScope()){
     face=GUILayout.Toggle(face,"面部特写");wet=GUILayout.Toggle(wet,"淋雨");
+   }
+   bool rainPreview;
+   try{rainPreview=CBRenderModules.Resolve(draft.style).Anchors;}catch(System.IO.InvalidDataException){return;}
+   if(rainPreview){
+    rainView=EditorGUILayout.Popup("雨水对照取景",rainView,RainViews);
+    if(wet){
+     rainLevel=EditorGUILayout.IntSlider("预览湿润度 (%)",rainLevel,0,100);
+     rainSeconds=EditorGUILayout.Slider("流动时间 (秒)",rainSeconds,0,30);
+    }
    }
    if(EF25Studio.Active(draft.style)||CBGameShader.Key(draft.style)=="WutheringWaves"&&draft.style.wave25){
     EditorGUILayout.LabelField("Bridge 参数回放",wavePreview.label);
@@ -251,7 +295,9 @@ public sealed class CBStyleWindow:EditorWindow {
     ClearPreview();
     CBStyleCompiler.Prepare("Preview",true,draft.style);
     bool wave=EF25Studio.Active(draft.style)||CBGameShader.Key(draft.style)=="WutheringWaves"&&draft.style.wave25;
-    preview=ToonPreview.Render(recipe,angle,face?1:0,wet?100:0,studio:draft,testLight:lamp,
+    int crop=rainPreview&&rainView>0?RainCrops[rainView]:face?1:0;
+    preview=ToonPreview.Render(recipe,angle,crop,wet?(rainPreview?rainLevel:100):0,
+     clock:rainPreview?rainSeconds:2,studio:draft,testLight:lamp,
      path:wave?RenderingPath.DeferredShading:RenderingPath.Forward,wave:wave?wavePreview:null);
     caption=draft.style.name+" · "+(CBGameShader.Key(draft.style)??"第一代")+"   ·   "+angle.ToString("F0")+"°  "+Lamps[lamp];
     return "预览仅使用材质副本。修改参数后请刷新。";

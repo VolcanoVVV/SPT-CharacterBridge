@@ -11,23 +11,19 @@ public static class CBGameShader {
  public static string Key(Look look){
   if(look==null||look.generation==Generation.Legacy)return null;
   if(look.generation!=Generation.Second)throw new InvalidDataException("不支持的渲染版本");
-  switch(look.name){
+  return GameKey(look.name);
+ }
+ internal static bool Supports(string key)=>CBStyleProfile.Presets.Any(p=>GameKey(p.name)==key);
+ static string GameKey(string name){
+  switch(name){
    case "经典卡通/原神":return "Genshin";
    case "经典卡通/崩坏3":return "Honkai3";
    case "精细卡通/崩坏：星穹铁道":return "StarRail";
-   case "精细卡通/赛马娘":return "UmaMusume";
-   case "精细卡通/学园偶像大师":return "Gakumas";
    case "风格化卡通/绝区零":return "Zenless";
-   case "风格化卡通/蓝色星原":return "Promilia";
    case "混合光照/鸣潮":return "WutheringWaves";
    case "混合光照/明日方舟：终末地":return "Endfield";
-   case "混合光照/少女前线2":return "GirlsFrontline2";
    case "混合光照/异环":return "Neverness";
-   case "动漫材质/战双帕弥什":return "Punishing";
-   case "动漫材质/尘白禁区":return "Snowbreak";
-   case "动漫材质/无限暖暖":return "InfinityNikki";
-   case "柔和写实/恋与深空":return "LoveDeepspace";
-   default:throw new InvalidDataException("未知二代游戏预设 "+look.name);
+   default:throw new InvalidDataException("未知或已停用的游戏预设 "+name);
   }
  }
  // Only used on new plans. Existing explicit assignments take precedence.
@@ -45,7 +41,13 @@ public static class CBGameShader {
  public static Look Set(Look look,Generation generation){
   var copy=look.Copy();
   copy.generation=generation;
+  if(generation==Generation.Legacy){
+   copy.ef50=false;
+   copy.rainModule=CBRenderModules.Rain.Recipe;
+   copy.lightModule=CBRenderModules.Light.StyleV2;
+  }
   if(generation==Generation.Second){
+   if(Key(copy)=="Endfield"&&!copy.ef25)EF25Studio.Enable43(copy);
    if(Key(copy)=="StarRail")copy.artInk=true;
    // A new default is applied only on explicit migration or preset selection.
    if(copy.name=="混合光照/鸣潮" && copy.waveTone==CBStyleProfile.Presets.Single(v=>v.name==copy.name).waveTone)

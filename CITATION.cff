@@ -5,6 +5,8 @@ type: software
 authors:
   - name: "VolcanoVVV"
     website: "https://github.com/VolcanoVVV"
-version: "0.8.68.3"
+  - name: "SakurabaMio"
+    website: "https://github.com/SakurabaMio"
+version: "0.8.68.18"
 license: GPL-3.0-only
 repository-code: "https://github.com/VolcanoVVV/SPT-CharacterBridge"

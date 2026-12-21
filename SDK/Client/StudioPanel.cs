@@ -26,7 +26,7 @@ internal sealed class StudioPanel:IDisposable {
     new Plugin.ConfigurationManagerAttributes{Browsable=true,Category="角色工坊",DispName="工坊快捷键",Order=100}));
  }
  const string Common="通用设置", All="全部";
- static readonly string[] CommonOrder={"基础","界面","身体适配","动作","动作镜头","动作视线","动作仓库","动作音频","联机跟跳","渲染","外轮廓","环境光照","场景切换","预览摄影棚","日间室外","室内与夜间","装备适配","装备渲染","优化","诊断"};
+ static readonly string[] CommonOrder={"基础","界面","身体适配","动作","动作镜头","动作视线","动作仓库","动作音频","语音口型","联机跟跳","渲染","外轮廓","环境光照","场景切换","预览摄影棚","日间室外","室内与夜间","装备适配","装备显示","装备渲染","优化","诊断"};
  sealed class Row {
   public Action clearFace;
   public ConfigEntryBase entry;
@@ -38,7 +38,7 @@ internal sealed class StudioPanel:IDisposable {
  }
  readonly ConfigFile cfg;
  readonly ConfigEntry<float> alpha,zoom,anchorX,anchorY;
- readonly ConfigEntry<bool> background;
+ readonly ConfigEntry<bool> background,keepSearch;
  internal bool AllowBackground=>background.Value;
  internal bool Typing=>Editing||searchFocused;
  bool searchFocused;
@@ -59,18 +59,13 @@ internal sealed class StudioPanel:IDisposable {
  Rect numberArea;
  Row editing,binding,sliding;
  bool closing,dirty,onlyChanged,dragWindow,dragBar,dragSide,focusNumber,clearFocus,alphaDrag;
- internal string SelectedRole=>page==Common?null:page;
- internal string SwitchText,SwitchHelp;
- internal bool CanSwitch;
- internal Action<string> SwitchRole;
- internal void MarkActive(string name)=>active=name;
  float phase,slide,scroll,goal,navScroll,navGoal,barOffset,saveIn;
  Vector2 anchor=new Vector2(.5f,.5f),grab;
  Matrix4x4 zoomMatrix;
  bool zoomDrag;
  Font font;
  GUIStyle label,field;
- public bool EditingRole(string label)=>!closing&&page==label;
+ public bool EditingRole(string label)=>!closing&&!choosing&&page==label;
  public bool Editing=>binding!=null||editing!=null;
  public bool Visible=>!closing||phase>0;
  static readonly CultureInfo Invariant=CultureInfo.InvariantCulture;
@@ -85,13 +80,16 @@ internal sealed class StudioPanel:IDisposable {
    "按屏幕可用空间记住工坊位置，双击标题栏居中。",new AcceptableValueRange<float>(0,1),
    new Plugin.ConfigurationManagerAttributes()));
   anchorX=Position("工坊横向位置");anchorY=Position("工坊纵向位置");
+  keepSearch=cfg.Bind("界面","切换板块保留搜索",false,new ConfigDescription(
+   "保留工坊当前搜索词，切换角色、通用设置和分组时沿用。只保存开关，搜索词不写入配置。",null,
+   new Plugin.ConfigurationManagerAttributes()));
   background=cfg.Bind("界面","工坊外操作",true,new ConfigDescription(
    "允许在菜单和库存中拖动模型、操作面板外的界面。战局操作仍会被拦截。",null,
    new Plugin.ConfigurationManagerAttributes()));
  }
  public void Open(string current){
   mini=false;anchor=new Vector2(ValidAnchor(anchorX.Value),ValidAnchor(anchorY.Value));
-  active=current;closing=false;phase=0;navGoal=navScroll=0;known=-1;
+  choosing=false;active=current;closing=false;phase=0;navGoal=navScroll=0;known=-1;
   Refresh();
   SelectPage(pages.Contains(current)?current:Common);
  }
@@ -121,7 +119,7 @@ internal sealed class StudioPanel:IDisposable {
  }
  void SelectPage(string name){
   if(page!=name){CanSwitch=false;SwitchText=SwitchHelp=null;}
-  page=name;group=All;tabStart=0;tabHistory.Clear();search="";onlyChanged=false;clearFocus=true;CancelInput();Rebuild();
+  page=name;group=All;tabStart=0;tabHistory.Clear();if(!keepSearch.Value)search="";onlyChanged=false;clearFocus=true;CancelInput();Rebuild();
  }
  void Rebuild(){
   groups.Clear();groups.Add(All);
@@ -368,6 +366,90 @@ internal sealed class StudioPanel:IDisposable {
   if(nav){navGoal=target;navScroll=Mathf.Clamp(navScroll,0,limit);}
   else{goal=target;scroll=Mathf.Clamp(scroll,0,limit);}
  }
+ // The wardrobe belongs to the menu, not the settings index. A role
+ // settings tab can be inspected without applying its outfit.
+ internal sealed class Closet {
+  public sealed class Entry {
+   public string id,label,reason;
+   public bool current;
+  }
+  public readonly List<Entry> rows=new List<Entry>();
+  public Action refresh;
+  public Action<string> apply;
+  public ConfigEntry<bool> all,worn,nativeHead;
+  public ConfigEntry<bool>[] slots;
+  public string[] names;
+  public string message;
+  public bool busy;
+ }
+ internal string SelectedRole=>choosing||page==Common?null:page;
+ internal string SwitchText,SwitchHelp;
+ internal bool CanSwitch;
+ internal Action<string> SwitchRole;
+ internal void MarkActive(string name)=>active=name;
+ internal Closet closet;
+ internal bool choosing;
+ int outfitPage;
+ internal void Chosen(string label){
+  active=label;
+  if(choosing&&pages.Contains(label))SelectPage(label);
+ }
+ void ShowCloset(float x,float width){
+  const int perPage=6;
+  help="只影响本机外观。装备仍在原槽位，手持武器、第一人称和其他玩家不受影响。";
+  Text(R(x,15,width-180,36),"切换角色 / 显示装备",White,22,TextAnchor.MiddleLeft,true);
+  if(Button(R(x+width-142,16,94,33),"返回设置")){choosing=false;CancelInput();}
+  if(Button(R(x+width-38,16,38,33),"×"))Close();
+  Text(R(x,54,width-114,28),closet.message??"",Mint,14);
+  if(Button(R(x+width-103,54,103,28),"刷新列表")&&!closet.busy)closet.refresh?.Invoke();
+  Text(R(x,88,width,23),"整套替换头部、上衣、手套和下装，保留语音与装备。",Soft,13);
+  int count=closet.rows.Count,last=Math.Max(0,(count-1)/perPage);
+  outfitPage=Mathf.Clamp(outfitPage,0,last);
+  if(ev.type==EventType.ScrollWheel&&Over(R(x,112,width,296))){
+   outfitPage=Mathf.Clamp(outfitPage+Math.Sign(ev.delta.y),0,last);ev.Use();
+  }
+  for(int j=0;j<perPage&&outfitPage*perPage+j<count;j++){
+   var item=closet.rows[outfitPage*perPage+j];float y=119+j*47;
+   bool ok=!closet.busy&&string.IsNullOrEmpty(item.reason);
+   var row=R(x,y,width,41);
+   Box(row,item.current?Active:Over(row)&&ok?Hover:Card,7);
+   bool showId=item.id!=item.label;
+   Text(R(x+15,y,width-231,showId?23:41),item.label,item.current?Mint:White,15,TextAnchor.MiddleLeft,true);
+   if(showId)Text(R(x+15,y+21,width-231,17),item.id,Soft,12);
+   if(item.current&&!closet.busy)Text(R(x+width-213,y,88,41),"当前角色",Mint,13,TextAnchor.MiddleRight);
+   if(!ok)Text(R(x+width-196,y,181,41),closet.busy?"请稍候":item.reason,Soft,13,TextAnchor.MiddleRight);
+   else if(Button(R(x+width-106,y+5,98,31),item.current?"刷新预览":"整套换上",!item.current))closet.apply?.Invoke(item.id);
+  }
+  if(count==0)Text(R(x,159,width,42),"尚未载入角色包",Soft,15,TextAnchor.MiddleCenter);
+  Text(R(x,404,260,31),"共 "+count+" 套     ·     第 "+(outfitPage+1)+" / "+(last+1)+" 页",Soft,13);
+  if(last>0){
+   if(Button(R(x+width-174,403,82,31),"上一页")&&outfitPage>0)outfitPage--;
+   if(Button(R(x+width-82,403,82,31),"下一页")&&outfitPage<last)outfitPage++;
+  }
+  Box(R(x,447,width,1),Track,0);
+  bool hide=closet.all.Value,worn=closet.worn.Value&&!hide;
+  if(Button(R(x+width-414,461,131,35),worn?"恢复分项设置":"装备幻化",worn)){
+   Set(closet.all,false);Set(closet.worn,!worn);
+  }
+  Text(R(x,461,290,36),"装备显示",White,18,TextAnchor.MiddleLeft,true);
+  if(Button(R(x+width-274,461,122,35),"全部显示")){
+   Set(closet.all,false);Set(closet.worn,false);foreach(var slot in closet.slots)Set(slot,false);
+  }
+  if(Button(R(x+width-143,461,143,35),hide?"取消全部隐藏":"一键隐藏装备",true))Set(closet.all,!hide);
+  Text(R(x,499,width,26),hide?"已隐藏全部装备。再次点击恢复分项设置，点击部位也可单独显示。" :worn?"仅隐藏穿戴，保留武器。再次点击恢复分项设置。":"点击部位切换显示状态，设置会自动保存。",Soft,13);
+  float cell=(width+9)/4;
+  for(int j=0;j<closet.slots.Length;j++){
+   var setting=closet.slots[j];
+   bool hidden=OutfitPolicy.Hidden(hide,worn,j,setting.Value);
+   if(Button(R(x+(j%4)*cell,532+(j/4)*39,cell-9,32),closet.names[j]+(hidden?"  ·  隐藏":"  ·  显示"),!hidden)){
+    if(hide||worn){
+     for(int i=0;i<closet.slots.Length;i++)Set(closet.slots[i],OutfitPolicy.Hidden(hide,worn,i,false));
+     Set(closet.all,false);Set(closet.worn,false);
+    }
+    Set(setting,!hidden);
+   }
+  }
+ }
  void Sidebar(float h){
   const float w=208;
   Box(R(0,0,w,h),Rail,12);
@@ -376,7 +458,7 @@ internal sealed class StudioPanel:IDisposable {
   Text(R(64,16,139,28),"角色工坊",White,19,TextAnchor.MiddleLeft,true);
   Text(R(64,42,139,17),"CHARACTER BRIDGE",Soft,10);
   bool showSwitch=SelectedRole!=null&&SwitchRole!=null;
-  float height=h-268-(showSwitch?42:0);
+  float height=h-(closet==null?268:306)-(showSwitch?42:0);
   var viewport=R(9,74,w-14,height);
   ScrollBar(viewport,pages.Count*43+38,true);
   GUI.BeginGroup(viewport);
@@ -388,23 +470,27 @@ internal sealed class StudioPanel:IDisposable {
     }
     if(y+40>=0&&y<height){
      Rect r=R(2,y,w-29,38);
-     bool chosen=page==name;
+     bool chosen=!choosing&&page==name;
      if(chosen||Over(r))Box(r,chosen?Active:Hover,7);
      if(chosen)Box(R(r.x,y+9,3,20),Mint,2,true);
      Text(R(15,y,124,38),name,chosen?Mint:White,15,TextAnchor.MiddleLeft,chosen);
      if(name==active)Box(R(129,y+16,6,6),Mint,3,true);
      Text(R(139,y,29,38),counts.TryGetValue(name,out int n)?n.ToString():"0",chosen?Mint:Soft,12,TextAnchor.MiddleRight);
-     if(Hit(r))SelectPage(name);
+     if(Hit(r)){choosing=false;SelectPage(name);}
     }
     y+=43;
    }
   }finally{GUI.EndGroup();}
   if(showSwitch){
-   var button=R(18,h-226,w-36,33);
+   var button=R(18,h-(closet==null?226:264),w-36,33);
    Box(button,CanSwitch?Mint:page==active?Active:Card,6,CanSwitch);
    Text(button,SwitchText??"检查中…",CanSwitch?Ink:page==active?Mint:Soft,14,TextAnchor.MiddleCenter,true);
    if(Over(button))help=SwitchHelp;
    if(CanSwitch&&Hit(button))SwitchRole(page);
+  }
+  if(closet!=null&&Button(R(18,h-222,w-36,31),choosing?"返回设置":"切换角色 / 显示装备",true)){
+   CommitNumber();CancelInput();clearFocus=true;choosing=!choosing;
+   if(choosing){outfitPage=0;closet.refresh?.Invoke();}
   }
   var pass=R(18,h-184,w-36,31);
   if(Button(pass,AllowBackground?"面板外操作   开":"面板外操作   关",AllowBackground))Set(background,!AllowBackground);
@@ -429,7 +515,10 @@ internal sealed class StudioPanel:IDisposable {
   Bar(bar,Mathf.InverseLerp(.28f,1,alpha.Value));
  }
  float Header(float x,float w){
-  var searchBox=R(x+w-365,21,212,34);
+  var searchBox=R(x+w-365,21,153,34);
+  var pin=R(x+w-206,21,57,34);
+  if(Button(pin,"保留",keepSearch.Value))Set(keepSearch,!keepSearch.Value);
+  if(Over(pin))help="切换角色或板块时保留搜索词。点击 × 或按 Esc 清空。";
   Text(R(x,14,w-530,45),page,White,22,TextAnchor.MiddleLeft,true);
   if(Button(R(x+w-519,21,65,34),"收起")){
    CancelInput();miniAnchor=anchor;mini=true;
@@ -437,11 +526,11 @@ internal sealed class StudioPanel:IDisposable {
   if(Button(R(x+w-445,21,67,34),"居中"))Place(new Vector2(.5f,.5f));
   Box(searchBox,Card,7);
   GUI.SetNextControlName("CB.Studio.Search");
-  var q=GUI.TextField(R(searchBox.x+6,21,176,34),search,56,field);
+  var q=GUI.TextField(R(searchBox.x+6,21,searchBox.width-36,34),search,56,field);
   if(find){GUI.FocusControl("CB.Studio.Search");find=false;}
   searchFocused=GUI.GetNameOfFocusedControl()=="CB.Studio.Search";
   if(search.Length==0&&GUI.GetNameOfFocusedControl()!="CB.Studio.Search")
-   Text(R(searchBox.x+12,21,173,34),"搜索当前页面    Ctrl+F",Soft,14);
+   Text(R(searchBox.x+10,21,138,34),"搜索    Ctrl+F",Soft,14);
   if(search.Length!=0&&Button(R(searchBox.xMax-29,25,25,26),"×"))q="";
   if(q!=search){search=q;group=All;tabStart=0;tabHistory.Clear();Filter();}
   if(Button(R(x+w-141,21,91,34),"只看已改",onlyChanged)){onlyChanged=!onlyChanged;Filter();}
@@ -528,10 +617,11 @@ internal sealed class StudioPanel:IDisposable {
   if(clearFocus){GUI.FocusControl(null);clearFocus=false;}
   if(binding!=null)CaptureKey();
   if(!closing&&ev.type==EventType.KeyDown&&ev.control&&ev.keyCode==KeyCode.F){
-   CommitNumber();mini=false;find=true;ev.Use();
+   CommitNumber();mini=false;choosing=false;find=true;ev.Use();
   }
   if(ev.type==EventType.KeyDown&&ev.keyCode==KeyCode.Escape){
    if(editing!=null){editing=null;clearFocus=true;}
+   else if(choosing)choosing=false;
    else if(search.Length>0){search="";Filter();clearFocus=true;}
    else Close();
    ev.Use();
@@ -570,8 +660,11 @@ internal sealed class StudioPanel:IDisposable {
    Box(R(0,0,w,h),Background,13);
    Sidebar(h);
    float x=230,width=w-x-21;
-   float top=Header(x,width);
-   Rows(R(x,top,width,h-top-59));
+   if(choosing)ShowCloset(x,width);
+   else{
+    float top=Header(x,width);
+    Rows(R(x,top,width,h-top-59));
+   }
    Box(R(x,h-56,width,1),Track,0);
    var corner=R(w-32,h-32,32,32);
    if(Over(corner)||resize)help="拖动右下角调整大小，双击标题栏恢复默认大小和位置。";

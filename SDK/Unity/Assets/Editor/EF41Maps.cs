@@ -170,7 +170,6 @@ public sealed class EF41Maps : ScriptableObject {
   m.SetVector("_EF41Mix",mix);
  }
  public static void Panel(Look v){
-  v.ef41=v.ef40&&EditorGUILayout.Toggle("4.1 刘海与发梢",v.ef41);
   if(!v.ef41)return;
   var labels=new[]{"发束透光","发梢与轮廓","柔化高光","接触与投影"};
   for(int i=0;i<4;i++)v.ef41Mix[i]=EditorGUILayout.Slider(labels[i],v.ef41Mix[i],0,1);

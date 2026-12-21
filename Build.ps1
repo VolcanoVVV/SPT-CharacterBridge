@@ -47,6 +47,8 @@ try {
     if ($FikaDll) {
         Copy-Item -LiteralPath 'SDK/Fika/bin/Release/netstandard2.1/CharacterBridge.Fika.dll' -Destination $stage -Force
     }
+    . ./SDK/Tools/CBLicenses.ps1
+    Copy-CbNotices (Join-Path $PSScriptRoot 'SDK/Stage')
     Write-Host 'Build complete. No files were installed into the game.'
 }
 finally { Pop-Location }

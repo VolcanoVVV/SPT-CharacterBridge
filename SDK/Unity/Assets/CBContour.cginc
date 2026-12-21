@@ -1,4 +1,5 @@
 #include "UnityCG.cginc"
+#include "Assets/CBStyles/SceneResponse.cginc"
 sampler2D _MainTex;
 float4 _CBStyleSwitch,_CBLineColor,_CBEyeWindow,_CBVeilUV;
 #define CB_FEATURE_CONTOUR 1
@@ -6,7 +7,7 @@ float4 _CBStyleSwitch,_CBLineColor,_CBEyeWindow,_CBVeilUV;
 float _CBPortraitFade;
 float4 _CBMmd,_CBTint,_CBEdge;
 struct LineIn {float4 vertex:POSITION;float3 normal:NORMAL;float2 uv:TEXCOORD0;float4 rest:TEXCOORD4;};
-struct LineOut {float4 pos:SV_POSITION;float2 uv:TEXCOORD0;float3 rest:TEXCOORD1;};
+struct LineOut {float4 pos:SV_POSITION;float2 uv:TEXCOORD0;float3 rest:TEXCOORD1;float3 wp:TEXCOORD2;float3 wn:TEXCOORD3;};
 LineOut lineVert(LineIn v){
  LineOut o;
  o.pos=UnityObjectToClipPos(v.vertex);
@@ -14,6 +15,7 @@ LineOut lineVert(LineIn v){
  float2 dir=n.xy*rsqrt(max(dot(n.xy,n.xy),.004));
  float width=_CBEdge.w*_CBLineColor.w*lerp(1,_CBStyleSwitch.z,_CBStyleSwitch.x);
  o.pos.xy+=dir*(2*width*o.pos.w)/_ScreenParams.xy;
+ o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;o.wn=UnityObjectToWorldNormal(v.normal);
  o.uv=v.uv;o.rest=v.rest.xyz;
  return o;
 }
@@ -33,5 +35,5 @@ half4 lineFrag(LineOut i):SV_Target{
  #ifndef UNITY_COLORSPACE_GAMMA
  dye=GammaToLinearSpace(dye);
  #endif
- return half4(tex.rgb*dye*alpha,alpha);
+ return CBSceneInk(half4(tex.rgb*dye*alpha,alpha),i.wp,i.wn);
 }

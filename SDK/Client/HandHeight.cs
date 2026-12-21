@@ -97,9 +97,9 @@ public sealed partial class Plugin {
   return animator&&animator.isInitialized?animator.GetInteger(PlayerAnimator.WEAPON_TYPE):-1;
  }
  void UpdateBodyPose(Rig rig){
-  if(!layers.TryGetValue(rig,out var layer)){rig.UpdatePose();return;}
+  if(!layers.TryGetValue(rig,out var layer)){rig.UpdatePose(0);return;}
   layer.scaledItem=null;layer.heldController=null;layer.leftVisual=null;
-  if(!ExternalView(rig,layer)){rig.UpdatePose();return;}
+  if(!ExternalView(rig,layer)){rig.UpdatePose(0);return;}
   // Resolve the visual even when item scaling is disabled or the span is standard.
   if(layer.view.ActionId==0&&!layer.view.BodyAction&&(handHeight.Value>0||gunScale.Value>0||layer.pack.bindings.hands["palm"]>0)){
    if(!rig.Preview)layer.leftVisual=LeftVisual(layer.actor);
@@ -118,7 +118,7 @@ public sealed partial class Plugin {
     bool resize=rig.Preview?(type==0||type==1):layer.heldController is Player.FirearmController;
     float size=rig.ArmRatio<1&&resize?gunScale.Value:0;
     int tier=rig.Preview?0:cull.Value&&!rig.Skin.isVisible?2:(int)layer.detail.Tier;
-    float dt=rig.Preview?Time.unscaledDeltaTime:Time.deltaTime;
+    float dt=CharacterDetail.PresentationDelta(rig.Preview,rig.Preview?Time.unscaledDeltaTime:Time.deltaTime);
     float height=motion==HoldMotion.Shared&&!resize&&!rig.Preview?0:handHeight.Value;
     if(motion!=HoldMotion.Released&&motion!=HoldMotion.World)layer.scaledItem=visual;
     if(layer.leftVisual&&motion==HoldMotion.Firearm)motion=HoldMotion.Interact;
@@ -144,7 +144,8 @@ public sealed partial class Plugin {
   if(!layer.view.BodyAction&&fitWearables.Value&&free){
    var fit=layer.pack.bindings.equipment;
    rig.UpdateRelaxedPose(handHeight.Value,fit["arms"],fit["clearance"]*.001f+(layer.wear?.ArmRoom??0));
-  }else rig.UpdatePose(handHeight.Value,0);
+  }else if(!layer.view.BodyAction&&free)rig.UpdateRelaxedPose(handHeight.Value,0,0);
+  else rig.UpdatePose(handHeight.Value,0);
  }
  static Transform CurrentVisual(Rig rig,Layer layer){
   if(rig.Preview)return PreviewItem(rig,layer);

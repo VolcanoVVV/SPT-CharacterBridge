@@ -7,6 +7,7 @@ public sealed partial class Portrait {
  public enum Vision { Visible, Night, Thermal }
  static Material receiver;
  static readonly int ThermalAtlas=Shader.PropertyToID("_CBThermalAtlas"),ThermalST=Shader.PropertyToID("_CBThermalST");
+ static readonly int Visibility=Shader.PropertyToID("_CBSceneVisibility");
  static readonly int State=Shader.PropertyToID("_CBSceneState"),Receiver=Shader.PropertyToID("_CBReceiver"),
   FootL=Shader.PropertyToID("_CBSceneLeft"),FootR=Shader.PropertyToID("_CBSceneRight"),
   AmbientTop=Shader.PropertyToID("_CBSceneSky"),AmbientBase=Shader.PropertyToID("_CBSceneFloor"),
@@ -93,6 +94,7 @@ public sealed partial class Portrait {
   readonly float[] nextTest=new float[Count];
   int size;
   float refresh=-1;
+  Vector3 lastCenter;
   public void Reset(){size=0;refresh=-1;}
   static float Score(Vector3 pt,Vector3 source,Vector3 dir,float cone,float invRange){
    var d=pt-source;float sq=d.sqrMagnitude,r=sq*invRange;
@@ -139,7 +141,9 @@ public sealed partial class Portrait {
     lastPos[size]=src;target[size]=hits[j]-center;
     current[size]=l;nextTest[size]=now+.075f;size++;
    }
-   refresh=now+(s.distance<12?.046f:.15f);
+   // Refresh a close beam more often. Reuse the bounded shortlist on
+   // additional cameras and glass passes. Light pose and power are live.
+   refresh=now+(s.distance<12?.022f:.15f);
   }
   public void EyeSource(Surface s,int count,ref Vector3 key,ref Color tint,ref float level,out float beam){
    beam=0;
@@ -164,7 +168,9 @@ public sealed partial class Portrait {
   }
   public int Write(CommandBuffer cb,Surface s,Vector3 center,int layer,float now,float gain){
    if(gain<=0||s.distance>=40){Reset();return 0;}
-   if(now>=refresh||now<refresh-.2f)Select(s,center,layer,now);
+   if(now>=refresh||now<refresh-.2f||(lastCenter-center).sqrMagnitude>.0225f){
+    Select(s,center,layer,now);lastCenter=center;
+   }
    int count=0;
    for(int i=0;i<size;i++){
     var l=current[i];

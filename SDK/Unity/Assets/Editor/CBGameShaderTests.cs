@@ -44,15 +44,19 @@ public static class CBGameShaderTests {
   }finally{Object.DestroyImmediate(input);Object.DestroyImmediate(mesh);}
  }
  [MenuItem("CharacterBridge/检查工具/二代游戏着色器矩阵")]
- public static void Matrix(){
+ public static void Matrix(){MatrixImpl(false);}
+ public static void RainMatrix(){CBRenderModuleTests.Run();MatrixImpl(true);}
+ public static void ActorRainMatrix(){CBRenderModuleTests.Run();MatrixImpl(true,true);}
+ static void MatrixImpl(bool rain,bool actor=false){
   CBStyleTests.CheckStudio();CheckMaps();
   var games=new HashSet<string>();
   int pairs=0;
-  string folder="Assets/CBGenerated/Matrix/";
+  string folder=actor?"Assets/CBGenerated/ActorRainMatrix/":rain?"Assets/CBGenerated/RainMatrix/":"Assets/CBGenerated/Matrix/";
   Directory.CreateDirectory(folder);AssetDatabase.Refresh();
   foreach(var original in CBStyleProfile.Presets){
    Require(CBGameShader.Key(original)==null,"mutated legacy "+original.name);
    var v=CBGameShader.Set(original,CBGameShader.Generation.Second);
+   if(rain)v.rainModule=actor?CBRenderModules.Rain.Actor:CBRenderModules.Rain.SharedV2;
    var key=CBGameShader.Key(v);
    Require(games.Add(key),"duplicate "+key);
    foreach(bool scene in new[]{true,false}){
@@ -64,15 +68,24 @@ public static class CBGameShaderTests {
      var prefix="Hidden/CBMatrix/"+name+"/";
      string src=CBStyleCompiler.ShaderSource(file,prefix,false,v);
      Require(src.Contains("#define CB_GAME_"+key+" 1"),"missing specialization "+key);
-     Require(!CBStyleCompiler.ShaderSource(file,prefix,false,original).Contains("CB_GENERATION_TWO"),"legacy leak");
+     // Retired Endfield can still be inspected through the legacy draft.
+     Require(!CBStyleCompiler.ShaderSource(file,prefix,original.endfield,original).Contains("CB_GENERATION_TWO"),"legacy leak");
      Require(src.Contains("#define CB_STUDIO_SCENE ")==(scene&&file=="Portrait"),"scene variant "+key);
      if(!File.Exists(path)||File.ReadAllText(path)!=src)File.WriteAllText(path,src);
      AssetDatabase.ImportAsset(path,ImportAssetOptions.ForceSynchronousImport);
      var shader=AssetDatabase.LoadAssetAtPath<Shader>(path);
      int passCount=Compile(shader,key);
      var legacy=AssetDatabase.LoadAssetAtPath<Shader>("Assets/"+file+".shader");
-     Require(passCount==legacy.passCount,"pass count changed: "+name);
-     for(int i=0;i<passCount;i++)Require(legacy.FindPassTagValue(i,new UnityEngine.Rendering.ShaderTagId("LightMode")).Equals(shader.FindPassTagValue(i,new UnityEngine.Rendering.ShaderTagId("LightMode"))),"light mode: "+name);
+     bool shell=key=="Endfield"&&file=="Portrait";
+     Require(passCount==legacy.passCount+(shell?1:0),"pass count changed: "+name);
+     var check=new Material(shader);
+     int extra=check.FindPass("FibreShell");
+     Object.DestroyImmediate(check);
+     Require(shell==(extra>=0),"shell pass: "+name);
+     for(int i=0;i<legacy.passCount;i++){
+      var tag=new UnityEngine.Rendering.ShaderTagId("LightMode");
+      Require(legacy.FindPassTagValue(i,tag).Equals(shader.FindPassTagValue(shell&&i>=extra?i+1:i,tag)),"light mode: "+name);
+     }
      Debug.Log("CB2 SHADER "+name+" passes="+passCount);
     }
     pairs++;

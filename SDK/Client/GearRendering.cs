@@ -23,7 +23,8 @@ public sealed partial class Portrait {
   var dir=sun?-sun.transform.forward:Vector3.up;
   float day=LightingRig.Day(zenith,sun?sun.intensity:0,dir.y,sky.grayscale);
   return new GearPass.Frame{direction=dir,color=Color.Lerp(new Color(.73f,.8f,1),Color.white,day),
-   energy=Mathf.Clamp01(.04f+.43f*day+.25f*sky.grayscale)};
+   energy=Mathf.Clamp01(.04f+.43f*day+.25f*sky.grayscale)*
+    (rig!=null&&rig.sceneResponse?LightingRig.GearVisibility(sky.grayscale+(sun?sun.intensity*sun.color.maxColorComponent:0)):1)};
  }
  static readonly LightingRig fallbackStudio=new LightingRig();
 }
@@ -36,8 +37,8 @@ public sealed partial class Plugin {
  ConfigEntry<string> gearMode,gearStyle;
  ConfigEntry<bool> gearFP,gearTP,gearWear,gearGuns,gearDye,gearLogs;
  ConfigEntry<float> gearDistance,gearBudget,gearLight,gearFill,gearSpec,gearRim,gearInk,gearWidth,gearEnv,gearDetail,gearMix,gearTint;
- static readonly string[] styleKeys={"","Neutral","WutheringWaves","StarRail","Genshin","Zenless","Endfield","GirlsFrontline2","Honkai3","Gakumas","InfinityNikki","LoveDeepspace","Neverness","Promilia","Punishing","Snowbreak","UmaMusume"};
- static readonly string[] styleLabels={"跟随角色","通用","鸣潮","崩坏星穹铁道","原神","绝区零","终末地","少女前线2","崩坏3","学园偶像大师","无限暖暖","恋与深空","异环","蓝色星原","战双帕弥什","尘白禁区","赛马娘"};
+ static readonly string[] styleKeys={"","Neutral","WutheringWaves","StarRail","Genshin","Zenless","Endfield","Honkai3","Neverness"};
+ static readonly string[] styleLabels={"跟随角色","通用","鸣潮","崩坏星穹铁道","原神","绝区零","终末地","崩坏3","异环"};
  void SetupGear(){
   const string sec="装备渲染";
   ConfigEntry<float> Knob(string key,float value,float max,string help,float min=0)=>General(sec,key,value,new ConfigDescription(help,new AcceptableValueRange<float>(min,max)));

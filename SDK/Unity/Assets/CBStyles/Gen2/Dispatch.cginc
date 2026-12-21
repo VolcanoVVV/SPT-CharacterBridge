@@ -11,30 +11,14 @@
  #include "Honkai3.cginc"
 #elif defined(CB_GAME_StarRail)
  #include "StarRail.cginc"
-#elif defined(CB_GAME_UmaMusume)
- #include "UmaMusume.cginc"
-#elif defined(CB_GAME_Gakumas)
- #include "Gakumas.cginc"
 #elif defined(CB_GAME_Zenless)
  #include "Zenless.cginc"
-#elif defined(CB_GAME_Promilia)
- #include "Promilia.cginc"
 #elif defined(CB_GAME_WutheringWaves)
  #include "WutheringWaves.cginc"
 #elif defined(CB_GAME_Endfield)
  #include "Endfield.cginc"
-#elif defined(CB_GAME_GirlsFrontline2)
- #include "GirlsFrontline2.cginc"
 #elif defined(CB_GAME_Neverness)
  #include "Neverness.cginc"
-#elif defined(CB_GAME_Punishing)
- #include "Punishing.cginc"
-#elif defined(CB_GAME_Snowbreak)
- #include "Snowbreak.cginc"
-#elif defined(CB_GAME_InfinityNikki)
- #include "InfinityNikki.cginc"
-#elif defined(CB_GAME_LoveDeepspace)
- #include "LoveDeepspace.cginc"
 #else
  #error Unknown character shading module
 #endif

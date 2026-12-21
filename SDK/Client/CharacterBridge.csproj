@@ -5,7 +5,7 @@
     <LangVersion>latest</LangVersion>
     <GameDir Condition="'$(GameDir)'==''">$(CB_GAME)</GameDir>
     <Managed>$(GameDir)\EscapeFromTarkov_Data\Managed</Managed>
-    <Version>0.8.68.3</Version>
+    <Version>0.8.68.18</Version>
     <DefineConstants>$(DefineConstants);CB_CLIENT</DefineConstants>
     <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/..'))=/_/Bridge</PathMap>
     <NuGetAudit>false</NuGetAudit>
@@ -19,6 +19,7 @@
     <EmbeddedResource Include="Resources/characterbridge-scene.bundle" LogicalName="CharacterBridge.Scene.bundle" />
     <EmbeddedResource Include="Resources/characterbridge-edge.bundle" LogicalName="CharacterBridge.Edge.bundle" />
     <EmbeddedResource Include="Resources/characterbridge-lens.bundle" LogicalName="CharacterBridge.Lens.bundle" />
+    <Reference Include="DissonanceVoip"><HintPath>$(Managed)\DissonanceVoip.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.AudioModule"><HintPath>$(Managed)\UnityEngine.AudioModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.PhysicsModule"><HintPath>$(Managed)\UnityEngine.PhysicsModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.InputLegacyModule"><HintPath>$(Managed)\UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>

@@ -8,6 +8,7 @@ param(
 $ErrorActionPreference='Stop'
 if($Pack -cnotmatch '^[a-z0-9][a-z0-9_-]{0,47}$'){throw '动作包编号使用小写字母、数字、下划线和连字符，首字符为小写字母或数字'}
 $root=Split-Path $PSScriptRoot -Parent
+. (Join-Path $root 'Tools/CBLicenses.ps1')
 $src="$root/ActionPacks/$Pack"
 $dst="$root/Build/Books/$Pack"
 New-Item -ItemType Directory -Force $dst|Out-Null
@@ -45,11 +46,11 @@ $source=@'
 using System.Collections.Generic;
 using SPTarkov.Server.Core.Models.Spt.Mod;
 using SemanticVersioning;
-namespace com.volcano.characterbridge.Books;
+namespace CharacterBridge.Books;
 public record Metadata:IModMetadata {
  public string ModGuid {get;init;}="com.characterbridge.actions.PACK_ID";
  public string Name {get;init;}="CharacterBridge Actions PACK_ID";
- public string Author {get;init;}="VolcanoVVV";
+ public string Author {get;init;}="CharacterBridge SDK";
  public Version Version {get;init;}=new("1.0.0");
  public Range SptVersion {get;init;}=new("~4.1.6");
  public string License {get;init;}="GPL-3.0-only";
@@ -69,5 +70,6 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip="$dst/$name.zip"
 $tmp="$work/$name.zip"
 [IO.Compression.ZipFile]::CreateFromDirectory("$work/payload",$tmp)
+Add-CbNoticesToZip $tmp
 if(Test-Path $zip){[IO.File]::Replace($tmp,$zip,"$work/previous.zip")}else{[IO.File]::Move($tmp,$zip)}
 Write-Output $zip

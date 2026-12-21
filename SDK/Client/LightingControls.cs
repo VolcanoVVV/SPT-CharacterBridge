@@ -36,6 +36,7 @@ public sealed partial class Plugin {
   Knob(day,"天光倍率",rig.sky,0,2,"控制天空和地面反射光，进入室内随遮挡减弱。",v=>rig.sky=v);
   Knob(day,"日照倍率",rig.sun,0,2,"控制日间直射光，保留场景中的太阳颜色与朝向。",v=>rig.sun=v);
   Knob(day,"日间轮廓光",rig.dayEdge,0,.3f,"根据日照和朝向提亮受光边缘。",v=>rig.dayEdge=v);
+  Knob(shade,"暗处最低可见度",rig.minimumVisibility,0,.2f,"只补足极暗处的角色漫反射，保留明暗层次。0 恢复旧版。预览、夜视与热成像不参与。",v=>rig.minimumVisibility=v);
   Knob(shade,"暗处曝光",rig.shadeGain,.5f,1.5f,"室内与夜间的曝光倍率，1 保留原曝光。",v=>rig.shadeGain=v);
   Knob(shade,"暗部反射",rig.bounce,0,.35f,"给暗处保留少量细节，0 关闭补偿。",v=>rig.bounce=v);
   Knob(shade,"灯光倍率",rig.lights,0,2,"作用于原有局部灯光强度。保留点光源和聚光灯的颜色。",v=>rig.lights=v);

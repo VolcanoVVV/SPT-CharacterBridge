@@ -22,6 +22,7 @@ public static class CBStyleTests {
    var p=ScriptableObject.CreateInstance<CBStyleProfile>();
    try{
     p.slots=slots;
+    p.style=CBStyleProfile.Presets[0].Copy();
     bool blocked=false;
     try{CBStyleCompiler.Validate(p,new[]{"Face","MI_Hair","布料","Eye","Unknown"});}catch(InvalidDataException){blocked=true;}
     Check(blocked,"changed slot order");
@@ -39,8 +40,10 @@ public static class CBStyleTests {
      Debug.Log("LIGHT PASS draft studio, day, interior, night");
      p.slots=new[]{new CBStyleProfile.Slot{name="Hair"}};
      foreach(var preset in CBStyleProfile.Presets){
-      var code=CBStyleCompiler.ShaderSource("Portrait","CharacterBridge/Role/QA/",false,preset);
-      Check(code.Contains("\"CBLightRig\"=\"1\"")&&code.Contains("\"CBComposite\"=\"PremulRGBA\""),"rig tags "+preset.name);
+      var publish=preset.endfield?CBGameShader.Set(preset,CBGameShader.Generation.Second):preset;
+      var code=CBStyleCompiler.ShaderSource("Portrait","CharacterBridge/Role/QA/",false,publish);
+      string contract=preset.endfield?"EF30":"PremulRGBA";
+      Check(code.Contains("\"CBLightRig\"=\"1\"")&&code.Contains("\"CBComposite\"=\""+contract+"\""),"rig tags "+preset.name);
       Check(code.Contains("\"CBEnvironment\"=\"1\"")==preset.sceneLight&&code.Contains("#define CB_STUDIO_SCENE 1")==preset.sceneLight,"scene tag "+preset.name);
       Check(code.Contains("\"CBSceneResponse\"=\""+(preset.sceneLight?"2":"0")+"\""),"scene receiver opt-out");
       Check(!code.Contains("_CBTestSky")&&!code.Contains("_CBRigAxis (")&&!code.Contains("#define CB_SCENE_DRAFT"),"no draft uniforms");
@@ -109,4 +112,3 @@ public static class CBStyleTests {
   Debug.Log("STUDIO PASS layouts, ambiguity, slot ordering, portrait copy, presets="+CBStyleProfile.Presets.Length);
  }
 }
-

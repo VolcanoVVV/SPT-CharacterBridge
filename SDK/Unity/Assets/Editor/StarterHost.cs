@@ -55,6 +55,35 @@ public class StarterHost {
    mat.SetTexture("_MainTex",image);mat.SetTexture("_Shade",image);mat.color=new Color(slot.tint[0],slot.tint[1],slot.tint[2]);slot.mmd?.Apply(mat);
    EditorUtility.SetDirty(mat);return mat;
  }
+ // Optional CBH1 trailer. Old host meshes remain on the original skinning
+ // path. A partial/mismatched trailer must never opt in to retargeting.
+ static void HandRest(BinaryReader r,Mesh mesh,Vector3[] host,Vector3[] hostNormals){
+   var stream=r.BaseStream;
+   if(stream.Position==stream.Length)return;
+   int count=host.Length;
+   Check(stream.Length-stream.Position==8L+24L*count&&r.ReadUInt32()==0x31484243u&&r.ReadInt32()==count,
+    "Invalid CBH1 hand rest stream. Rebuild the model from source.");
+   var rest=new Vector3[count];var normals=new Vector3[count];
+   Vector3 Read(){
+    var p=new Vector3(r.ReadSingle(),r.ReadSingle(),r.ReadSingle());
+    Check(!float.IsNaN(p.sqrMagnitude)&&!float.IsInfinity(p.sqrMagnitude),"Non-finite hand rest pose");
+    return p;
+   }
+   for(int i=0;i<count;i++){rest[i]=Read();normals[i]=Read();}
+   // Keep frame zero identical for clients without a compatible hand rig.
+   // The driver activates the source frame on a private mesh copy.
+   var old=mesh.tangents;
+   mesh.vertices=rest;mesh.normals=normals;mesh.RecalculateTangents();
+   var tangent=mesh.tangents;
+   mesh.vertices=host;mesh.normals=hostNormals;mesh.tangents=old;mesh.RecalculateBounds();
+   mesh.SetUVs(4,rest.Select(p=>new Vector4(p.x,p.y,p.z,1)).ToList());
+   RainShelter.BindNormals(mesh,normals);
+   var dt=new Vector3[count];
+   for(int i=0;i<count;i++){
+    rest[i]-=host[i];normals[i]-=hostNormals[i];dt[i]=(Vector3)(tangent[i]-old[i]);
+   }
+   mesh.AddBlendShapeFrame("PMX_Rest",100f,rest,normals,dt);
+ }
  static string Make(string part){
    var paths=Paths(part);
    var bones=Rig(part);
@@ -73,6 +102,7 @@ public class StarterHost {
    var mesh=new Mesh{indexFormat=UnityEngine.Rendering.IndexFormat.UInt32,name=id+"_"+part,vertices=v,normals=n,uv=u,uv2=u2,boneWeights=w,bindposes=bones.Select(b=>b.worldToLocalMatrix).ToArray(),subMeshCount=ids.Length};
    for(int i=0;i<ids.Length;i++)mesh.SetTriangles(tris[ids[i]],i);
    mesh.RecalculateBounds();mesh.RecalculateTangents();
+   if(part=="hands")HandRest(r,mesh,v,n);
    AssetDatabase.CreateAsset(mesh,prefix+".asset");
    var go=new GameObject(id+"_"+part);
    var sm=new GameObject(id+"_"+part+"_LOD0").AddComponent<SkinnedMeshRenderer>();

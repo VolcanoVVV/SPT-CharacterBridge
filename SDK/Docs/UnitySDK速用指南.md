@@ -1,6 +1,6 @@
 # Unity SDK 速用指南
 
-**CharacterBridge 0.8.68.3 · Windows D3D11 · SPT 4.1.6 / EFT 40743**
+**CharacterBridge 0.8.68.18 · Windows D3D11 · SPT 4.1.6 / EFT 40743**
 
 玩现成角色只需客户端、对应角色包及其依赖。制作新角色才需要 SDK。用 AI 制作时，把同包的《AI 角色制作工作流》、解压后的 SDK、PMX 和参考图一起交给能读写本机文件的 AI。
 

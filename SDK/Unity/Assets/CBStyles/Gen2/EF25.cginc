@@ -36,7 +36,8 @@ float E25Day(){
  #endif
  return .78;
 }
-float3 E25Light(float3 original,float3 wp){
+float3 E25Incident(float3 original,float3 wp,out float beam){
+ beam=0;
  #ifdef CB_STUDIO_SCENE
  if(_CBRigAxis.w>.5)return E25U(_CBRigAxis.xyz);
  if(_CBSceneState.x>0){
@@ -54,6 +55,7 @@ float3 E25Light(float3 original,float3 wp){
     float4 axis=_CBLampAxis[j];
     float cone=axis.w<0?1:smoothstep(axis.w,lerp(axis.w,1,.60),-dot(dir,axis.xyz));
     float w=cone*f*f*_CBLampRGB[j].w*E25Y(_CBLampRGB[j].rgb)/(1+6*d2*_CBLampPos[j].w);
+    beam=max(beam,w);
     if(w>strength){primary=dir;strength=w;}
    }
   }
@@ -62,6 +64,10 @@ float3 E25Light(float3 original,float3 wp){
  }
  #endif
  return original;
+}
+float3 E25Light(float3 original,float3 wp){
+ float beam;
+ return E25Incident(original,wp,beam);
 }
 float3 E25Tone(float3 rgb){
  float m=saturate(_EF25Tune.x*_EF25Look.y);

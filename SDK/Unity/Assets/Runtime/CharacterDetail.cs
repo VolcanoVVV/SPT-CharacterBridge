@@ -7,6 +7,16 @@ public sealed class CharacterDetail {
  public enum Level { Full, Medium, Far }
  public Level Tier {get;private set;}
  float accumulated;
+ // Map streaming can stall menu cameras for hundreds of milliseconds.
+ // Advance the visible preview by a bounded step and discard the backlog.
+ // Do not intercept the explicit wake step, the teleport test or raid time.
+ internal static float PresentationDelta(bool preview,float dt)=>preview?Mathf.Min(dt,.05f):dt;
+ internal static bool LoadingTarget(string name,int w,int h){
+  const string prefix="Camera_timehascome";
+  if(string.IsNullOrEmpty(name)||!name.StartsWith(prefix,System.StringComparison.OrdinalIgnoreCase))return false;
+  for(int i=prefix.Length;i<name.Length;i++)if(name[i]<'0'||name[i]>'9')return false;
+  return w>=2&&h>=2&&(w&1)==0&&(h&1)==0&&(long)w*h>2073600;
+ }
  public static float Distance(Camera camera,Vector3 point){
   if(!camera||camera.orthographic)return 0;
   float zoom=Mathf.Min(1,1.732051f/Mathf.Max(.01f,Mathf.Abs(camera.projectionMatrix.m11)));
@@ -26,4 +36,3 @@ public sealed class CharacterDetail {
  }
 }
 }
-

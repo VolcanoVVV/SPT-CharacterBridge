@@ -1,0 +1,17 @@
+[HideInInspector] _CBZenTip ("Nose anchor", Vector) = (0,0,0,0)
+  [HideInInspector] _CBZenParams ("Finish, crown, mask, SDF", Vector) = (0,.14,0,0)
+  [HideInInspector] _CBZenResponse ("Dye, reflection, spread, rim", Vector) = (1,1,1,1)
+  [HideInInspector] _CBZenRig ("Fill, studio, edge, warmth", Vector) = (1,1,1,1)
+  [HideInInspector] _CBZenMask ("Spread, gloss, clear coat", 2D) = "white" {}
+  [HideInInspector] _CBZenSDF ("Face distance", 2D) = "gray" {}
+  [HideInInspector] _CBZenEye ("Eye surface", Float) = 0
+  _Z30Mix ("Light, hair, reflections, grade", Vector) = (1,1,1,1)
+  _Z30Look ("Cast, rim, highlight, iris", Vector) = (1,1,1,1)
+  _Z30Layer ("N gain, A mode, face mode, eye mode", Vector) = (0,0,0,0)
+  _Z30M ("Material region, metal, gloss", 2D) = "black" {}
+  _Z30N ("Normal XY, band shift", 2D) = "gray" {}
+  _Z30A ("Auxiliary", 2D) = "white" {}
+  _Z30Face ("L/R boundary, fringe", 2D) = "gray" {}
+  _Z30Eyes ("Iris transfer", 2D) = "white" {}
+  _Z30Caps ("Five MatCaps", 2D) = "black" {}
+  _Z30Lut ("Display grade", 2D) = "gray" {}

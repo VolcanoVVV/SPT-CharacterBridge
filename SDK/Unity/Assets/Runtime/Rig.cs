@@ -85,6 +85,7 @@ public sealed partial class Rig : IDisposable {
   public Link a,b,c;
   public bool arm;
   public Grip contact;
+  public ForearmRoll roll;
   public Vector3 poleLocal;
   public float upper,lower;public Vector3 tipOffset;
  }
@@ -197,7 +198,8 @@ public sealed partial class Rig : IDisposable {
    Model.transform.localScale=Vector3.one*VisualScale;
    Skin=Model.GetComponentInChildren<SkinnedMeshRenderer>(true);
    if(!Skin || !Skin.sharedMesh || Skin.sharedMaterials.Any(x=>!x||!x.shader||!x.shader.isSupported))throw new Exception("Missing rig or shader");
-   var map=Skin.bones.ToDictionary(x=>x.name);
+   var bones=Skin.bones;
+   var map=bones.ToDictionary(x=>x.name);
    var byName=new Dictionary<string,Link>();
    foreach(var j in p.joints){
     if(!refs.TryGetValue(j.driver,out var d)||!map.TryGetValue(j.source,out var target))throw new Exception("Unmapped joint "+j.source+" / "+j.driver);
@@ -223,6 +225,7 @@ public sealed partial class Rig : IDisposable {
    }
    var arms=chains.Where(c=>c.arm).ToArray();
    if(arms.Length==2){
+    foreach(var arm in arms)arm.roll=ForearmRoll.Bind(arm,bones,p,refs);
     firstArm=arms[0].c.src.name=="Base HumanRPalm"?arms[1]:arms[0];secondArm=firstArm==arms[0]?arms[1]:arms[0];
     dominantWrist=firstArm.c.src.name=="Base HumanRPalm"?firstArm.c.src:secondArm.c.src;
     float BindLength(Chain arm)=>Vector3.Distance(arm.a.bind,arm.b.bind)+Vector3.Distance(arm.b.bind,arm.c.bind);
@@ -276,13 +279,15 @@ public sealed partial class Rig : IDisposable {
  }
  #if UNITY_EDITOR
  public bool ReportChains;
+ public float MaxHandError {get;private set;}
+ public float HostWristGap {get;private set;}
  #endif
  // Retarget lowered wrists relative to their own shoulder. Preserve vertical reach,
  // asymmetric arm swing and the native pose whenever the hand is raised.
  float relaxed,clearance;
  public void UpdateRelaxedPose(float height,float strength,float extra){
   relaxed=Mathf.Clamp01(strength);clearance=Mathf.Clamp(extra,-.035f,.11f);
-  try{Pose(height,0,false);}finally{relaxed=0;clearance=0;}
+  try{Pose(height,0,false,freeArms:Mathf.Clamp01(height));}finally{relaxed=0;clearance=0;}
  }
  // A lowered knife has no fixed world target. The calibrated upper arm
  // and forearm rotations already describe the host gesture at this rig's
@@ -302,7 +307,7 @@ public sealed partial class Rig : IDisposable {
   float drop=Vector3.Dot(shoulder-wrist,up.normalized)/span;
   return heightWeight*EquipmentProfile.Ramp(.20f,.72f,drop);
  }
- void Solve(Chain t){
+ void Solve(Chain t,float freeArms=0){
   float ik=P.ik*(1-MeleeFollow(t));
   if(ik<=0)return;
   var a=t.a.dst;var b=t.b.dst;var c=t.c.dst;
@@ -310,6 +315,20 @@ public sealed partial class Rig : IDisposable {
   Vector3 start=a.position,goal=t.c.src.position+t.c.src.rotation*t.tipOffset+offset;
   if(t==firstArm&&WorldReach&&usePalm)goal+=t.contact.WorldShift(contactDepth)*tuning["palm"];
   else if(t.arm&&prop&&t.contact!=null)goal+=t.contact.shift;
+  // With no object or scene constraint the driver describes a gesture.
+  // Transfer both segment directions into the avatar's own shoulder frame.
+  // This preserves elbow flexion even when both wrists fit the host targets.
+  Vector3 pole=t.b.src.position+offset*.5f-start;
+  if(t.arm&&freeArms>0){
+   var upper=t.b.src.position-t.a.src.position;
+   var lower=t.c.src.position-t.b.src.position;
+   if(upper.sqrMagnitude>1e-8f&&lower.sqrMagnitude>1e-8f){
+    var elbowRay=upper.normalized*t.upper;
+    var tip=elbowRay+lower.normalized*t.lower;
+    goal=Vector3.Lerp(goal,start+tip+t.c.src.rotation*t.tipOffset,freeArms);
+    pole=Vector3.Lerp(pole,elbowRay,freeArms);
+   }
+  }
   float follow=0;
   if(t.arm&&relaxed>0&&firstArm!=null&&secondArm!=null){
    Vector3 up=((firstArm.a.src.position+secondArm.a.src.position)*.5f-Anchor.position).normalized;
@@ -335,7 +354,6 @@ public sealed partial class Rig : IDisposable {
   float low=Mathf.Abs(t.upper-t.lower)+1e-5f,high=t.upper+t.lower-1e-5f;
   float d=Mathf.Clamp(length,low,high);
   MaxUnreachable=Mathf.Max(MaxUnreachable,Mathf.Abs(length-d));
-  Vector3 pole=t.b.src.position+offset*.5f-start;
   if(follow>0)pole=Vector3.Lerp(pole,(t.b.src.position-t.a.src.position)*reachRatio,follow);
   if(t.arm&&poleBlend>0)
    pole=Vector3.Lerp(pole,(t.b.src.position-t.a.src.position)*reachRatio,poleBlend);
@@ -354,15 +372,24 @@ public sealed partial class Rig : IDisposable {
   #if UNITY_EDITOR
   if(ReportChains) Debug.Log($"KIT chain={c.name} unreachable={Mathf.Abs(length-d):F6} error={(goal-c.position).magnitude:F6}");
   #endif
-  MaxContactError=Mathf.Max(MaxContactError,(goal-c.position).magnitude);
+  float error=(goal-c.position).magnitude;
+  MaxContactError=Mathf.Max(MaxContactError,error);
+  #if UNITY_EDITOR
+  if(t.arm){
+   MaxHandError=Mathf.Max(MaxHandError,error);
+   HostWristGap=Mathf.Max(HostWristGap,Vector3.Distance(t.c.src.position,c.position));
+  }
+  #endif
  }
- public void UpdatePose()=>UpdatePose(0);
+ // The unqualified reference pose has no prop. Explicit height/size
+ // overloads retain their original host-space contract (including zero).
+ public void UpdatePose()=>Pose(0,0,false,freeArms:1);
  public void UpdatePose(float handHeight)=>UpdatePose(handHeight,0);
  public void UpdatePose(float handHeight,float itemStrength)=>Pose(handHeight,itemStrength,false);
  public void UpdateHeldPose(float handHeight,float itemStrength)=>Pose(handHeight,itemStrength,true);
  void Pose(float handHeight,float itemStrength,bool held,HoldMotion mode=HoldMotion.Shared,
-           Transform visual=null,TreatmentSite treatment=TreatmentSite.Common,bool reaching=false){
-  BeginHold(mode,visual,treatment,reaching);
+           Transform visual=null,TreatmentSite treatment=TreatmentSite.Common,bool reaching=false,float freeArms=0){
+  bool resetRoll=BeginHold(mode,visual,treatment,reaching);
   contact?.Clear();hem?.Restore();motion?.BeforePose();
   foreach(var t in links)t.Rotate();
   // Snapshot the host-aligned pelvis before any emote can turn the clone.
@@ -378,6 +405,9 @@ public sealed partial class Rig : IDisposable {
    PrepareHand(secondArm);
   }else ClearContacts();
   MaxContactError=0;MaxUnreachable=0;
+  #if UNITY_EDITOR
+  MaxHandError=0;HostWristGap=0;
+  #endif
   // A hand treating another limb needs its final position in this frame.
   bool patient=hold==HoldMotion.Treat;
   bool TreatFirst(Chain t)=>!t.arm||t==firstArm&&site==TreatmentSite.LeftArm||t==secondArm&&site==TreatmentSite.RightArm;
@@ -397,7 +427,7 @@ public sealed partial class Rig : IDisposable {
   bool world=hold==HoldMotion.World;
   if(world)Solve(firstArm);
   if(P.ik>0)foreach(var t in chains)
-   if((!world||t!=firstArm)&&(!Rifle||t!=secondArm)&&(!patient||!TreatFirst(t)))Solve(t);
+   if((!world||t!=firstArm)&&(!Rifle||t!=secondArm)&&(!patient||!TreatFirst(t)))Solve(t,freeArms);
   if(Single)CaptureGrip();
   if(prop){
    var offset=ItemOffset;
@@ -405,6 +435,8 @@ public sealed partial class Rig : IDisposable {
    FinishHand(secondArm,offset);
    Sleeves(precision==2?tuning["cuff"]:0);
   }
+  firstArm?.roll?.Support(visual&&P.ik>0&&(Rifle||Preview&&SharedHold),resetRoll,step);
+  UpdateForearms();
  }
  void PrepareHand(Chain arm){
   float gain=Participation(arm);

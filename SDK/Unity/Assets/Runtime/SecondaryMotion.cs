@@ -11,13 +11,15 @@ public sealed class SecondaryMotion {
  enum Group { Hair,Side,Fringe,Skirt,Coat,Strap,Metal,Sleeve,Ear,Tail,Ribbon }
  sealed class BoundBall {
   public Transform t;
-  public Vector3 local,center;
+  public Vector3 local,center,relative;
   public PmxPerformance.Ball data;
  }
  readonly BoundBall[] balls=Array.Empty<BoundBall>();
  sealed class JointState {
   public PmxPerformance.Spring pmx;
   public Transform bone,guide,frame;
+  public JointState parentHair;
+  public bool hair;
   public Quaternion relative;
   public float cone,gravity,windDegrees,windDelay;
   public Vector3 local,guidePoint;
@@ -162,6 +164,13 @@ public sealed class SecondaryMotion {
   // Parent-first traversal matters even when the source bone indices are unordered.
   int Depth(Transform t){int n=0;while(t){n++;t=t.parent;}return n;}
   joints=list.OrderBy(j=>Depth(j.bone)).ToArray();
+  var strands=new Dictionary<Transform,JointState>();
+  foreach(var j in joints){
+   j.hair=j.group==Group.Hair||j.group==Group.Side||j.group==Group.Fringe;
+   if(!j.hair)continue;
+   if(j.bone.parent)strands.TryGetValue(j.bone.parent,out j.parentHair);
+   strands.Add(j.bone,j);
+  }
   var module=RoleModule.Find(p.id);
   if(module!=null){
    rig.motion=module.CreateMotion(r,map);
@@ -222,6 +231,7 @@ public sealed class SecondaryMotion {
    foreach(var j in joints)if(j.bone)j.Restore();
   }
   if(visible&&FitClothing){rig.motion?.BeforeSprings(0,1,sleep);rig.motion?.AfterSprings(false);if(!sleep)rig.contact?.Solve(0,false,rig.contactDance);rig.hem?.Fit();}
+  if(visible)rig.UpdateForearms();
  }
  public void Stop(){
   body.Clear();
@@ -250,23 +260,27 @@ public sealed class SecondaryMotion {
   float scale=rig.VisualScale;
   var chest=new Capsule();var legL=new Capsule();var legR=new Capsule();
   var contacts=rig.P.art?.role?.contacts;
-  if(spine&&neck)chest=new Capsule{a=spine.position,b=neck.position,radius=(contacts?.chestRadius??.114f)*scale};
+  if(spine&&neck)chest=new Capsule{a=MotionSpace.Offset(hip,spine),b=MotionSpace.Offset(hip,neck),radius=(contacts?.chestRadius??.114f)*scale};
   if(left&&right&&kneeL&&kneeR){
    legL=new Capsule{a=left.position,b=kneeL.position,radius=(contacts?.thighRadius??.084f)*scale};
    legR=new Capsule{a=right.position,b=kneeR.position,radius=(contacts?.thighRadius??.084f)*scale};
   }
   var skull=new Capsule();
+  var scalp=head?MotionSpace.Offset(hip,head):Vector3.zero;
   if(head && contacts?.headRadius>0){
    var up=head.rotation*headUp;
-   skull=new Capsule{a=head.position,b=head.position+up*(.064f*scale),radius=contacts.headRadius*scale};
+   skull=new Capsule{a=scalp,b=scalp+up*(.064f*scale),radius=contacts.headRadius*scale};
   }
-  foreach(var sphere in balls)sphere.center=sphere.t.TransformPoint(sphere.local);
+  foreach(var sphere in balls){
+   sphere.center=sphere.t.TransformPoint(sphere.local);
+   sphere.relative=MotionSpace.Offset(hip,sphere.t)+sphere.t.TransformVector(sphere.local);
+  }
   foreach(var j in joints){
    var t=j.bone;
    if(j.group==Group.Ear){
     t.rotation=Quaternion.AngleAxis(Twitch*j.ear,earAxis)*t.parent.rotation*j.rest;continue;
    }
-   bool locks=j.group==Group.Hair||j.group==Group.Side||j.group==Group.Fringe;
+   bool locks=j.hair;
    float strength=locks?hair:(j.group==Group.Strap||j.group==Group.Ribbon||j.group==Group.Metal)?ornaments:cloth;
    strength*=1-j.gearWeight*rig.GearDamping;
    var bind=t.parent.rotation*j.rest;
@@ -275,7 +289,11 @@ public sealed class SecondaryMotion {
     t.position=Vector3.Lerp(t.parent.TransformPoint(j.local),j.guide.TransformPoint(j.guidePoint),j.follow);
     bind=Quaternion.Slerp(bind,j.guide.rotation*j.guideRotation,j.follow);
    }
-   var origin=t.position;
+   // Store hair anchors relative to the hips. A solved parent's anchor
+   // is already available on this frame (parent-first order).
+   var origin=!locks?t.position:j.parentHair!=null?
+    j.parentHair.lastAnchor+t.parent.TransformVector(t.localPosition):
+    t.parent==head?scalp+head.TransformVector(t.localPosition):MotionSpace.Offset(hip,t);
    var target=bind*j.tip;
    var reference=j.frame?j.frame.rotation*j.relative:bind;
    if(j.gravity>0){
@@ -292,7 +310,9 @@ public sealed class SecondaryMotion {
     bind=Quaternion.AngleAxis(j.windDegrees*axis.magnitude,axis)*bind;
     target=bind*j.tip;
    }
-   var move=origin-j.lastAnchor;j.lastAnchor=origin;
+   var move=origin-j.lastAnchor;
+   if(locks)move+=travel;
+   j.lastAnchor=origin;
    if(jump||strength<=0||move.sqrMagnitude>.16f){
     j.velocity=Vector3.zero;j.offset=target;t.rotation=bind;continue;
    }
@@ -320,17 +340,20 @@ public sealed class SecondaryMotion {
    if(j.pmx!=null&&CollisionQuality!=MotionContacts.Quality.Legacy)foreach(var ball in balls){
     var a=j.pmx;var b=ball.data;
     if((a.mask&(1<<b.group))!=0||(b.mask&(1<<a.group))!=0||ball.t==t)continue;
-    var diff=point-ball.center;float len=diff.sqrMagnitude,radius=(a.radius+b.radius)*scale;
-    if(len>1e-10f&&len<radius*radius)point=ball.center+diff*(radius/Mathf.Sqrt(len));
+    var centerOfBall=locks?ball.relative:ball.center;
+    var diff=point-centerOfBall;float len=diff.sqrMagnitude,radius=(a.radius+b.radius)*scale;
+    if(len>1e-10f&&len<radius*radius)point=centerOfBall+diff*(radius/Mathf.Sqrt(len));
    }
    var free=point-origin;
    if(free.sqrMagnitude<1e-9f)free=target;
    float limit=j.limit*Mathf.Max(1,strength);
-   var bend=Vector3.RotateTowards(target,free,limit,0);
+   var bend=locks?MotionSpace.Bend(target,free,limit):Vector3.RotateTowards(target,free,limit,0);
    j.offset=bend;
    j.velocity=Vector3.ClampMagnitude(Vector3.ProjectOnPlane(j.velocity,bend),k*j.tip.magnitude*limit*1.7f);
-   var actual=Vector3.RotateTowards(target,Vector3.LerpUnclamped(target,bend,strength),limit,0);
-   var result=Quaternion.FromToRotation(target,actual)*bind;
+   var mix=Vector3.LerpUnclamped(target,bend,strength);
+   var actual=locks?(strength==1?bend:MotionSpace.Bend(target,mix,limit)):
+    Vector3.RotateTowards(target,mix,limit,0);
+   var result=(locks?MotionSpace.Swing(target,actual):Quaternion.FromToRotation(target,actual))*bind;
    if(j.frame)result=Quaternion.RotateTowards(reference,result,j.cone);
    t.rotation=result;
   }
@@ -339,6 +362,7 @@ public sealed class SecondaryMotion {
    rig.contact?.Solve(dt,jump,rig.contactDance);
    rig.hem?.Fit();Contacts?.Solve(dt);
   }
+  rig.UpdateForearms();
  }
 }
 }

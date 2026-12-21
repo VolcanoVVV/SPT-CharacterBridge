@@ -49,6 +49,9 @@ public static class Starter {
  [Serializable] sealed class VeilSlot {public string name="";}
  public static void Validate(){
   string id=Path.GetFileNameWithoutExtension(Directory.GetFiles("../Profiles","*.json").Single());
+  ValidateRole(id);
+ }
+ internal static void ValidateRole(string id){
   var shared=AssetBundle.LoadFromFile(Path.GetFullPath(BuildBridge.Stage+"characterbridge-render.bundle"));
   var pack=AssetBundle.LoadFromFile(Path.GetFullPath(PackExporter.AssetPath(id)));
   var p=CharacterAsset.Read(pack,CharacterAsset.Key(id));
@@ -78,6 +81,7 @@ public static class Starter {
    ValidateMaterials(skin,shader,id);
    var veilNames=JsonUtility.FromJson<VeilSource>(File.ReadAllText("../Input/"+id+"/source.json")).materials.Select(m=>m.name).ToArray();
    VeilSetup.Verify(id,veilNames,skin.sharedMaterials,shader,p.art.role);
+   Z30Bake.Verify(id,veilNames,skin.sharedMaterials,shader);
    var profile=CBStyleCompiler.Active(id);
    if(profile){
     var wanted=CBGameShader.Key(profile.style)??"";
@@ -141,7 +145,8 @@ public static class Starter {
     }finally{Portrait.SetContour(null,Color.white,0,0,false);}
     int diff=before.Zip(after,(a,b)=>Math.Abs(a.r-b.r)+Math.Abs(a.g-b.g)+Math.Abs(a.b-b.b)).Count(d=>d>12);
     Debug.Log("KIT joints="+p.joints.Length+" portrait diff="+diff+" endpoint="+rig.MaxContactError);
-    if(rig.MaxContactError>.03f)Debug.LogWarning("KIT REVIEW reach exceeds 30 mm in reference pose · 参考姿势下末端偏差超过 30 毫米，请复核手部校准并保留原骨长。");
+    Debug.Log($"KIT FREE HANDS target={rig.MaxHandError:F7} hostGap={rig.HostWristGap:F7} allChains={rig.MaxContactError:F7}");
+    if(rig.MaxContactError>.03f)Debug.LogWarning("KIT REVIEW reach exceeds 30 mm in reference pose · 请逐链复核手脚目标和骨长。");
     if(diff<1000||float.IsNaN(rig.MaxContactError)||float.IsInfinity(rig.MaxContactError))throw new Exception("请检查骨架校准和角色预览渲染");
     // Read the actual packed material copies, including the same role control as the client.
     var transmission=p.art.role?.controls?.SingleOrDefault(c=>c.id=="veilStrength"&&c.property=="_CBFeatureHair");

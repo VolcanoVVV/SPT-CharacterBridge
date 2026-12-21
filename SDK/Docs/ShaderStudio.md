@@ -52,10 +52,7 @@
 
 ## 风格与扩展
 
-- 经典卡通包括原神、崩坏3。精细卡通包括星穹铁道、赛马娘、学园偶像大师。
-- 风格化卡通包括绝区零、蓝色星原。混合光照包括鸣潮、终末地、少女前线2、异环。
-- 动漫材质包括战双帕弥什、尘白禁区、无限暖暖。柔和写实提供恋与深空参考。
-- 这 15 项是通用光照算法的美术参数起点。没有使用各游戏原生 Shader 或验证其专有贴图通道。柔和写实采用近似漫射和高光，未实现完整的写实皮肤散射。
+- 经典卡通包括原神、崩坏3。精细卡通包括星穹铁道。风格化卡通包括绝区零。混合光照包括鸣潮、终末地、异环。详见[专属 Shader 目录](专属Shader目录.md)。
 
 开发时修改 `Assets/Editor/CBStyleProfile.cs` 中的 Presets 增加参考风格。新增贴图布局时在 Layout 末尾追加枚举，配套更新 CBTextureMatch、窗口选项和 CBStyles/Decode.cginc。保持已有枚举的数字不变。Lighting.cginc 负责明暗与 Ramp，Finish.cginc 负责金属、发丝及边缘反射，Surface.cginc 组织着色。CBStyleCompiler 从现有 Toon 和 Portrait 模板生成同一套 Pass，仅在新角色路径定义 CB_STUDIO_RENDER。构建后的模型包自带这对 Shader。生成目录下的 Shader 会在预览和构建时再生成，不要直接编辑。
 

@@ -152,7 +152,7 @@ public sealed partial class Rig {
   finally{prop=null;tuning=null;}
  }
 
- void BeginHold(HoldMotion next,Transform visual,TreatmentSite treatment,bool reaching){
+ bool BeginHold(HoldMotion next,Transform visual,TreatmentSite treatment,bool reaching){
   if(firstArm==null||secondArm==null||P.ik<=0||secondArm.c.src!=dominantWrist)next=HoldMotion.Shared;
   primaryGrip=offhandGrip=magazineGrip=default;
   bool reset=!visual||visual!=heldVisual||step>.2f||step<0;
@@ -178,6 +178,7 @@ public sealed partial class Rig {
    float span=(firstArm.c.src.position-secondArm.c.src.position).magnitude;
    assist=1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.14f,.31f,span));
   }
+  return reset;
  }
  float Participation(Chain arm)=>arm==Primary?1:assist;
 

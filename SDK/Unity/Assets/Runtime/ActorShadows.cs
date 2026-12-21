@@ -53,14 +53,18 @@ internal sealed class ActorShadows {
   }
   return Power(sun,layer)>0?sun:null;
  }
- Vector3 Direction(Camera camera,int layer,bool preview,bool studio,out float weight){
+ Vector3 Direction(Camera camera,int layer,bool preview,bool studio,Vector3 skyAxis,out float weight){
   weight=1;
   if(overrideLight.sqrMagnitude>.0001f)return overrideLight.normalized;
   if(studio)return Portrait.lighting.StudioAxis(camera);
   if(preview)return camera.transform.TransformDirection(new Vector3(-Key.x,Key.y,-Key.z));
   var sun=Sun(layer);
   float power=Power(sun,layer);
-  if(power<=0){weight=.65f;return Key;}
+  if(power<=0){
+   // Retain a diffuse daytime axis at the zero-power limit of the key.
+   if(skyAxis.sqrMagnitude>.5f){weight=.38f;return skyAxis;}
+   weight=.65f;return Key;
+  }
   weight=Mathf.Lerp(.38f,1,Mathf.Clamp01(power*2));
   return -sun.transform.forward;
  }
@@ -107,10 +111,10 @@ internal sealed class ActorShadows {
  }
  public bool Record(CommandBuffer cb,Camera camera,SkinnedMeshRenderer skin,Transform anchor,
                     bool preview,Material[] mats,Transform eyeL,Transform eyeR,Transform head,Vector3 headUp,
-                    float headWidth,int height,float shadowWeight,bool studio){
+                    float headWidth,int height,float shadowWeight,bool studio,Vector3 skyAxis){
   Detailed=usingHead=false;
   // Toon shading must not reuse the previous actor's light when depth maps are disabled.
-  var L=Direction(camera,skin.gameObject.layer,preview,studio,out float weight);
+  var L=Direction(camera,skin.gameObject.layer,preview,studio,skyAxis,out float weight);
   cb.SetGlobalVector(LightAxis,L);
   if(pass<0||strength<=0)return false;
   // WTT clothing and first-person pieces use the host skeleton. Its origin

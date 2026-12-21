@@ -1,6 +1,8 @@
-# CharacterBridge 开发套件 · 0.8.68.3
+# CharacterBridge 开发套件 · 0.8.68.18
 
 > GitHub 源码版请先在仓库根目录运行 ./Build.ps1 -CoreOnly，再使用本目录的角色制作工具。编译资源、角色专用示例和素材不随源码分发。
+
+[专属 Shader 目录](Docs/专属Shader目录.md) · [隔离测试与维护](Docs/游戏着色隔离与制作复盘.md) · [眼部、暗场与语音口型](Docs/眼部暗场与语音口型.md)
 
 [二代游戏专属 Shader · 制作、比较、回退](Docs/二代游戏着色器.md) · [AI 工作流](Docs/AI角色制作工作流.md) · [速用指南](Docs/UnitySDK速用指南.md)
 

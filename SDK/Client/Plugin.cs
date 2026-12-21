@@ -8,7 +8,7 @@ using UnityEngine;
 using HarmonyLib;
 
 namespace com.volcano.characterbridge {
-[BepInPlugin("volcano.characterbridge","Character Bridge","0.8.68.3")]
+[BepInPlugin("volcano.characterbridge","Character Bridge","0.8.68.18")]
 [BepInDependency("com.SPT.custom","4.1.6")]
 [BepInProcess("EscapeFromTarkov.exe")]
 [DefaultExecutionOrder(16000)]
@@ -44,7 +44,7 @@ public sealed partial class Plugin : BaseUnityPlugin {
  Harmony hooks;
  float next;
  void Awake(){
-  PortraitLog("CharacterBridge 0.8.68.3 startup");
+  PortraitLog("CharacterBridge 0.8.68.18 startup");
   SetupPanel();SetupBodies();
   SetupLayers();
   compatibleDances=General("动作","原版与兼容骨架",true,"允许本地玩家与角色预览使用动作库。支持标准人体骨架和兼容的独立蒙皮，停止时恢复原绑定。");
@@ -65,6 +65,7 @@ public sealed partial class Plugin : BaseUnityPlugin {
   owner=this;Camera.onPreRender+=RememberView;Camera.onPreCull+=BeforeCamera;Camera.onPostRender+=AfterCamera;
   hooks=new Harmony("volcano.characterbridge.preview");
   HookDiscovery();HookBodies();
+  try{HookOutfits();}catch(Exception ex){Note(ex);}
   try{HookWheel();}catch(Exception ex){Note(ex);}
   try{
    HookPreviewLenses();
@@ -160,8 +161,10 @@ public sealed partial class Plugin : BaseUnityPlugin {
   }
  }
  void LateUpdate(){
+  TrackLoadingFrames();
   RestoreAssembly();
   TickPanel();
+  TickOutfits();
   foreach(var pack in packs){pack.bindings.SaveFit();pack.bindings.SaveHands();}
   DiagnosticTick();
   RecoverPreviewLenses();
@@ -184,6 +187,7 @@ public sealed partial class Plugin : BaseUnityPlugin {
     }
     if(!TickBody(r,scan)){DropRig(i);scan=true;continue;}
     if(layers.TryGetValue(r,out var last)){
+     last.talk?.pose.Restore();
      last.eyes?.Restore();
      last.gaze.recoil?.Restore();
      last.performance?.Restore();
@@ -191,6 +195,7 @@ public sealed partial class Plugin : BaseUnityPlugin {
     r.SyncVisibility();
     if(!r.Showing){
      r.ClearContacts();
+     StopSpeech(last);
      last?.eyes?.ReleaseFilm();last?.events.Dispose();
      last?.gaze.recoil?.Reset();
      if(motion.TryGetValue(r,out var parked))parked.ReducedPose(true,false);
@@ -207,8 +212,11 @@ public sealed partial class Plugin : BaseUnityPlugin {
      Frame(r);
      if(layers.TryGetValue(r,out var dressed)){
       bool close=dressed.detail.Tier==CharacterDetail.Level.Full&&(r.Preview||!cull.Value||r.Skin.isVisible);
+      if((!cull.Value||r.Skin.isVisible)&&dressed.detail.Tier!=CharacterDetail.Level.Far)
+       dressed.talk?.Step(this,dressed.actor,Time.deltaTime);
+      else StopSpeech(dressed);
       if(r.Preview||!cull.Value||r.Skin.isVisible)ApplyEyes(r,dressed,close);
-      dressed.gaze.recoil?.Step(r.Preview?Time.unscaledDeltaTime:Time.deltaTime,close?blinkRecoil.Value:0);
+      dressed.gaze.recoil?.Step(CharacterDetail.PresentationDelta(r.Preview,r.Preview?Time.unscaledDeltaTime:Time.deltaTime),close?blinkRecoil.Value:0);
       try{HoldView(r,dressed,true);}catch(Exception ex){dressed.gaze.Restore();Note(ex);}
       UpdateWearables(r,dressed);
      }
@@ -308,6 +316,7 @@ public sealed partial class Plugin : BaseUnityPlugin {
   foreach(var r in rigs){ReleaseLayer(r);r.Dispose();}rigs.Clear();
  }
  void OnDisable(){
+  DetachOutfit();
   Portrait.SetLighting(null);
   foreach(var pack in packs){pack.bindings.SaveFit(true);pack.bindings.SaveHands(true);}
   if(handLines)Destroy(handLines);

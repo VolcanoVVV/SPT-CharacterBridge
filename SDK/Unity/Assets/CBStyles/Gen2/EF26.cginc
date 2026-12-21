@@ -15,7 +15,13 @@ float E26Rim(float3 n,float3 v,float3 l){
  return (lineLight+backCard*.64)*_EF26Light.z*_EFLight.z;
 }
 float E26Mix(float k){return saturate(_EF25Tune.x*(k==3||k==8?_EF25Tune.z:_EF25Tune.w));}
-float3 E26Fibre(EF12Input a,float3 tangent,float3 bitangent,float4 map,float key,float rim,float power){
+#ifdef CB_EF43
+// Height in half eye spans, shared by the distance and portrait paths.
+float E43CrownHeight(float3 up,float3 h){
+ return 2.37+1.88*clamp(dot(up,h),-.42,.88)+_EFLocks.y;
+}
+#endif
+float3 E26Fibre(inout EF12Input a,float3 tangent,float3 bitangent,float4 map,float key,float rim,float power){
  float fur=_EF25Layout.x==8?1:0;
  float3 n=a.n;
  float3 h=E25U(a.view+a.light);
@@ -43,6 +49,18 @@ float3 E26Fibre(EF12Input a,float3 tangent,float3 bitangent,float4 map,float key
  float elevation=1.41+1.63*clamp(dot(headUp,h),-.28,.84);
  float along=(rel.y-elevation+.092*rel.x*rel.x+.22*split+.092*(p.b-.5))/width;
  float focus=exp2(-8.7*along*along);
+ #ifdef CB_EF43
+ // Forward the chart direction already used by this lobe to E41Hair.
+ // Keep a.strand untouched when the chart is missing or degenerate.
+ float blend43=saturate(_EF43Hair.y*_EF41Mix.z*_EF30Light.z);
+ if(fur==0 && _EF41Source.w>.5 && _EF25Anchor.w>.001 && a.contact.y>=0 && blend43>0){
+  if(_EF25Layout.z>.5 && dot(flow,flow)>.06 && dot(t,t)>.5)a.strand=t;
+  // Reserve a soft base at the same height for the far LOD. The portrait
+  // path supplies the fine reflection and fades out with distance.
+  float offset=(rel.y-E43CrownHeight(headUp,h)+.031*rel.x*rel.x+.18*split)/width;
+  focus=lerp(focus,.32*exp2(-6*offset*offset),dark*blend43);
+ }
+ #endif
  float nv=saturate(dot(n,a.view));
  float turn=smoothstep(.09,.85,nv);
  float strength=crown*turn*(1-fur)*step(.001,_EF25Anchor.w);
@@ -166,7 +184,7 @@ float3 E26Cloth(EF12Input a,float4 map,float key,float rim,float power){
  return c;
 }
 #ifdef CB_EF40
-float3 E26Surface(EF12Input a,float3 tangent,float3 bitangent,float3 color,float selfVis){
+float3 E26Surface(inout EF12Input a,float3 tangent,float3 bitangent,float3 color,float selfVis){
 #else
 float3 E26Surface(EF12Input a,float3 tangent,float3 bitangent,float3 color){
 #endif

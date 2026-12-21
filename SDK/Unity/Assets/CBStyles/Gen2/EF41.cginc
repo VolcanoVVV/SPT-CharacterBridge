@@ -12,6 +12,79 @@ float E41Near(float3 wp){
  float3 d=(wp-_WorldSpaceCameraPos)*zoom;
  return lerp(1-smoothstep(9,100,dot(d,d)),1,unity_OrthoParams.w);
 }
+#ifdef CB_EF43
+// A shared crown lobe for the locks, broken into smaller reflections by
+// the authored fibres. Inputs use the existing eye-line frame and paint space.
+float3 E43FibreReturn(EF12Input a,float3 painted,float3 dye,float3 rel,
+                     float3 h,float2 shelter,float valley,float facing,float sky,
+                     float thread){
+ float3 up=CBWaveUnit(_CBFaceAxisY,UnityObjectToWorldDir(float3(0,1,0)));
+ float width=clamp(_EFHair.w,.32,2.4);
+ float strength=max(0,_EFHair.z*_EF26Light.y);
+ float dark=1-smoothstep(.28,.67,E25Y(dye));
+ float detail=saturate(_EFLocks.x);
+ // Lock variation and fine fibres are anchored to the authored UVs.
+ // Fade each octave independently as it becomes smaller than one pixel.
+ float2 uv=a.uv*float2(172,10);
+ float grain=E30Grain(uv)*(1-smoothstep(.26,1.14,max(fwidth(uv.x),fwidth(uv.y))));
+ float2 grainUV=a.uv*float2(1410,155);
+ float wisp=E30Grain(grainUV)*(1-smoothstep(.23,.91,max(fwidth(grainUV.x),fwidth(grainUV.y))));
+ float split=clamp(a.normalRG.x,-1,1)*_EFRegion.z;
+ float mask=_EFRegion.y==7?a.packed.b:.5;
+ float strand=dot(E25U(a.strand),h);
+ // Use the unsigned angle for a head-to-tail symmetric response. The
+ // same strand may cross mirrored UV islands.
+ float fibre=exp2(-7.5*strand*strand);
+ float broken=detail*(.18*split+.21*grain+.105*wisp+.14*(mask-.5));
+ // Project the crown across the half-vector in the animated head frame.
+ // Along the sides, retain a broader, lower secondary response.
+ float3 right=CBWaveUnit(_CBFaceAxisX,UnityObjectToWorldDir(float3(1,0,0)));
+ float3 across=E25U(cross(up,h+a.view));
+ float lateral=dot(across,right*rel.x+cross(right,up)*rel.z);
+ float centre=1-smoothstep(.77,2.20,abs(lateral));
+ float y=rel.y+.031*lateral*lateral;
+ float colour=smoothstep(.16,.48,E25Y(dye))*smoothstep(.095,.34,max(dye.r,max(dye.g,dye.b))-min(dye.r,min(dye.g,dye.b)));
+ float d=(y-E43CrownHeight(up,h)+.63*colour+.86*broken+.09*strand*strand)/(width*(1-.31*colour));
+ float blur=min(.5,.65*fwidth(d));
+ float tight=exp2(-d*d*16./(1+8*blur*blur))/(1+1.3*blur);
+ // A broken shoulder on the light-facing half of each lock.
+ float leading=smoothstep(.085-blur,.205+blur,abs(d));
+ float ridge=(1-leading)*smoothstep(-.19,.16,split+grain+.76*wisp);
+ tight=lerp(tight,ridge,.47*detail);
+ float halo=exp2(-2.45*d*d);
+ float facingH=saturate(dot(a.n,h));
+ float gate=smoothstep(.08,.72,facing)*smoothstep(.04,.79,facingH)*smoothstep(-.22,.62,dot(a.n,a.light));
+ float open=(1-.75*valley)*(1-.69*saturate(shelter.x))*(1-.42*saturate(shelter.y));
+ float breakup=clamp(1+detail*(.74*split+1.44*grain+.84*wisp+.15*thread+.39*(mask-.5)),.12,1.58);
+ float energy=gate*open*strength*lerp(.28,1,E25Day())*(.66+.34*fibre);
+ float sweep=smoothstep(.65,.964,facingH)*smoothstep(.41,.92,facing);
+ float core=tight*breakup*lerp(.16,.71,centre)*lerp(.14,1,sweep);
+ float glow=.063*halo*(.56+.44*breakup);
+ float3 glint=(core*float3(1,.835,.720)+glow*float3(.74,.93,1))*energy;
+ // Preserve contrast in dark locks and leave room for highlights on
+ // pale hair without changing the hue of the dye or the cast shadows.
+ float lift=smoothstep(.9,2.82,rel.y)*sky*open*dark*lerp(.55,1,sky);
+ float baseAtten=dark*saturate(strength)*centre*.15*(1-smoothstep(1.67,2.89,rel.y));
+ float3 outColor=painted*(1-baseAtten+.34*lift+.035*detail*thread);
+ outColor+=float3(.045,.062,.047)*lift;
+ float3 room=saturate(1-outColor);
+ // The key and the sky share a broken specular ribbon. The broad
+ // return stays coloured in shadow, bright dye keeps a short white core.
+ float environment=smoothstep(.11,.73,facing)*(.34+.66*sky);
+ float softKey=lerp(.12,1,E25Day())*open*environment;
+ float ribbon=(.049*halo+.41*tight*centre)*lerp(.62,1.28,breakup);
+ float3 light=glint*lerp(.64,1,dark)+float3(.92,.97,1)*ribbon*softKey*strength;
+ float chroma=max(dye.r,max(dye.g,dye.b))-min(dye.r,min(dye.g,dye.b));
+ float pigment=smoothstep(.095,.38,chroma)*smoothstep(.16,.57,E25Y(dye));
+ float3 roomDye=max(0,dye-outColor);
+ outColor+=roomDye*pigment*(.29+.18*sky)*(.6+.4*open);
+ float3 colourFloor=dye*(.77+.15*sky)*(.86+.14*open);
+ outColor=lerp(outColor,colourFloor,.24*colour);
+ room=saturate(1-outColor);
+ outColor+=light*room/max(.0001,room+.55*light);
+ return outColor;
+}
+#endif
 // Adjust the existing lobe as a single bounded return rather than adding
 // another independent highlight. No transparent object or second lighting pass.
 float3 E41Hair(EF12Input a,float3 c,float2 shelter,float nearWeight){
@@ -42,6 +115,9 @@ float3 E41Hair(EF12Input a,float3 c,float2 shelter,float nearWeight){
  float y42=E25Y(base42);
  float chroma=max(base42.r,max(base42.g,base42.b))-min(base42.r,min(base42.g,base42.b));
  float silver=pale*(1-smoothstep(.22,.41,chroma));
+ #ifdef CB_EF43
+ silver*=1-smoothstep(.106,.30,chroma);
+ #endif
  float3 fibreBase=lerp(base42,y42*float3(.982,1.004,1.064),.61*silver);
  float broad=exp2(-along*along*lerp(14,6,aa))*(1-.25*aa);
  float across=dot(a.n,h);
@@ -60,7 +136,7 @@ float3 E41Hair(EF12Input a,float3 c,float2 shelter,float nearWeight){
  #ifdef CB_EF43
  // Diffuse response from fibre tangents. Faceted normals steer only part
  // of the light; preserve the artist's darker fibres and the scene later.
- float neutral43=(1-smoothstep(.125,.31,chroma))*smoothstep(.39,.755,y42);
+ float neutral43=(1-smoothstep(.064,.21,chroma))*smoothstep(.39,.755,y42);
  float white43=neutral43*_EF43Hair.x;
  float soft43=_EF43Hair.y*_EF41Mix.z;
  float tLight=dot(strand,a.light);
@@ -85,6 +161,8 @@ float3 E41Hair(EF12Input a,float3 c,float2 shelter,float nearWeight){
  float3 silver43=lerp(modified,yMilk*float3(.977,1.006,1.047),.78);
  silver43+=relief43+spec43*.25;
  modified=lerp(modified,silver43,white43);
+ float3 return43=E43FibreReturn(a,modified,base42,p,h,shelter,valley,facing,sky,thread);
+ modified=lerp(modified,return43,saturate(soft43));
  // Restore the scatter response lost when replacing the old diffuse lobes.
  float open43=tip*(1-.74*valley)*(1-.62*saturate(shelter.x));
  float bounce43=(.33+.24*f+.43*saturate(-dot(a.view,a.light)))*open43;
@@ -162,9 +240,17 @@ float E41Veil(VOut i,float3 p,float legacy,float feature,float tipNoise,float ti
  float pixelFade=1-smoothstep(.0011,.0048,fwidth(max(0,i.pm.y)));
  float fibre43=lerp(.916,1.,saturate(.48+tipNoise*pixelFade));
  float support=saturate(_EF25Tune.x*_EF25Tune.z*_EF30Light.z*_EF31Detail.y);
- float tip43=loss*fibre43*nearWeight*support*lerp(.68,1.,smoothstep(.22,.68,luminance43));
+ // A branch end is not necessarily a bang. Keep the crown and
+ // rear locks solid even on shared hair meshes and rear camera views.
+ float frontTip=fringe*(1-smoothstep(.52,1.26,p.y));
+ float tip43=loss*fibre43*nearWeight*support*frontTip*lerp(.36,.51,smoothstep(.22,.68,luminance43));
  result+=max(0,1-result)*tip43;
- #endif
+ float safe=front*(1-smoothstep(.72,1.4,p.y))*(1-smoothstep(1.53,2.22,abs(p.x)));
+ if(_CBFeatureOptions.w<-.5)safe*=smoothstep(0,.48,(i.rest.z-_CBFeatureOptions.z)/max(.001,_EF25Anchor.w));
+ result=lerp(result*.81,result,smoothstep(.016,.24,feature));
+ return saturate(result)*safe;
+ #else
  return saturate(result);
+ #endif
 }
 #endif

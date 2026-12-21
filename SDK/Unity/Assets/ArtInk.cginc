@@ -1,4 +1,5 @@
 #include "UnityCG.cginc"
+#include "Assets/CBStyles/SceneResponse.cginc"
 // Shared by all independent character renderers. A point-loaded RG half pair
 // stores relative eye depth in metres and a signed surface index (negative
 // means a protected region such as lashes). No camera stencil bits required.
@@ -18,7 +19,10 @@ float _CBInkIndex;
 sampler2D _MainTex;
 #define CB_FEATURE_CONTOUR 1
 #include "Assets/FeatureMask.cginc"
-struct InkInput {
+#ifdef CB_EF43
+ float4 _CBFeatureOptions,_EF25Anchor;
+ #endif
+ struct InkInput {
  float4 position:POSITION;
  float3 normal:NORMAL;
  float4 tangent:TANGENT;
@@ -36,6 +40,7 @@ struct InkPixel {
  float2 uv:TEXCOORD0;
  float3 normal:TEXCOORD1;
  float2 depthWidth:TEXCOORD2;
+ float3 wp:TEXCOORD5;
  #ifdef CB_EF42
  float3 bind:TEXCOORD3;
  #ifdef CB_EF43
@@ -43,10 +48,17 @@ struct InkPixel {
  #endif
  #endif
 };
-InkPixel InkVertex(InkInput v){
+#ifdef CB_EF43
+ float CBInkEnd(InkPixel i){
+  float visible=_CBFeatureOptions.w<-.5?smoothstep(0,.012,i.bind.z-_CBFeatureOptions.z):1;
+  return E43OpacityLoss(i.tip.x,i.tip.y)*visible;
+ }
+ #endif
+ InkPixel InkVertex(InkInput v){
  InkPixel o;
  o.pos=UnityObjectToClipPos(v.position);
  o.uv=v.uv;
+ o.wp=mul(unity_ObjectToWorld,v.position).xyz;
  #ifdef CB_EF42
  o.bind=v.rest.xyz;
  #ifdef CB_EF43
@@ -71,12 +83,17 @@ half4 InkBase(float2 uv){
 float4 InkGuide(InkPixel i):SV_Target{
  InkBase(i.uv);
  float guideID=_CBInkIndex;
+ #ifdef CB_EF43
+ // Sclera is sometimes classified as cloth. Protect both sides of the
+ // seam, including MSAA samples. Keep the brow/face atlas independent.
+ if(_CBFeatureRole>=2 && _CBFeatureRole<=5)return float4(i.depthWidth.x,-4096,0,0);
+ #endif
  #ifdef CB_EF42
  if(_CBStrokeStyle.x==3){
   guideID+=512.;
   #ifdef CB_EF43
   // IDs in [513,768] are hair. Add 256 to mark the translucent ends.
-  if(_CBFeatureRole>5.5&&E43OpacityLoss(i.tip.x,i.tip.y)>.32)guideID+=256.;
+  if(_CBFeatureRole>5.5&&CBInkEnd(i)>.32)guideID+=256.;
   #endif
  }else if(_CBStrokeStyle.x==7)guideID+=1024.;
  #endif
@@ -164,6 +181,9 @@ half4 InkTrace(InkPixel i):SV_Target{
  half4 tex=InkBase(i.uv);
  if(_CBVeilUV.z>_CBVeilUV.x&&all(i.uv>=_CBVeilUV.xy)&&all(i.uv<=_CBVeilUV.zw))discard;
  float zone=_CBStrokeStyle.x;
+ #ifdef CB_EF43
+ if(_CBFeatureRole>=2 && _CBFeatureRole<=5)discard;
+ #endif
  float z=i.depthWidth.x;
  float d=max(.001,z+_CBInkFrame.z);
  float pixel=2*lerp(d,1.,unity_OrthoParams.w)/max(.001,abs(UNITY_MATRIX_P._m11)*_CBInkFrame.y);
@@ -182,7 +202,13 @@ half4 InkTrace(InkPixel i):SV_Target{
  float factor=clamp(_CBStrokeTune.x,0.,5.);
  size=min(32.,min(.0038*factor/pixel,size*(1-.18*sun)));
  #else
+ #ifdef CB_EF43
+ // Trace has three rings. Preserve subpixel coverage through alpha at range.
+ float ceiling=min(3.,(zone==1?1.52:2.08)*_CBInkFrame.y/1080.);
+ size=min(ceiling,min(.00285/pixel,size*(1-.13*sun)));
+ #else
  size=min(3.,min(.0038/pixel,size*(1-.18*sun)));
+ #endif
  #endif
  clip(size-.008);
  int2 p=int2(i.pos.xy);
@@ -214,6 +240,15 @@ half4 InkTrace(InkPixel i):SV_Target{
  float boundary=smoothstep(.055,.44,coverage.y);
  // Keep form lines on thin overlaps, give the exposed contour more weight.
  edge*=zone==3?lerp(.78,1.04,boundary):lerp(.84,1.06,boundary);
+ #endif
+ #ifdef CB_EF43
+ // A shared face atlas may contain the eye opening in its own geometry.
+ // Suppress folds only inside each socket, preserving the outer profile.
+ if(zone==1 && _EF25Anchor.w>.001){
+  float3 face=(i.bind-_EF25Anchor.xyz)/_EF25Anchor.w;
+  float2 orbit=float2((abs(face.x)-1)*1.38,face.y*2.45);
+  edge*=lerp(smoothstep(.83,1.08,length(orbit)),1,silhouette);
+ }
  #endif
  // Accent narrow painted borders only on cloth and hardware. The darker
  // side receives ink; skin, hair textures and smooth shading are untouched.
@@ -284,6 +319,21 @@ half4 InkTrace(InkPixel i):SV_Target{
  float rim=coverage.y*smoothstep(.30,.86,sun);
  if(zone==3)ink=lerp(ink,lerp(base,half3(.82,.92,1),.56),rim);
  else ink=lerp(ink,base*.90,rim*.55);
+ #ifdef CB_EF43
+ // Multiply the visible texel in display space. A neutral fibre retains
+ // its local hue, warmer pigments pick up an umber key instead of cyan.
+ half warm=smoothstep(.025,.26,base.r-base.b);
+ half3 key=lerp(half3(.59,.564,.595),half3(.625,.485,.383),warm);
+ if(zone<=2)key=half3(.617,.396,.338);
+ else if(zone==3){
+  half rose=smoothstep(.048,.24,base.r-base.g)*smoothstep(-.12,.12,base.b-base.g);
+  key=lerp(key,half3(.602,.432,.512),rose);
+ }else key=lerp(key,_CBStrokeTint.rgb,.46);
+ half3 localDye=lerp(half3(.49,.46,.48),key,saturate(_CBStrokeTune.z));
+ half shadow=1-smoothstep(.05,.36,dot(base,half3(.24,.66,.10)));
+ half weight=lerp(.95,1.09,sun)+.13*shadow-.058*silhouette;
+ ink=base*saturate(localDye*weight)*_CBEdge.rgb;
+ #else
  #ifdef CB_EF42
  if(_CBStrokeTune.w<.99){
   half Y=dot(base,half3(.24,.66,.10));
@@ -300,6 +350,7 @@ half4 InkTrace(InkPixel i):SV_Target{
   }
  }
  #endif
+ #endif
  ink=lerp(ink,_CBInkFixed.rgb,_CBInkFixed.w);
  #ifndef UNITY_COLORSPACE_GAMMA
  ink=GammaToLinearSpace(saturate(ink));
@@ -310,16 +361,17 @@ half4 InkTrace(InkPixel i):SV_Target{
   #ifdef CB_EF43
   if(zone==3&&_CBFeatureRole>5.5){
    float near43=1-smoothstep(.0035,.011,pixel);
-   alpha*=1-.91*near43*E43OpacityLoss(i.tip.x,i.tip.y);
+   alpha*=1-.74*near43*CBInkEnd(i);
   }
   #endif
  #endif
  if(_CBFeatureRole>5.5)alpha*=1-CBFeatureRead(i.pos);
  #ifdef CB_EF42
  half ambient42=(.213*contact42+.83*pile42)*(1-alpha)*_EF42Mix.x;
- return half4(ink*alpha+lerp(half3(.235,.156,.113),min(half3(.19,.18,.226),base*.46),step(.001,pile42))*ambient42,alpha+ambient42);
+ half4 result=half4(ink*alpha+lerp(half3(.235,.156,.113),min(half3(.19,.18,.226),base*.46),step(.001,pile42))*ambient42,alpha+ambient42);
  #else
- return half4(ink*alpha,alpha);
+ half4 result=half4(ink*alpha,alpha);
  #endif
+ return CBSceneInk(result,i.wp,mul((float3x3)UNITY_MATRIX_I_V,i.normal));
 }
 #endif

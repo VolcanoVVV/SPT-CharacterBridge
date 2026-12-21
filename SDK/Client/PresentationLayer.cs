@@ -6,6 +6,7 @@ namespace com.volcano.characterbridge {
 public sealed partial class Plugin {
  sealed class Layer {
   public readonly GearInventory gearItems=new GearInventory();
+  public Talking talk;
   public EyeDriver eyes;public EyeLight light;
   public readonly EyeEvents events=new EyeEvents();
   public EFT.PlayerBody wearBody;public Wardrobe wear;public float retryWear;public int lastWear=-1;
@@ -32,7 +33,8 @@ public sealed partial class Plugin {
  }
  readonly Dictionary<Rig,Layer> layers=new Dictionary<Rig,Layer>();
  ConfigEntry<KeyboardShortcut> danceKey;
- ConfigEntry<bool> cull,terrainFeet,distanceLod;
+ ConfigEntry<bool> cull,terrainFeet,distanceLod,rainWind,rainMotion;
+ Vector3 rainDrift;
  ConfigEntry<float> faceFocus;
  int terrainMask;
  ConfigEntry<string> shadowQuality,collisionQuality;
@@ -45,6 +47,7 @@ public sealed partial class Plugin {
   "中"=>MotionContacts.Quality.Medium,"极高"=>MotionContacts.Quality.Ultra,_=>MotionContacts.Quality.High};
  ConfigEntry<float> inertiaStrength,hairAir,blinkRecoil;
  void SetupLayers(){
+  SetupSpeech();
   var range=new AcceptableValueRange<float>(0,1.5f);
   inertiaStrength=General("动作","身体惯性",1f,new ConfigDescription("跑跳时大腿后侧和支持的上身区域轻微回弹。零关闭附加形变，保留已有物理。",range));
   hairAir=General("动作","发丝迎风",1f,new ConfigDescription("移动时发束顺着相对气流偏转。零保留原有发束弹簧。",range));
@@ -76,6 +79,8 @@ public sealed partial class Plugin {
   distanceLod=General("优化","角色距离分级",true,"中距离降低发束和挂件的更新频率，远处暂停次级物理并逐渐过渡到基础渲染。预览保留完整效果。");
   shadowQuality=General("渲染","自阴影精度","清晰",new ConfigDescription("原有使用全身投影。清晰增加近景头部专用投影。超清提高近景头部和全身分辨率，增加显存和绘制开销。",new AcceptableValueList<string>("原有","清晰","超清")));
   faceFocus=General("渲染","刘海阴影清晰度",1f,new ConfigDescription("只收窄双眼附近的自阴影过渡。0 恢复原过滤，1 最清晰。",new AcceptableValueRange<float>(0,1)));
+  rainWind=General("渲染","雨滴随风偏转",true,"随战局风向偏转流动水滴。关闭后忽略风，静止水珠保持附着。");
+  rainMotion=General("渲染","雨滴随移动偏转",true,"按角色的水平移动速度向相对来风方向偏转。两项都关闭时沿材质设定的下坡方向流动。");
   terrainFeet=General("动作","双脚地形适配",true,"站立和动作时分别探测两脚下的台阶、坡面。只调整展示模型。");
   terrainMask=LayerMask.GetMask("HighPolyCollider","Terrain","LowPolyCollider","Default","StaticObject");
   selfShadow=General("渲染","角色自阴影",.31f,new ConfigDescription("刘海、下巴与服装投影，设为 0 关闭。",new AcceptableValueRange<float>(0,.7f)));
@@ -84,16 +89,39 @@ public sealed partial class Plugin {
   danceKey=General("动作","切换舞步",new KeyboardShortcut(KeyCode.N),"长按打开动作转盘，滚轮换页，R 编辑，再选当前动作停止。");
   cull=General("优化","暂停不可见模型的二次运动",true,"保留主骨架与动作时钟。");
  }
+ int lastSkyState=-1;
+ float nextSkyLog;
  void EnvironmentStep(){
   if(Time.unscaledTime<weatherAt)return;weatherAt=Time.unscaledTime+.25f;
   var sky=TOD_Sky.Instantiated?TOD_Sky.Instance:null;
-  Portrait.SetSunZenith(sky&&sky.isActiveAndEnabled?sky.SunZenith:-1);
+  var scatter=Color.black;
+  bool validSky=sky&&sky.isActiveAndEnabled&&sky.Initialized;
+  if(validSky){
+   // TOD retains atmospheric colour after weather has dimmed its directional
+   // light. Share the daylight sample across cameras, actors and wet/dry states.
+   if(LightingRig.SolarWindow(sky.SunZenith)>0&&sky.Components!=null&&sky.Components.DomeTransform)
+    scatter=sky.SampleSkyColor();
+   Portrait.SetDaySky(sky.SunZenith,sky.AmbientColor,scatter);
+  }else Portrait.SetSunZenith(sky&&sky.isActiveAndEnabled?sky.SunZenith:-1);
   var weather=EFT.Weather.WeatherController.Instance;
-  float target=weather?Mathf.Clamp01(weather.WeatherCurve.Rain):0;
+  var curve=weather?weather.WeatherCurve:null;
+  float target=curve!=null?Mathf.Clamp01(curve.Rain):0;
+  // Use the same horizontal velocity and XZ mapping as ControlRain.
+  var wind=curve!=null&&weather.WindController!=null?curve.Wind*weather.WindController.RainWindMultiplier:Vector2.zero;
+  rainDrift=new Vector3(wind.x,0,wind.y);
+  // One diagnostic on a weather/light transition, not a per-frame trace.
+  if(weather&&validSky){
+   float power=sky.Components!=null&&sky.Components.LightSource?sky.LightIntensity:0;
+   int state=(target>.01f?1:0)|(power<.1f?2:0)|(LightingRig.SolarWindow(sky.SunZenith)<=0?4:0);
+   if(state!=lastSkyState&&Time.unscaledTime>=nextSkyLog){
+    nextSkyLog=Time.unscaledTime+2;lastSkyState=state;
+    PortraitLog($"sky rain={target:F3} zenith={sky.SunZenith:F1} sun={power:F3} unity={RenderSettings.ambientSkyColor.grayscale:F3} ambient={sky.AmbientColor.grayscale:F3} scatter={scatter.grayscale:F3}");
+   }
+  }else lastSkyState=-1;
   float dt=Mathf.Clamp(Time.unscaledTime-previousWeather,0,.5f);previousWeather=Time.unscaledTime;
   foreach(var pack in packs){
    pack.wet=weather?pack.p.art.Advance(pack.wet,target,dt):0;
-   pack.fx?.Weather(-1,pack.wet);
+   pack.fx?.Weather(-1,pack.wet,target);
   }
  }
  static EFT.Player FindActor(Rig r){
@@ -112,6 +140,7 @@ public sealed partial class Plugin {
   layers.Add(r,layer);
   layer.portrait=pack.fx;r.GearPortrait=pack.fx;
   var data=r.P.art?.role?.performance;
+  if(!r.Preview)layer.talk=new Talking(r.Skin,data);
   if(data!=null)layer.performance=new PmxPlayer(data,r.Skin,pack.fx);
   try{layer.eyes=new EyeDriver(r.P,r.Skin,pack.fx,layer.performance,pack.bindings.eyes);}catch(Exception ex){Note(ex);}
   layer.water=new WaterContact(r.Skin,r.P);
@@ -121,12 +150,12 @@ public sealed partial class Plugin {
  void ReleaseLayer(Rig r){
   RemoveBody(r);
   if(layers.TryGetValue(r,out var e)){
-   StopEyes(e);e.gaze.Restore();e.gaze.recoil?.Reset();ClearWear(e);e.performance?.Dispose();layers.Remove(r);e.magazine.Restore();e.itemOffset.Restore();e.leftOffset.Restore();e.remoteHeld.Restore();try{e.view.Dispose();}catch(Exception ex){Note(ex);}
+   StopSpeech(e);StopEyes(e);e.gaze.Restore();e.gaze.recoil?.Reset();ClearWear(e);e.performance?.Dispose();layers.Remove(r);e.magazine.Restore();e.itemOffset.Restore();e.leftOffset.Restore();e.remoteHeld.Restore();try{e.view.Dispose();}catch(Exception ex){Note(ex);}
   }
  }
  void Frame(Rig r){
   var art=r.P.art;
-  float dt=r.Preview?Time.unscaledDeltaTime:Time.deltaTime;
+  float dt=CharacterDetail.PresentationDelta(r.Preview,r.Preview?Time.unscaledDeltaTime:Time.deltaTime);
   var visible=r.Preview||!cull.Value||r.Skin.isVisible;
   float springDt=dt;bool far=false;
   if(layers.TryGetValue(r,out var layer)){
@@ -157,6 +186,11 @@ public sealed partial class Plugin {
    // Partial clips inherit the current pelvis yaw, which can differ from
    // the input yaw in third person. Apply only the remaining difference.
    float yaw=r.BodyHeading??(layer.actor?layer.actor.Rotation.x:0);
+   if(!r.Preview&&layer.portrait!=null){
+    bool moving=rainMotion.Value&&layer.actor&&!far;
+    layer.portrait.RainMotion(r.Skin,moving?layer.actor.Position:Vector3.zero,
+     yaw,rainWind.Value?rainDrift:Vector3.zero,moving);
+   }
    float? heading=r.Preview?r.BodyHeading:state.facing??yaw;
    if(r.Preview&&id>0&&elapsed>=0&&facingMode.Value==CameraFacing)
     heading=layer.target.Heading(state.run,r.BodyHeading,r.Skin,r.RootTarget,

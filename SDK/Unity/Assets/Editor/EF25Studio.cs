@@ -235,18 +235,22 @@ public static class EF25Studio {
   }
   return list.ToArray();
  }
+ // These serialized bits are bake prerequisites for one ABI, no longer release switches.
+ public static void Enable43(Look v){
+  v.ef25=v.ef26=v.ef27=v.ef28=v.ef30=v.ef31=v.ef40=v.ef41=v.ef42=v.ef43=true;
+ }
+ public static void Require43(Look v){
+  if(!(v.ef25&&v.ef26&&v.ef27&&v.ef28&&v.ef30&&v.ef31&&v.ef40&&v.ef41&&v.ef42&&v.ef43))
+   throw new InvalidDataException("终末地 4.2 及以前已停用。请在副本中升级至 4.3 并检查控制图。");
+ }
  public static void Inspect(Look v){
-  bool enable=EditorGUILayout.Toggle("终末地 2.5",v.ef25);
-  if(enable&&!v.ef25)v.efControls=true;
-  v.ef25=enable;
-  if(!v.ef25)return;
-  v.ef26=EditorGUILayout.Toggle("2.6 半写实材质",v.ef26);
-  v.ef27=v.ef26&&EditorGUILayout.Toggle("2.7 环境与接触",v.ef27);
-  v.ef28=v.ef27&&EditorGUILayout.Toggle("2.8 皮肤光照",v.ef28);
+  if(!v.ef43){
+   if(!GUILayout.Button("升级草稿到 4.3 并复查贴图"))return;
+   Enable43(v);
+  }
   EF30Studio.Panel(v);EF40Maps.Panel(v);EF41Maps.Panel(v);
-  v.ef42=v.ef41&&EditorGUILayout.Toggle("4.2 分区描边与发质",v.ef42);
-  v.ef43=v.ef42&&EditorGUILayout.Toggle("4.3 柔光发束与透明发梢",v.ef43);
   if(v.ef43){
+   if(v.rainModule==CBRenderModules.Rain.Recipe)v.efLegacyRain=!EditorGUILayout.Toggle("分材质雨水与浸染",!v.efLegacyRain);
    var labels=new[]{"银发提亮","发丝柔光","发梢透明","渐隐长度"};
    for(int j=0;j<4;j++)v.ef43Hair[j]=EditorGUILayout.Slider(labels[j],v.ef43Hair[j],0,1);
   }

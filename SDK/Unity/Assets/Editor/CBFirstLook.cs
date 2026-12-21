@@ -12,6 +12,8 @@ public static class CBFirstLook {
   public int index;
   public string name,part,zone,region,note,baseMap,packedMap,normalMap,layout;
   public bool efBangs,efSkip;
+  public bool ef50Split,ef50Sdf;
+  public string ef50Layer,ef50Mask,ef50Highlight;
   public string efFinish;
   public bool waveBangs,waveExclude,bakeRegion;
   public bool bakeFace,separateSclera,usePacked,useNormal,positiveY,checkedSlot;
@@ -20,6 +22,10 @@ public static class CBFirstLook {
   public string role,preset;
   public int generation;
   public bool sceneLight=true,tuneWave,wave25,ef25,ef26,ef27,ef28,ef30,ef31,ef40,ef41,ef42,ef43;
+  public bool efLegacyRain,wave25Studio;
+  public bool ef50;
+  public Vector4 ef50Mix=Vector4.one;
+  public string rainModule="Recipe",lightModule="StyleV2";
   public Vector4 ef43Hair=new Vector4(.84f,.82f,.77f,.58f);
   public Vector4 ef42Mix=Vector4.one;
   public Vector4 ef41Mix=Vector4.one;
@@ -99,10 +105,16 @@ public static class CBFirstLook {
  public static void Preview()=>Run(false);
  public static void Publish()=>Run(true);
  static string Digest(CharacterRecipe r,string text){
-  var key=(text.Contains("\"ef43\"")?"game-shader-ef-4.3.0":text.Contains("\"ef42\"")?"game-shader-ef-4.2.0":text.Contains("\"ef41\"")?"game-shader-ef-4.1.0":text.Contains("\"ef40\"")?"game-shader-ef-4.0.0":text.Contains("\"ef31\"")?"game-shader-ef-3.1.0":text.Contains("\"ef30\"")?"game-shader-ef-3.0.0":text.Contains("\"ef28\"")?"game-shader-ef-2.8.0":text.Contains("\"ef27\"")?"game-shader-ef-2.7.0":text.Contains("\"ef26\"")?"game-shader-ef-2.6.0":text.Contains("\"ef25\"")?"game-shader-ef-2.5.0":text.Contains("\"wave25\"")?"game-shader-wave-2.5.0":"game-shader-2.0.0")+text+"\n"+AssetDatabase.GetAssetDependencyHash(AssetDatabase.GetAssetPath(r))+"\n"+
+  var plan=JsonUtility.FromJson<Plan>(text);
+  var key="host-1/ef50-r1:"+text+"\n"+AssetDatabase.GetAssetDependencyHash(AssetDatabase.GetAssetPath(r))+"\n"+
    AssetDatabase.GetAssetDependencyHash(AssetDatabase.GetAssetPath(CBStyleAssets.Avatar(r)));
-  if(text.Contains("\"ef40\""))key+="\n"+AssetDatabase.GetAssetDependencyHash(EF40Maps.PathOf(r.rig.id));
-  if(text.Contains("\"ef41\""))key+="\n"+AssetDatabase.GetAssetDependencyHash(EF41Maps.PathOf(r.rig.id));
+  if(plan.generation==2&&plan.preset=="混合光照/明日方舟：终末地"){
+   key+="\n"+AssetDatabase.GetAssetDependencyHash(EF40Maps.PathOf(r.rig.id));
+   key+="\n"+AssetDatabase.GetAssetDependencyHash(EF41Maps.PathOf(r.rig.id));
+   if(plan.ef50)foreach(var e in plan.slots)
+    foreach(var path in new[]{e.ef50Mask,e.ef50Highlight})
+     if(!string.IsNullOrEmpty(path))key+="\n"+AssetDatabase.GetAssetDependencyHash(path);
+  }
   using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(key)));
  }
  // Resolve all sources before baking any receivers. A plan fails atomically before Publish.
@@ -131,14 +143,26 @@ public static class CBFirstLook {
   var r=Recipe();
   var text=File.ReadAllText(FileName);
   var plan=JsonUtility.FromJson<Plan>(text);
+  if(plan.ef50)plan.ef43=true;
   var style=CBStyleProfile.Presets.SingleOrDefault(x=>x.name==plan.preset);
   if(plan.role!=r.rig.id||style==null||plan.slots==null||plan.slots.Length!=r.surfaces.Length)
    throw new InvalidDataException("请核对角色、预设全名和材质槽数");
   var draft=Scan(r);
   try{
    if(plan.generation<0||plan.generation>2)throw new InvalidDataException("generation 应为 1 或 2");
+   if(style.endfield&&plan.generation!=2)throw new InvalidDataException("终末地需要 generation=2");
    draft.style=CBGameShader.Set(style,plan.generation==2?CBGameShader.Generation.Second:CBGameShader.Generation.Legacy);draft.style.sceneLight=plan.sceneLight;
-   if(plan.ef43&&!plan.ef42)throw new InvalidDataException("4.3 需要 4.2");
+   if(!string.IsNullOrEmpty(plan.rainModule))draft.style.rainModule=Value<CBRenderModules.Rain>(plan.rainModule);
+   if(!string.IsNullOrEmpty(plan.lightModule))draft.style.lightModule=Value<CBRenderModules.Light>(plan.lightModule);
+   if(plan.wave25Studio){CBRenderModules.Wave25(draft.style);plan.wave25=true;}
+   if(plan.ef50&&CBGameShader.Key(draft.style)!="Endfield")throw new InvalidDataException("5.0 仅适用于二代终末地");
+   if(CBGameShader.Key(draft.style)=="Endfield"){
+    draft.style.ef50=plan.ef50;
+    draft.style.ef50Mix=text.Contains("\"ef50Mix\"")?plan.ef50Mix:Vector4.one;
+    if(!plan.ef43&&(plan.ef25||plan.ef26||plan.ef27||plan.ef28||plan.ef30||plan.ef31||plan.ef40||plan.ef41||plan.ef42))
+     throw new InvalidDataException("已停止 4.2 及更早版本发布，请复查贴图并设置 ef43。");
+    plan.ef25=plan.ef26=plan.ef27=plan.ef28=plan.ef30=plan.ef31=plan.ef40=plan.ef41=plan.ef42=plan.ef43=true;
+   }
    if(plan.ef42&&!plan.ef41)throw new InvalidDataException("4.2 需要 4.1");
    if(plan.ef41&&!plan.ef40)throw new InvalidDataException("终末地 4.1 需要 4.0");
    if(plan.ef40&&(!plan.ef31||!plan.ef25))throw new InvalidDataException("终末地 4.0 需要 3.1");
@@ -149,8 +173,9 @@ public static class CBFirstLook {
    if(plan.ef26&&!plan.ef25)throw new InvalidDataException("半写实 2.6 需要同时开启 ef25 控制图");
    if(plan.ef25){
     if(plan.wave25||plan.tuneWave||CBGameShader.Key(draft.style)!="Endfield")throw new InvalidDataException("ef25 仅适用于第二代终末地");
-    draft.style.ef25=true;draft.style.ef26=plan.ef26;draft.style.ef27=plan.ef27;draft.style.ef28=plan.ef28;draft.style.ef30=plan.ef30;draft.style.ef31=plan.ef31;draft.style.ef43=plan.ef43;draft.style.ef43Hair=text.Contains("\"ef43Hair\"")?plan.ef43Hair:new Vector4(.84f,.82f,.77f,.58f);draft.style.ef42=plan.ef42;draft.style.ef42Mix=text.Contains("\"ef42Mix\"")?plan.ef42Mix:Vector4.one;draft.style.ef41=plan.ef41;draft.style.ef41Mix=text.Contains("\"ef41Mix\"")?plan.ef41Mix:Vector4.one;draft.style.ef40=plan.ef40;draft.style.ef40Mix=text.Contains("\"ef40Mix\"")?plan.ef40Mix:Vector4.one;draft.style.efAnchor=plan.efAnchor;draft.style.efControls=true;EF25Studio.Tables(draft.style);
+    draft.style.ef25=true;draft.style.ef26=plan.ef26;draft.style.ef27=plan.ef27;draft.style.ef28=plan.ef28;draft.style.ef30=plan.ef30;draft.style.ef31=plan.ef31;draft.style.ef43=plan.ef43;draft.style.efLegacyRain=plan.efLegacyRain;draft.style.ef43Hair=text.Contains("\"ef43Hair\"")?plan.ef43Hair:new Vector4(.84f,.82f,.77f,.58f);draft.style.ef42=plan.ef42;draft.style.ef42Mix=text.Contains("\"ef42Mix\"")?plan.ef42Mix:Vector4.one;draft.style.ef41=plan.ef41;draft.style.ef41Mix=text.Contains("\"ef41Mix\"")?plan.ef41Mix:Vector4.one;draft.style.ef40=plan.ef40;draft.style.ef40Mix=text.Contains("\"ef40Mix\"")?plan.ef40Mix:Vector4.one;draft.style.efAnchor=plan.efAnchor;draft.style.efControls=true;EF25Studio.Tables(draft.style);
    }
+   CBRenderModules.Resolve(draft.style);
    if(plan.tuneWave){
     if(!draft.style.waveFace||!(plan.waveMix>=0&&plan.waveMix<=1&&plan.coolFill>=0&&plan.coolFill<=1.5f&&
      plan.midTone>=.65f&&plan.midTone<=1.15f&&plan.shadeDepth>=0&&plan.shadeDepth<=1.5f&&
@@ -176,6 +201,18 @@ public static class CBFirstLook {
      if(e.waveBangs||e.waveExclude||e.efSkip&&(e.bakeFace||e.bakeRegion)||e.efBangs&&(e.efSkip||CBEndfield.Classify(s)!=CBEndfield.Region.Hair))
       throw new InvalidDataException("请核对终末地前发设置 "+s.name);
      s.efBangs=e.efBangs;s.efSkip=e.efSkip;
+     if(plan.ef50){
+      Texture2D DataMap(string path){
+       if(string.IsNullOrEmpty(path))return null;
+       if(!path.StartsWith("Assets/",StringComparison.Ordinal)||path.Contains(".."))throw new InvalidDataException(path);
+       var tex=AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+       if(!tex)throw new InvalidDataException("5.0 贴图缺失 "+path);
+       return tex;
+      }
+      s.ef50Split=e.ef50Split;s.ef50Sdf=e.ef50Sdf;
+      s.ef50Mask=DataMap(e.ef50Mask);s.ef50Highlight=DataMap(e.ef50Highlight);
+      if(!string.IsNullOrEmpty(e.ef50Layer))s.ef50Layer=Value<EF50Studio.Layer>(e.ef50Layer);
+     }
      if(!string.IsNullOrEmpty(e.efFinish))s.efFinish=Value<EF25Studio.Finish>(e.efFinish);
     }else if(!plan.wave25){
      if(e.waveExclude||e.waveBangs||e.bakeRegion)throw new InvalidDataException("请在计划中启用 wave25");

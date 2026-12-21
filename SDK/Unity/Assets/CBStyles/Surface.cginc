@@ -9,6 +9,11 @@
 #endif
 #include "WaveTone.cginc"
 #include "Decode.cginc"
+#ifdef CB_MATERIAL_RAIN
+ // Fragment-local result shared with CBMoisten, without a second P-map fetch.
+ #define CB_RAIN_DECODED 1
+ static float3 cbRainSurface=float3(0,.75,.5);
+#endif
 #ifdef CB_GENERATION_TWO
  #include "Gen2/Face.cginc"
 #endif
@@ -51,6 +56,9 @@ half3 CBBaseLook(VOut i,out half3 n,out float tone,float selfVis){
 half3 CBBaseLook(VOut i,out half3 n,out float tone){
 #endif
  CBStudioData s=CBDecodeStudio(i.uv.xy);
+ #ifdef CB_MATERIAL_RAIN
+ cbRainSurface=float3(s.metal,s.roughness,dot(s.albedo,float3(.22,.71,.07)));
+ #endif
  half2 xy=(tex2D(_NormalXY,i.uv.xy).rg-.5)*half2(2,2*_CBMapOptions.w);
  float relief=_Strength;
  #ifdef CB_EF_STYLE
@@ -92,7 +100,8 @@ half3 CBBaseLook(VOut i,out half3 n,out float tone){
  }
  #endif
  #ifdef CB_EF25
- key=E25Light(key,i.wp);
+ float beam;
+ key=E25Incident(key,i.wp,beam);
  #endif
  half edge=abs(dot(normalize(i.normal),view));
  half contour=1-smoothstep(.02,clamp(fwidth(edge)*1.2,.085,.28),edge);
@@ -129,7 +138,7 @@ half3 CBBaseLook(VOut i,out half3 n,out float tone){
  UNITY_BRANCH if(_EFGrade.x>0 && _EFRegion.x>.5){
   EF12Input a;
   #ifdef CB_EF25
-  a.bindPos=i.rest.xyz;
+  a.bindPos=i.rest.xyz;a.beam=beam;
   #ifdef CB_EF27
   a.contact=i.pm;
   #endif

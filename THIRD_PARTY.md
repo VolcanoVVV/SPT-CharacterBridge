@@ -14,3 +14,7 @@
 游戏、Unity 编辑器、SPT、BepInEx、WTT、Fika 和 Blender 由使用者另行安装。仓库中用于 Unity 序列化的简化类型只声明构建所需字段，运行时的游戏实现来自本机依赖。
 
 角色名和游戏名用于标识兼容对象。仓库不含角色专属实现、模型、原始贴图或音视频。制作工具使用的 `SDK/Author/View.png` 是调色查找表。
+
+## 发布时的许可文件
+
+[随包清单](SDK/CharacterBridge-Licenses/THIRD_PARTY_NOTICES.md)列出改编代码和原始声明，包括雨水模块的来源。Build.ps1 校验并复制整个 CharacterBridge-Licenses 目录，分发时请保留该目录。修改 GPL 程序时需同时处理相应源码的提供。换头使用用户安装的 WTT 服务，语音分析在编译时引用本机 DissonanceVoip.dll，仓库不提供这些依赖。

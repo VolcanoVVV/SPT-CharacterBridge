@@ -254,6 +254,13 @@ for part in ('head','top','bottom','hands'):
    pairs.extend([(0,0)]*(4-len(pairs)))
    f.write(struct.pack('<10f4i4f',*Y[j],*NN[j],*UV[j],0,0,*[k for k,w in pairs],*[w/total for k,w in pairs]))
   f.write(ts.tobytes())
+  if part=='hands':
+   # Preserve the source bind pose before per-joint host fitting. Order is
+   # identical to the mesh prefix, including split UV and normal vertices.
+   rest=np.column_stack((V[verts],N[verts])).astype('<f4')
+   require(np.isfinite(rest).all(),'Invalid hand rest pose')
+   f.write(struct.pack('<4sI',b'CBH1',len(verts)))
+   f.write(rest.tobytes())
  print('KIT PART',part,len(verts),len(ts))
 # Generate WTT data from a stable per-project namespace.
 author=conf.get('namespace','local.characterbridge')

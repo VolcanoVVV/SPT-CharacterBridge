@@ -1,6 +1,6 @@
 # 构建与验证
 
-开源版基于 CharacterBridge 0.8.68.3，使用独立工作目录构建。仓库仅包含通用源码。首次编译请运行根目录的 Build.ps1。它会调用 Unity 生成资源，然后编译 C# 项目。对比验证以资源名称、可加载性和测试结果为准，重新构建的 Unity 二进制文件可能有不同的哈希值。
+开源版基于 CharacterBridge 0.8.68.18，使用独立工作目录构建。仓库仅包含通用源码。首次编译请运行根目录的 Build.ps1。它会调用 Unity 生成资源，然后编译 C# 项目。对比验证以资源名称、可加载性和测试结果为准，重新构建的 Unity 二进制文件可能有不同的哈希值。
 
 ## 资源回读
 
@@ -17,12 +17,12 @@
 
 ```powershell
 ./Build.ps1
-foreach ($method in 'EyeSystemTests.Signals','InkDistanceRegression.Check','CBGameShaderTests.Matrix','CBWave25Tests.CheckAll','EF25Tests.CheckAll') {
+foreach ($method in 'EyeSystemTests.Signals','InkDistanceRegression.Check','CBIsolationTests.Run','CBWave25Tests.CheckAll') {
     $log = Join-Path $PWD "$method.log"
     $arguments = "-batchmode -force-d3d11 -quit -projectPath `"$PWD/SDK/Unity`" -executeMethod $method -logFile `"$log`""
     $p = Start-Process $env:CB_UNITY -ArgumentList $arguments -PassThru -Wait -WindowStyle Hidden
     if ($p.ExitCode -ne 0) { throw "请检查 $log" }
-    Select-String -Path $log -Pattern 'EYE_MODES|EYE_SIGNALS|EF43 CONFIG PASS|CB2 MATRIX PASS|WAVE25 SDK PASS|EF43 SELF PASS'
+    Select-String -Path $log -Pattern 'EYE_MODES|EYE_SIGNALS|EF43 CONFIG PASS|ISOLATION MATRIX PASS|WAVE25 SDK PASS|EF43 SELF PASS'
 }
 & $env:CB_BLENDER -b --factory-startup --disable-autoexec --python-exit-code 2 --python ./SDK/Tests/PmxMaterials.py
 if ($LASTEXITCODE) { throw 'PMX material tests failed' }
@@ -31,7 +31,23 @@ if ($LASTEXITCODE) { throw 'PMX material tests failed' }
 - 眼部测试覆盖 10,201 组透明度组合，以及 30、60、120 帧率下的动态信号。
 - 距离描边测试覆盖旧配置、错误数值、近远端点、相机移动、变焦、正交投影以及预览退出后的设置恢复。
 - 鸣潮与终末地测试分别检查烘焙、预览、版本切换和缺图回退。首次运行需等待 Unity 编译着色器。
-- Shader 测试检查 15 种预设、30 组场景受光配置下的渲染通道和贴图处理。
+- Shader 测试检查 7 种预设、49 组依赖变更和 21 组基础变体下的渲染通道和贴图处理。
 - PMX 测试检查 UV 覆盖、平铺、材质标记、手动覆盖和旧版规则。
 
 如需编译 Fika，请在构建时传入自己的 Fika.Core.dll。编译通过只能验证引用和接口。实际联机同步、游戏内展示、角色注册、装备交互和现有存档兼容性需要配合本地游戏及角色资源另行验证。
+
+## 换装和分发检查
+
+在仓库根目录执行以下离线测试。
+
+```powershell
+dotnet run --project SDK/Tests/OutfitTests.csproj
+python -B SDK/Tests/LicenseChecks.py
+pwsh -NoProfile -File SDK/Tests/Test-Notices.ps1
+```
+
+测试枚举 4096 个部位组合和 64 条异步保存路径，检查 WTT 返回值、服务端拒绝、档案改变、回滚条件以及许可文件的缺失、冲突与篡改。
+
+游戏内另行核对未保存的手动试穿、同名角色、缺件、战局禁用、快速切页、重登持久化和断网后的档案状态。检查第一人称、本人第三人称、队友、手持武器和原本已隐藏的装备。分别验证默认 WTT 模式与显式开启的 ImprovedCustomizationUI 模式。
+
+验证装备渲染器时，将 SDK/Tests/GearVisibilityTests.cs 与 SDK/Client/GearVisibility.cs 复制到隔离 Unity 工程的 Assets/Editor/，运行 GearVisibilityTests.Run，检查隐藏、按相机恢复、瞄具排除、预隐藏与销毁。另将 SDK/Tests/LicenseSmoke.cs 复制到独立 SDK 副本的 Unity/Assets/Editor/，运行 LicenseSmoke.Run 检查完整包和模型包。两个测试都无需真实角色素材。

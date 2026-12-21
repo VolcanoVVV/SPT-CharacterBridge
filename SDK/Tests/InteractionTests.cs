@@ -14,20 +14,106 @@ public static class InteractionTests {
  public static void Run()=>Run(false);
  public static void Rifles()=>Run(true);
  public static void Props()=>Run(false,true);
- static void Run(bool rifles,bool props=false){
+ public static void Wrists()=>Run(false,false,true);
+ public static void WristBaseline()=>Run(false,false,true,true);
+ static void Run(bool rifles,bool props=false,bool wrists=false,bool baseline=false){
   var mods=Path.Combine(Environment.GetEnvironmentVariable("CB_GAME"),"SPT_Runtime/user/mods");
   int count=0;
   foreach(string dir in Directory.GetDirectories(mods,"Volcano-*").OrderBy(x=>x)){
    string id=Path.GetFileName(dir).Substring("Volcano-".Length);
    if(!File.Exists(Path.Combine(dir,"bundles/characterbridge",id.ToLowerInvariant()+".bundle")))continue;
-   Test(id,rifles,props);count++;
+   Test(id,rifles,props,wrists,baseline);count++;
   }
   Check(count>0,"no installed test roles");
 
-  if(!rifles&&!props)MeleeGripTests.Run();
+  if(!rifles&&!props&&!wrists)MeleeGripTests.Run();
   Debug.Log("INTERACTION complete");
  }
- static void Test(string id,bool rifles,bool props){
+ // Use the three native forearm segments, including a continuous crossing
+ // of the half-turn. Pure endpoint IK tests cannot see wrist collapse.
+ static void CheckWrist(string id,Rig rig,Func<string,Transform> host,Func<string,Transform> display,
+                        Transform item,HandValues settings,Action<bool,Vector3> setArm,bool baseline){
+  var fore=display("LForearm1");var palm=display("LPalm");
+  Check(palm.parent==fore,id+" unexpected wrist topology");
+  var axis=palm.localPosition.normalized;
+  var bones=rig.Skin.bones;
+  var rest=bones.Select(t=>Quaternion.Inverse(t.rotation)*fore.rotation).ToArray();
+  var at=Array.IndexOf(bones,palm);
+  var seam=new List<BoneWeight>();
+  foreach(var v in rig.Skin.sharedMesh.boneWeights){
+   bool Palm(int i,float w)=>i==at&&w>.03f;
+   bool Arm(int i,float w)=>w>.03f&&bones[i].IsChildOf(fore)&&!bones[i].IsChildOf(palm);
+   if((Palm(v.boneIndex0,v.weight0)||Palm(v.boneIndex1,v.weight1)||Palm(v.boneIndex2,v.weight2)||Palm(v.boneIndex3,v.weight3))&&
+      (Arm(v.boneIndex0,v.weight0)||Arm(v.boneIndex1,v.weight1)||Arm(v.boneIndex2,v.weight2)||Arm(v.boneIndex3,v.weight3)))seam.Add(v);
+  }
+  // RMS length of two initially orthogonal unit radii under the actual
+  // linear blend weights. Zero is a pinched seam, one a rigid rotation.
+  float Retention(){
+   var x=Vector3.Cross(axis,Mathf.Abs(axis.y)<.8f?Vector3.up:Vector3.right).normalized;
+   var y=Vector3.Cross(axis,x);
+   var rot=bones.Select((t,i)=>t.rotation*rest[i]).ToArray();
+   float min=1;
+   foreach(var v in seam){
+    Vector3 Blend(Vector3 u)=>v.weight0*(rot[v.boneIndex0]*u)+v.weight1*(rot[v.boneIndex1]*u)
+       +v.weight2*(rot[v.boneIndex2]*u)+v.weight3*(rot[v.boneIndex3]*u);
+    min=Mathf.Min(min,Mathf.Sqrt(.5f*(Blend(x).sqrMagnitude+Blend(y).sqrMagnitude)));
+   }
+   return min;
+  }
+  var f1=host("LForearm1");var f2=host("LForearm2");var f3=host("LForearm3");var end=host("LPalm");
+  var r2=f2.localRotation;var r3=f3.localRotation;
+  var chest=host("Spine3");
+  setArm(true,chest.position+new Vector3(.09f,.08f,.26f));
+  setArm(false,chest.position+new Vector3(-.06f,.03f,.37f));
+  var tracked=bones.Where(t=>t==fore||t.parent==fore).ToArray();
+  var pose=new Quaternion[tracked.Length];
+  var scale=palm.localScale;var span=palm.localPosition;
+  var trace=Environment.GetEnvironmentVariable("CB_WRIST_TRACE");
+  var points=new[]{fore,palm,display("LDigit11"),display("LDigit21"),display("RPalm")};
+  float worstStep=0,minimum=1,drift=0,recovery=0;
+  foreach(int hz in new[]{30,60,120})foreach(bool preview in new[]{true,false}){
+   rig.SetPreview(preview);
+   var mode=preview?HoldMotion.Shared:HoldMotion.Firearm;
+   void Step(int angle){
+    f2.localRotation=r2;f3.localRotation=r3;
+    var turn=Quaternion.AngleAxis(.5f*angle,(end.position-f1.position).normalized);
+    f2.rotation=turn*f2.rotation;f3.rotation=turn*f3.rotation;
+    rig.UpdateInteraction(item,mode,1,1,settings,1f/hz,0,MotionContacts.Quality.High);
+   }
+   foreach(int sign in new[]{1,-1}){
+    rig.UpdatePose();
+    foreach(int a in new[]{0,60,120,150,170,179,181,190}){
+     Step(a*sign);
+     if(a==150)minimum=Mathf.Min(minimum,Retention());
+     if(a==179)for(int k=0;k<tracked.Length;k++)pose[k]=tracked[k].rotation;
+     if(a==181)for(int k=0;k<tracked.Length;k++)worstStep=Mathf.Max(worstStep,Quaternion.Angle(pose[k],tracked[k].rotation));
+     Check((palm.localPosition-span).sqrMagnitude<1e-10f&&palm.localScale==scale,id+" changed proportions");
+     if(!string.IsNullOrEmpty(trace)){
+      var line=new List<float>();
+      foreach(var t in points){
+       var v=t.position;line.AddRange(new[]{v.x,v.y,v.z});
+       if(t!=fore)foreach(var u in new[]{t.forward,t.up})line.AddRange(new[]{u.x,u.y,u.z});
+      }
+      var o=rig.ItemOffset;line.AddRange(new[]{o.x,o.y,o.z});
+      File.AppendAllText(trace,$"{id} {hz} {mode} {a*sign} "+string.Join(" ",line.Select(x=>x.ToString("R",System.Globalization.CultureInfo.InvariantCulture)))+"\n");
+     }
+    }
+    for(int k=0;k<hz/2;k++)Step(150*sign);
+    var settled=fore.rotation;
+    for(int k=0;k<hz;k++)Step(150*sign);
+    drift=Mathf.Max(drift,Quaternion.Angle(settled,fore.rotation));
+    for(int k=0;k<hz/2;k++)
+     rig.UpdateInteraction(item,HoldMotion.Reload,1,1,settings,1f/hz,0,MotionContacts.Quality.High);
+    for(int k=0;k<hz;k++)Step(150*sign);
+    recovery=Mathf.Max(recovery,Quaternion.Angle(settled,fore.rotation));
+    rig.UpdatePose();var released=fore.rotation;
+    rig.UpdatePose();Check(Quaternion.Angle(released,fore.rotation)<.1f,id+" release drift");
+   }
+  }
+  Debug.Log($"WRIST {id} seam={seam.Count} min150={minimum:F3} step={worstStep:F2} drift={drift:F3} recovery={recovery:F3}");
+  if(!baseline)Check(minimum>.6f&&worstStep<8&&drift<.2f&&recovery<.2f,id+" unstable wrist");
+ }
+ static void Test(string id,bool rifles,bool props,bool wrists,bool baseline){
   string dir=Path.Combine(Environment.GetEnvironmentVariable("CB_GAME"),"SPT_Runtime/user/mods/Volcano-"+id+"/bundles");
   var pack=AssetBundle.LoadFromFile(Path.Combine(dir,"characterbridge",id.ToLowerInvariant()+".bundle"));
   var p=CharacterAsset.Read(pack,CharacterAsset.Key(id));
@@ -87,7 +173,8 @@ public static class InteractionTests {
     a.rotation=Quaternion.FromToRotation(b.position-a.position,mid-a.position)*a.rotation;
     b.rotation=Quaternion.FromToRotation(c.position-b.position,a.position+dir*d-b.position)*b.rotation;
    }
-   foreach(int hz in new[]{30,60,120}){
+   if(wrists)CheckWrist(id,rig,Host,Display,item,settings,SetArm,baseline);
+   else foreach(int hz in new[]{30,60,120}){
     float dt=1f/hz;
     if(props){
      var supportGoal=chest.position+new Vector3(-.06f,.03f,.37f);
@@ -319,7 +406,7 @@ public static class InteractionTests {
     var headDuring=face.rotation;
     var collar=p.joints.FirstOrDefault(j=>j.driver=="Base HumanLCollarbone");
     var reachRot=collar==null?Quaternion.identity:Display("LCollarbone").localRotation;
-    rig.UpdatePose();
+    rig.UpdatePose(0); // Compare to the original host-space wrist.
     float originalGap=WorldGap();
     float lean=Quaternion.Angle(chestDuring,Display("Spine3").rotation);
     Check(lean<=3.1f&&Quaternion.Angle(headDuring,face.rotation)<.1f,"scene reach limit");

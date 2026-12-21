@@ -1,3 +1,11 @@
 * text=auto eol=lf
 *.png binary
 *.meta text eol=lf
+
+SDK/CharacterBridge-Licenses/** -text
+SDK/Unity/ShaderSources/** text eol=lf
+
+# Immutable license copies and versioned shader inputs include hashed trailing blank lines.
+SDK/CharacterBridge-Licenses/Original/** whitespace=-blank-at-eof
+SDK/Unity/ShaderSources/Host1/** whitespace=-blank-at-eof
+SDK/Unity/Assets/CBStyles/SceneLightV2.cginc whitespace=-blank-at-eof

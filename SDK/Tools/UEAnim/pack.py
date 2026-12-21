@@ -103,10 +103,47 @@ def publish(archive,dest,slug):
     name='CB-Actions-'+slug
     prefix='SPT_Runtime/user/mods/'+name+'/'
     key='characterbridge/actions/cb-actions-'+slug+'.bundle'
+    # Standalone distributions carry the notices in Builder.zip. For an older
+    # builder in the source tree, obtain them from the maintained SDK.
+    prefix_nc='CharacterBridge-Licenses/'
+    index=prefix_nc+'SHA256SUMS.txt'
+    with zipfile.ZipFile(HERE/'Builder.zip') as builder:
+        if index in builder.namelist():
+            data=builder.read(index)
+            if hashlib.sha256(data).hexdigest().upper()!='F4AD07CFD7C1758D0651653D65C930F90D86C89F7D3B4E2686DD76F933DAE9CB':
+                raise ValueError('Builder license manifest')
+            notices={index:data}
+            for line in data.decode('ascii').splitlines():
+                path=prefix_nc+line[66:]
+                raw=builder.read(path)
+                if hashlib.sha256(raw).hexdigest()!=line[:64]:raise ValueError(path)
+                notices[path]=raw
+        else:
+            sdk=HERE.parents[1]
+            if (sdk/'AuthorKit/Source').is_dir():sdk=sdk/'AuthorKit/Source'
+            if not (sdk/'Tools/cb_licenses.py').is_file():
+                raise ValueError('Please rebuild Builder.zip with make_builder.py')
+            sys.path.insert(0,str(sdk/'Tools'))
+            import cb_licenses
+            notices=cb_licenses.entries()
     with zipfile.ZipFile(archive) as z, zipfile.ZipFile(dest/archive.name,'w',zipfile.ZIP_DEFLATED,compresslevel=2) as result:
-        entries={n.replace('\\','/'):n for n in z.namelist() if not n.endswith(('/','\\'))}
+        entries={}
+        for n in z.namelist():
+            path=n.replace('\\','/')
+            if path.endswith('/'):continue
+            if path in entries:raise ValueError('Duplicate entry '+path)
+            entries[path]=n
+        incoming={k for k in entries if k.startswith(prefix_nc)}
+        if incoming and (incoming!=set(notices) or any(z.read(entries[k])!=notices[k] for k in incoming)):
+            raise ValueError('Action package license mismatch')
+        for path in incoming:del entries[path]
         if set(entries)!={prefix+name+'.dll',prefix+'bundles.json',prefix+'bundles/'+key}:
             raise ValueError('动作包目录不完整。')
+        for path,data in notices.items():
+            target=dest/path
+            target.parent.mkdir(exist_ok=True,parents=True)
+            target.write_bytes(data)
+            result.writestr(path,data)
         for path,n in entries.items():
             data=z.read(n)
             if not data: raise ValueError('空文件 '+path)
@@ -116,6 +153,8 @@ def publish(archive,dest,slug):
             target.parent.mkdir(exist_ok=True,parents=True)
             target.write_bytes(data)
             result.writestr(path,data)
+    with zipfile.ZipFile(dest/archive.name) as check:
+        if check.testzip() or any(check.read(k)!=v for k,v in notices.items()):raise ValueError('Action release verification')
 def build(rows,slug,private_idle,in_place,authorized,notify=print):
     cfg=settings()
     rows=validate(rows,slug,cfg,authorized,private_idle)

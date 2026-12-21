@@ -1,4 +1,4 @@
-   #define CB_PAINT_CAPTURE 1
+#define CB_PAINT_CAPTURE 1
    #include "Palette.cginc"
    #include "Assets/CBStyles/SceneResponse.cginc"
    #include "LilLayers.cginc"
@@ -71,7 +71,7 @@
     if(_SurfaceDebug>.5 && region.mix>0)return CBOutput(CBIDColor(region.id));
     CBMoisture water=CBMoisten(i,mask,region);
     half wet=water.film;
-    #ifdef CB_EF25
+    #if defined(CB_EF25) && !defined(CB_MATERIAL_RAIN)
      palette=E25Water(palette,n,view,E25Light(float3(.2,.72,.64),i.wp),wet);
     #endif
     UNITY_BRANCH if(_HMode==0 && _CBSilk.x>0 && _Fabric>0 && _Weave>0)
@@ -198,6 +198,9 @@
       preserve=lerp(preserve,_EFLight.w,saturate(_EFGrade.x));
      #endif
      palette=CBReceiveEnvironment(palette,i.wp,n,view,_CBPart.x,preserve);
+    #endif
+    #ifdef CB_EF43
+    E43EyeLayers(i,view,palette,a);
     #endif
     return CBScenePixel(CBOutput(CBRigPaint(palette,n,view,_StudioGain)),i.wp,n)*a;
    }

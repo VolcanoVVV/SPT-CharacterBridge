@@ -57,6 +57,26 @@ public static class MeleeGripTests {
     return rig.Skin.bones.First(b=>b&&b.name==joint.source);
    }
    var dst=Display("RPalm");
+   // Derive the expected free wrist independently of the solver's error metric.
+   foreach(var side in new[]{"L","R"}){
+    var u=Host(side+"Upperarm");var e=Host(side+"Forearm1");var h=Host(side+"Palm");
+    var a=Display(side+"Upperarm");var b=Display(side+"Forearm1");var c=Display(side+"Palm");
+    var upperSpan=Vector3.Distance(a.position,b.position);
+    var lowerSpan=Vector3.Distance(b.position,c.position);
+    var target=a.position+(e.position-u.position).normalized*upperSpan+(h.position-e.position).normalized*lowerSpan;
+    var freeWrist=c.position;
+    if(p.ik>=.99999f&&p.chains.Any(chain=>chain.end==c.name&&chain.tipLift==0))
+     Check(Vector3.Distance(freeWrist,target)<.0001f,id+" free wrist "+side);
+    rig.UpdatePose(0);
+    var legacy=c.position;
+    rig.UpdateRelaxedPose(0,0,0);
+    Check(Vector3.Distance(legacy,c.position)<.0001f,id+" disabled free IK "+side);
+    rig.UpdateRelaxedPose(1,0,0);
+    Check(Vector3.Distance(freeWrist,c.position)<.0001f,id+" free pose mismatch "+side);
+    Check(Mathf.Abs(Vector3.Distance(a.position,b.position)-upperSpan)<.00001f&&
+          Mathf.Abs(Vector3.Distance(b.position,c.position)-lowerSpan)<.00001f,id+" arm stretched "+side);
+    rig.UpdatePose();
+   }
    var startScale=dst.localScale;
    var wrist=Host("RPalm");
    var item=new GameObject("melee").transform;

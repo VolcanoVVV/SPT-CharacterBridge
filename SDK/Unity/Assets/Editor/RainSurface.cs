@@ -7,6 +7,9 @@ using UnityEditor;
 public sealed class RainSurface {
  public enum Profile { [UnityEngine.InspectorName("自动")] Auto, [UnityEngine.InspectorName("布料")] Fabric, [UnityEngine.InspectorName("皮革")] Leather, [UnityEngine.InspectorName("金属")] Metal, [UnityEngine.InspectorName("塑料")] Plastic, [UnityEngine.InspectorName("皮肤")] Skin, [UnityEngine.InspectorName("玻璃")] Glass }
  public Profile material;
+ [InspectorName("独立雨水预设（仅 Actor）")] public ActorWater.Finish actorFinish;
+ [InspectorName("禁用水滴纹理折射")] public bool disableRainRefraction;
+ public void ApplyActor(Material m,string slot)=>ActorWater.Apply(m,slot,actorFinish,disableRainRefraction);
  [Range(0,1)] public float rainAmount, wetness=1, surfaceExposure=1;
  [Range(0,2)] public float dropletDensity=1, dropletNormalStrength=1, dropletSpecular=1;
  [Range(.4f,1.5f)] public float dropletSize=1;

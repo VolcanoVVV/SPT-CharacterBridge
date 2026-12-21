@@ -26,6 +26,7 @@ float4 _EFGrade, _EFLight, _EFSkin, _EFHair, _EFLocks, _EFEye, _EFPbr;
 struct EF12Input {
  #ifdef CB_EF25
  float3 bindPos;
+ float beam;
  #ifdef CB_EF27
  float4 contact;
  #endif

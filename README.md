@@ -1,8 +1,18 @@
 # SPT CharacterBridge
 
-**第一作者 / Lead author**　[VolcanoVVV](https://github.com/VolcanoVVV)　·　**源码基线**　0.8.68.3　·　**目标环境**　SPT 4.1.6 / EFT 40743
+**第一作者 / Lead author**　[VolcanoVVV](https://github.com/VolcanoVVV)　·　**源码基线**　0.8.68.18　·　**目标环境**　SPT 4.1.6 / EFT 40743
 
 CharacterBridge 让 SPT 角色包使用独立的展示骨架、表情、服装和渲染效果。客户端负责运行时加载与动画，服务端负责头部和服装注册，Unity SDK 提供从 PMX 检查、材质与物理配置到导出验证的制作流程。
+
+## 0.8.68.18 · 角色工坊与渲染
+
+感谢 [SakurabaMio](https://github.com/SakurabaMio) 贡献了[装备幻化（#1）](https://github.com/VolcanoVVV/SPT-CharacterBridge/pull/1)和[整套换装与实时预览（#2）](https://github.com/VolcanoVVV/SPT-CharacterBridge/pull/2)。 本次合并也将 0.8.68.17 的通用功能带到 GPL 源码版。
+
+- 按 **左 Ctrl + F11** 打开[角色工坊](SDK/Docs/工坊与预览操作.md)。在角色页点「切换该角色」，或从列表选择一整套已解锁的外观。换头默认需要 WTT 换头组件。当前角色可单独刷新预览。
+- 「装备幻化」隐藏穿戴、保留武器。「一键隐藏装备」还会隐藏收纳武器。两种模式都保留原来的 12 个部位设置，手持物和物品属性不变。
+- [7 套游戏着色方案](SDK/Docs/专属Shader目录.md)按游戏隔离编译，包括[终末地 5.0](SDK/Docs/终末地Shader5.0.md)和[绝区零 3.0](SDK/Docs/绝区零Shader3.0.md)。支持[表面雨水](SDK/Docs/表面雨水.md)、眼眶描边保护、极暗环境补光和前臂扭转修正。
+- [语音口型](SDK/Docs/眼部暗场与语音口型.md)可跟随角色台词和游戏 VOIP。离线麦克风按键默认未绑定，需用户自行启用。
+- 首次升级请完整运行 Build.ps1。构建会校验并复制 [GPL 和第三方声明](SDK/CharacterBridge-Licenses/THIRD_PARTY_NOTICES.md)。请使用自备游戏依赖和有权使用的素材。
 
 ## 崩坏3 Shader 更新
 

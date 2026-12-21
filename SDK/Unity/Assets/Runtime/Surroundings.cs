@@ -31,11 +31,14 @@ public sealed partial class Portrait {
    float peak=Mathf.Max(.01f,key.maxColorComponent);
    gearLight=new GearPass.Frame{direction=dir,color=Color.Lerp(tint,key/peak,Mathf.Clamp01(.34f*lux+.63f*beam)),
     energy=Mathf.Clamp(.045f+lux*.73f+open*.26f+.18f*beam,.04f,1.22f)*
-     (lighting==null?1:Mathf.Lerp(lighting.shadeGain,lighting.dayGain,open))};
+     (lighting==null?1:Mathf.Lerp(lighting.shadeGain,lighting.dayGain,open))*
+     (lighting!=null&&lighting.sceneResponse&&!OptOut?LightingRig.GearVisibility(lux):1)};
   }
 #endif
   public bool Relight{get;private set;}
-  public bool Inline,OptOut;
+  public bool Inline,OptOut,DaySky,NativeVisibility;
+  public float InkExposure{get;private set;}=1;
+  public Vector3 SkyAxis{get;private set;}
   public int Selected{get;private set;}
   public Surroundings(Profile p,SkinnedMeshRenderer skin,bool host,bool native,bool acceptsEnvironment,bool useEF30=false){
    if(useEF30)ef30=new EF30Frame(skin);
@@ -69,7 +72,7 @@ public sealed partial class Portrait {
   static readonly int RigAxis=Shader.PropertyToID("_CBRigAxis"),RigCurve=Shader.PropertyToID("_CBRigCurve");
   readonly bool native,environment;
   bool wasActive;
-  float cachedGain=1,lastSample=-1,cover,blocked,day,targetCover,targetBlocked;
+  float cachedGain=1,lastSample=-1,cover,blocked,day,targetCover,targetBlocked,enclosure,targetEnclosure;
   Vector3 previous;
   public bool Studio{get;private set;}
   public float ShadowWeight{get;private set;}=1;
@@ -77,6 +80,7 @@ public sealed partial class Portrait {
   public static void Clear(CommandBuffer cb){
    cb.SetGlobalVector(Sky,Vector4.zero);
    cb.SetGlobalVector(State,Vector4.zero);
+   cb.SetGlobalFloat(Visibility,0);
    cb.SetGlobalVector(Receiver,Vector4.zero);
    cb.SetGlobalVector(LightColor,Vector4.zero);
    cb.SetGlobalVector(RigAxis,Vector4.zero);
@@ -108,14 +112,27 @@ public sealed partial class Portrait {
    if(Blocked(at,new Vector3(-.47f,1,-.23f),24))value+=.3f;
    return value;
   }
+  // Only sample the horizon when the overhead cone is covered. Physics queries
+  // follow the subject, never the camera, and share the existing refresh timer.
+  static float Enclosure(Vector3 origin,float roof){
+   if(roof<.65f)return 0;
+   int walls=0;
+   if(Blocked(origin,new Vector3(1,.045f,0),26))walls++;
+   if(Blocked(origin,new Vector3(-1,.045f,0),26))walls++;
+   if(Blocked(origin,new Vector3(0,.045f,1),26))walls++;
+   if(Blocked(origin,new Vector3(0,.045f,-1),26))walls++;
+   return Mathf.InverseLerp(.65f,1,roof)*walls*.25f;
+  }
   public void Write(CommandBuffer cb,Surface s,ActorShadows shadows,Camera camera,bool night){
-   Clear(cb);optic=EyeLight.Studio;
-   Relight=false;Selected=0;ShadowWeight=1;
+   Clear(cb);optic=EyeLight.Studio;InkExposure=1;
+   Relight=false;Selected=0;ShadowWeight=1;SkyAxis=Vector3.zero;
    var setup=lighting;
    bool active=setup!=null&&(native||setup.legacy);
    bool upgraded=!OptOut&&active&&setup.sceneResponse&&(Inline||receiver);
    Studio=active&&s.preview;
-   float mix=environmentMix*(1-CharacterDetail.Fade(s.distance,24,49));
+   // The portrait is still composited out to 80 m. Fading its light to
+   // identity at 49 m makes a dark character brighten with distance.
+   float mix=upgraded?environmentMix:environmentMix*(1-CharacterDetail.Fade(s.distance,24,49));
    ef30?.Write(cb,s.skin,upgraded&&!s.preview&&!night&&mix>0,s.distance);
    if(s.preview||mix<=0||(!environment&&!active)){
     if(Studio){
@@ -139,6 +156,7 @@ public sealed partial class Portrait {
     lamp=!upgraded&&environment&&localMix>0&&s.distance<25?Nearest(center,layer):null;
     targetBlocked=power>0&&Blocked(center,key,35)?1:0;
     targetCover=active&&environmentMask!=0?Roof(center):0;
+    targetEnclosure=upgraded?Enclosure(center,targetCover):0;
     left=right=Vector4.zero;
     if(contactMix>0&&environmentMask!=0&&s.distance<13&&soles!=null&&soles.Ready){
      left=Foot(soles.LeftSole);right=Foot(soles.RightSole);
@@ -152,13 +170,41 @@ public sealed partial class Portrait {
    lastSample=now;previous=center;
    if(active){
     float response=reset?0:setup.transition;
-    cover=LightingRig.Approach(cover,targetCover,dt,response);
-    blocked=LightingRig.Approach(blocked,targetBlocked,dt,response);
+    // Entering cover should extinguish a bright patch faster than leaving it.
+    float shadeTime=upgraded?response*.36f:response;
+    cover=LightingRig.Approach(cover,targetCover,dt,targetCover>cover?shadeTime:response);
+    blocked=LightingRig.Approach(blocked,targetBlocked,dt,targetBlocked>blocked?shadeTime:response);
+    enclosure=LightingRig.Approach(enclosure,targetEnclosure,dt,targetEnclosure>enclosure?shadeTime:response);
     float daylight=LightingRig.Day(zenith,sun?power*sun.color.maxColorComponent:0,key.y,upper.grayscale*scale);
+    if(upgraded&&DaySky&&diffuseSky.grayscale>0){
+     // Work before roof attenuation. A blocked key can still have open
+     // sky. Do not count an existing ambient term or a strong sun twice.
+     float direct=sun?intensity*sun.color.grayscale*(1-blocked):0;
+     // Only replace the deficit. The direct term is reduced for a wrapped
+     // diffuse receiver. No second exposure curve as the sun recovers.
+     float sky=diffuseSky.grayscale;
+     float missing=Mathf.Clamp01(1-(upper.grayscale*scale+.24f*direct)/sky);
+     if(missing>0){
+      // Open sides under an awning admit diffuse sky. Use the square
+      // root of the roof factor for that part only. The enclosure
+      // term below still blocks it completely in a closed room.
+      missing/=Mathf.Sqrt(Mathf.Max(.22f,LightingRig.RoofTransmission(cover,setup.roof)));
+      // A disabled sun can still supply a direction, never power. Keep
+      // the toon key and its caster aligned as direct light reaches zero.
+      if(!sun&&targetEnclosure<1){
+       var axis=RenderSettings.sun;
+       if(axis&&axis.type==LightType.Directional)key=SkyAxis=-axis.transform.forward;
+      }
+      upper=upper*scale+diffuseSky*missing;
+      lower=lower*scale+diffuseSky*(.58f*missing);
+      scale=1;
+     }
+    }
     day=LightingRig.Approach(day,daylight,dt,response);
     float roof=cover*setup.roof,open=day*(1-roof);
-    intensity*=Mathf.Lerp(1,setup.sun,open)*(1-.88f*blocked);
-    scale*=Mathf.Lerp(1,setup.sky,open)*(1-.78f*roof);
+    float skyAccess=upgraded?LightingRig.SkyAccess(cover,enclosure,setup.roof):1-.78f*roof;
+    intensity*=Mathf.Lerp(1,setup.sun,open)*(1-(upgraded?1:.88f)*blocked);
+    scale*=Mathf.Lerp(1,setup.sky,open)*skyAccess;
     bulbs*=Mathf.Lerp(setup.lights,1,open);
     ShadowWeight=Mathf.Lerp(1,1-.67f*blocked,mix);
     Rig(cb,s,key,Mathf.Lerp(1,Mathf.Lerp(setup.shadeGain,setup.dayGain,open),mix),
@@ -168,7 +214,7 @@ public sealed partial class Portrait {
     LegacyGain(s,1);
     cover=day=0;blocked=targetBlocked;
    }
-   float eyeLux=Mathf.Clamp01(.55f*upper.grayscale*scale+.52f*intensity);
+   float eyeLux=Mathf.Clamp01(.55f*upper.grayscale*scale+.52f*intensity*(sun?sun.color.maxColorComponent:0));
    var eyeColor=sun?Emitter(sun):Color.white;
    optic=SampleEyes(s,camera,key,eyeLux,eyeColor,0);
 #if CB_CLIENT
@@ -184,10 +230,43 @@ public sealed partial class Portrait {
 #if CB_CLIENT
     ShareGear(camera,eyeDir,eyeColor,eyeLux,open,beam);
 #endif
-    cb.SetGlobalVector(AmbientTop,Paint(upper*scale,1));
-    cb.SetGlobalVector(AmbientBase,Paint(lower*scale,contactMix));
-    cb.SetGlobalVector(Solar,Paint(sun?Emitter(sun):Color.white,Mathf.Clamp01(intensity)));
-    cb.SetGlobalVector(Axis,key);cb.SetGlobalVector(FootL,left);cb.SetGlobalVector(FootR,right);
+    var top=upper*scale;
+    var bottom=lower*scale;
+    float minimum=night?0:Mathf.Clamp(setup.minimumVisibility,0,.2f);
+    float solar=zenith<0?0:LightingRig.SolarWindow(zenith)*(1-.93f*cover*setup.roof*blocked);
+    var directPaint=sun?Emitter(sun):Color.white;
+    if(!Inline||NativeVisibility)cb.SetGlobalFloat(Visibility,minimum);
+    // Earlier native light rigs without the extinction curve already retain
+    // their own shadow level. PMX inline and the V2 modules can go to zero.
+    else if(minimum>0&&(DaySky||!native)){
+     // Old bundles own their inline response. Fill only the ambient deficit,
+     // never the actual light probes, gear, eye highlights or local light list.
+     float energy=Mathf.Clamp01(intensity);
+     float Field(Color c)=>.23f*c.r+.68f*c.g+.09f*c.b;
+     float field=Field(top)+energy*Field(directPaint);
+     float deficit=Mathf.Max(0,minimum*1.78f-field);
+     if(deficit>0){
+      var fill=new Color(.97f,1,1.04f,0);
+      float skyFill=Mathf.Min(deficit,Mathf.Max(0,.2f-field));
+      top+=fill*skyFill;
+      bottom+=fill*(1.9f*deficit-skyFill);
+      // Do not turn a dim daytime interior into an outdoor exposure.
+      // Preserve noon * smoothstep(.025,.112,field) from the inline shader.
+      float Window(float f)=>Mathf.SmoothStep(0,1,Mathf.InverseLerp(.025f,.112f,f));
+      float after=Window(field+Field(fill)*skyFill);
+      if(after>0){
+       float keep=Window(field)/after;
+       solar*=keep;open*=keep;
+      }
+     }
+    }
+    if(Inline&&minimum>0&&(DaySky||!native||NativeVisibility))
+     InkExposure=Mathf.Lerp(minimum,1,Mathf.SmoothStep(0,1,Mathf.InverseLerp(.025f,.18f,eyeLux)));
+    cb.SetGlobalVector(AmbientTop,Paint(top,1));
+    cb.SetGlobalVector(AmbientBase,Paint(bottom,contactMix));
+    cb.SetGlobalVector(Solar,Paint(directPaint,Mathf.Clamp01(intensity)));
+    // Axis.w is the solar window, independent of the light's intensity.
+    cb.SetGlobalVector(Axis,new Vector4(key.x,key.y,key.z,solar));cb.SetGlobalVector(FootL,left);cb.SetGlobalVector(FootR,right);
     cb.SetGlobalVector(State,new Vector4(mix,open,Selected,night?1:0));
     Relight=!Inline;
     return;

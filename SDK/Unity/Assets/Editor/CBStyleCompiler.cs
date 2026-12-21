@@ -24,7 +24,7 @@ public static class CBStyleCompiler {
  public static string ShaderPath(string id,string file)=>Folder(id)+file+".shader";
  static string DraftFolder(CBStyleProfile.Look style){
   var key=CBGameShader.Key(style);
-  return Root+"Draft/"+(key==null?"":"Gen2/"+key+(style.sceneLight?"/":"-Unlit/"));
+  return Root+"Draft/"+(key==null?"":"Gen2/"+key+(style.ef50?"-5.0":"")+(style.sceneLight?"/":"-Unlit/"));
  }
  static string Draft(string file,CBStyleProfile.Look style)=>DraftFolder(style)+file+".shader";
  public static string Settings(string id){
@@ -54,13 +54,18 @@ public static class CBStyleCompiler {
   _CBRamp (""横向明暗色带"",2D)=""white""{}
 ";
  internal static string ShaderSource(string file,string prefix,bool draft,CBStyleProfile.Look style){
-   var text=File.ReadAllText("Assets/"+file+".shader");
+   if(!draft&&style?.endfield==true&&CBGameShader.Key(style)!="Endfield")
+    throw new InvalidDataException("旧终末地只供兼容预览。请用二代终末地 4.3 或 5.0 发布。");
+   var modules=CBRenderModules.Resolve(style);
+   var key=CBGameShader.Key(style);
+   var scope=key==null?null:new CBShaderIsolation(key,ef50:style.ef50);
+   var text=scope==null?File.ReadAllText("Assets/"+file+".shader"):scope.Template(file);
    bool legacyDraft=draft&&CBGameShader.Key(style)==null;
    bool ef=legacyDraft||style?.endfield==true;
    text=text.Replace("Shader \"CharacterBridge/","Shader \""+prefix)
-    .Replace("Properties {","Properties {"+Properties+(ef?CBEndfield.Properties:""));
+    .Replace("Properties {","Properties {"+Properties+(modules.Actor?ActorWater.Properties:"")+(ef?CBEndfield.Properties:""));
    if(EF25Studio.Active(style)){
-    string efProps=EF25Studio.Props;
+    string efProps=EF25Studio.Props+(style.ef50?EF50Studio.Properties:"");
     if(style.ef43){
      if(!style.ef42)throw new InvalidDataException("4.3 需要 4.2");
      efProps+="  _EF43Hair (\"银发、柔光、透射、渐隐长度\",Vector)=(0,0,0,0)\n";
@@ -252,7 +257,8 @@ public static class CBStyleCompiler {
   [HideInInspector] _CBReceiver (""Preview"",Vector)=(0,0,0,0)
 ";
     text=text.Replace("Properties {","Properties {"+efProps);
-    text=text.Replace("Tags {","Tags { \"CBEndfieldVersion\"=\""+(style.ef43?"4.3":style.ef42?"4.2":style.ef41?"4.1":style.ef40?"4.0":style.ef31?"3.1":style.ef30?"3.0":style.ef28?"2.8":style.ef27?"2.7":style.ef26?"2.6":"2.5")+"\" ");
+    // CBEndfieldVersion is the rain/geometry ABI consumed by released clients.
+    text=text.Replace("Tags {","Tags { \"CBEndfieldVersion\"=\"4.3\" \"CBEndfieldShader\"=\""+(style.ef50?"5.0":"4.3")+"\" ");
    }
    if(CBGameShader.Key(style)=="WutheringWaves"){
     string waveProps=@"
@@ -280,7 +286,7 @@ public static class CBStyleCompiler {
     int tags=text.IndexOf("Tags",sub,StringComparison.Ordinal);
     int brace=text.IndexOf('{',tags);
     if(brace<0)throw new InvalidDataException("未找到子着色器标签");
-    text=text.Insert(brace+1," \"CBGameShader\"=\""+CBGameShader.Key(style)+"\" \"CBShaderGeneration\"=\"2\" ");
+    text=text.Insert(brace+1,modules.Tags()+" \"CBGameShader\"=\""+CBGameShader.Key(style)+"\" \"CBShaderGeneration\"=\"2\" ");
    }
    if(file=="Portrait"&&CBGameShader.Key(style)=="StarRail")
     text=text.Replace("#define CB_INK_TRACE 1","#define CB_GAME_StarRail 1\n   #define CB_INK_TRACE 1");
@@ -293,10 +299,13 @@ public static class CBStyleCompiler {
    foreach(string include in new[]{"Palette","PortraitSurface","ActorShadows","WaterFilm","SilkFiber","Hosiery"}){
     string enable=include=="Palette"||include=="PortraitSurface"?"#define CB_STUDIO_RENDER 1\n":"";
     if(enable.Length>0){
-     enable+=CBGameShader.Tag(style);
+     enable+=CBGameShader.Tag(style)+modules.Defines();
      if(EF25Studio.Active(style)){
+      if(style.ef50)enable+="#define CB_EF50 1\n";
       enable+="#define CB_EF25 1\n";
-      if(style.ef43)enable+="#define CB_EF43 1\n";
+      if(style.ef43){
+       enable+="#define CB_EF43 1\n";
+      }
       if(style.ef42)enable+="#define CB_EF42 1\n";
       if(style.ef41)enable+="#define CB_EF41 1\n";
       if(style.ef40)enable+="#define CB_EF40 1\n";
@@ -319,8 +328,12 @@ public static class CBStyleCompiler {
      enable+="#define CB_STUDIO_SCENE 1\n"+(draft?"#define CB_SCENE_DRAFT 1\n":"");
     text=text.Replace("#include \""+include+".cginc\"",enable+"#include \"Assets/"+include+".cginc\"");
    }
-   if(EF25Studio.Active(style)&&style.ef26)return text.Replace("\r\n","\n");
-   return text;
+   if(modules.light=="WaveV1"){
+    text=text.Replace("Assets/ArtInk.cginc","Assets/CBStyles/HostV1/ArtInk.cginc")
+             .Replace("Assets/CBContour.cginc","Assets/CBStyles/HostV1/CBContour.cginc");
+   }
+   text=text.Replace("\r\n","\n");
+   return scope==null?text:scope.Bind(text);
  }
  public static void Prepare(string id,bool draft=false,CBStyleProfile.Look preview=null){
   var look=draft?(CBGameShader.Key(preview)==null?null:preview):Active(id)?.style;
@@ -335,6 +348,7 @@ public static class CBStyleCompiler {
    if(!s||!s.isSupported||s.name!=prefix+file||s.FindPropertyIndex("_CBLightShape")<0||ShaderUtil.ShaderHasError(s))
     throw new InvalidDataException(path+" "+(s?string.Join(" / ",ShaderUtil.GetShaderMessages(s).Select(x=>x.message)):"missing"));
   }
+  if(!draft&&look!=null)Write(dir+"RenderModules.json",CBRenderModules.ReceiptJson(look));
  }
  public static Shader LoadDraft(string kind,CBStyleProfile.Look style=null)=>AssetDatabase.LoadAssetAtPath<Shader>(Draft(kind,style));
  // Copy only textures that need different import semantics. Original files and importers stay untouched.
@@ -362,6 +376,8 @@ public static class CBStyleCompiler {
  public static void Apply(Material m,CBStyleProfile p,int index){
   if(!m.HasProperty("_CBLightShape"))throw new InvalidDataException("缺少材质工作室着色器，请检查 Unity 控制台。");
   var slot=p.slots[index];var v=p.style;
+  if(m.HasProperty("_EF50Input")!=v.ef50)
+   throw new InvalidDataException("配方和终末地 Shader 版本不一致，请先重新编译。");
   if(slot.layout==CBStyleProfile.Layout.FacePair&&
     (CBGameShader.Key(v)==null||slot.part!=Part.Face||!slot.packed))
    throw new InvalidDataException("双侧脸影仅供二代独立脸部，回退前请清除此图与解码方式。");
@@ -390,6 +406,7 @@ public static class CBStyleCompiler {
    EF25Studio.Assign(m,v,slot);
    if(v.ef40)EF40Maps.Assign(m,p,slot);
    if(v.ef41)EF41Maps.Assign(m,p,slot);
+   EF50Studio.Assign(m,v,slot);
    if(v.ef43){
     if(!m.HasProperty("_EF43Hair"))throw new InvalidDataException("4.3 材质未更新");
     for(int j=0;j<4;j++)if(!(v.ef43Hair[j]>=0&&v.ef43Hair[j]<=1))throw new InvalidDataException("4.3 参数越界");
@@ -436,6 +453,9 @@ public static class CBStyleCompiler {
   EditorUtility.SetDirty(m);
  }
  public static void Validate(CBStyleProfile profile,string[] slots){
+  if(profile.style==null||!CBStyleProfile.Presets.Any(v=>v.name==profile.style.name))
+   throw new InvalidDataException("原预设已停用或未知。请在材质工作室重新选择游戏，或停用风格后重打包。");
+  CBRenderModules.Resolve(profile.style);
   if(profile.slots==null||!slots.SequenceEqual(profile.slots.Select(s=>s.name)))
    throw new InvalidDataException("材质槽名称或顺序已改变，请重新扫描并确认 RenderStyle。");
  }

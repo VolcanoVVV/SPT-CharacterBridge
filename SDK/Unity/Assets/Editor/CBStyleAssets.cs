@@ -32,6 +32,8 @@ public static class CBStyleAssets {
  }
  public static void Publish(CharacterRecipe r,CBStyleProfile draft){
   if(!r||draft.role!=r.rig.id)throw new InvalidDataException("角色不一致");
+  if(draft.style.endfield&&CBGameShader.Key(draft.style)!="Endfield")
+   throw new InvalidDataException("请切换至二代终末地 4.3 或 5.0 再发布。");
   CBStyleCompiler.Validate(draft,r.surfaces.Select(f=>f.slot).ToArray());
   var path=CBStyleCompiler.ProfilePath(draft.role);
   var existing=AssetDatabase.LoadAssetAtPath<CBStyleProfile>(path);

@@ -151,7 +151,7 @@ public sealed partial class Plugin {
   if(layer.eyes==null||layer.sleeping||layer.detail.Tier==CharacterDetail.Level.Far)return;
   try{
    bool expression=layer.view.ActionId!=0||layer.view.PreviewFace||layer.view.Face?.selected==true;
-   layer.eyes.Apply(r.Preview?Time.unscaledDeltaTime:Time.deltaTime,layer.light,close,expression);
+   layer.eyes.Apply(CharacterDetail.PresentationDelta(r.Preview,r.Preview?Time.unscaledDeltaTime:Time.deltaTime),layer.light,close,expression);
   }catch(Exception e){StopEyes(layer);Note(e);}
  }
  void StopEyes(Layer l){

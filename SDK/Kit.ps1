@@ -42,6 +42,7 @@ function Invoke-KitBuild([string]$Project,[string[]]$Extra){
  if($LASTEXITCODE){throw "编译失败，请检查上面的第一条错误。项目为 $Project"}
 }
 $root=$PSScriptRoot
+. (Join-Path $root 'Tools/CBLicenses.ps1')
 if($Pmx){$Pmx=(Resolve-Path -LiteralPath $Pmx).Path}
 if($GameDir){$GameDir=(Resolve-Path -LiteralPath $GameDir).Path.TrimEnd('\')}
 if($FikaDll){$FikaDll=(Resolve-Path -LiteralPath $FikaDll).Path}
@@ -69,9 +70,11 @@ try{
   Invoke-KitBuild 'Client/CharacterBridge.csproj' @()
   New-Item -ItemType Directory -Path $stage -Force | Out-Null
   Copy-Item Client/bin/Release/netstandard2.1/CharacterBridge.dll $stage -Force
+  Copy-CbNotices (Join-Path $root $stage)
   if($FikaDll){
    Invoke-KitBuild 'Fika/CharacterBridge.Fika.csproj' @("-p:FikaDll=$FikaDll")
    Copy-Item Fika/bin/Release/netstandard2.1/CharacterBridge.Fika.dll Build/ -Force
+   Copy-CbNotices (Join-Path $root 'Build')
   }
   if($Step -eq 'Client'){Write-Host "客户端编译完成，文件位于 $stage";return}
   Require-File WTT "$GameDir/SPT_Runtime/user/mods/WTT-ServerCommonLib/WTT-ServerCommonLib.dll"
@@ -84,6 +87,7 @@ try{
  $log="$root/Logs/$method.log"
  $proc=Start-Process -FilePath $Editor -WindowStyle Hidden -PassThru -Wait -ArgumentList @('-batchmode','-force-d3d11','-quit','-projectPath',('"'+$root+'\Unity"'),'-executeMethod',$method,'-logFile',('"'+$log+'"'))
  Select-String -LiteralPath $log -Pattern '^PF |^KIT |error CS|Exception:|Shader error' | Select-Object -Last 22 -ExpandProperty Line
+ if(Select-String -LiteralPath $log -Pattern '^Shader error' -Quiet){throw "Unity 报告着色器编译错误，请检查 $log"}
  if($proc.ExitCode -or !(Select-String -LiteralPath $log -Pattern "^KIT VALIDATION PASS $Role$" -Quiet)){throw "Unity 未通过验证，请检查角色编号、Unity 是否占用该项目及日志 $log"}
  if($Step -eq 'Verify'){Write-Host "回读验证通过，详情见 $log";return}
  function Write-KitZip([string]$file,[string[]]$names){
@@ -97,6 +101,7 @@ try{
      [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $root "$stage/$n"),"BepInEx/plugins/CharacterBridge/$n")
     }
    }finally{$zip.Dispose()}
+   Add-CbNoticesToZip $tmp
    [IO.File]::Move($tmp,$dest,$true)
   }finally{
    # The unique temporary archive was created by this invocation only.
@@ -110,6 +115,7 @@ try{
    }
   }
  }
+ Assert-CbNoticeArchive (Join-Path $root "Build/$Role-Server.zip")
  $files=@('CharacterBridge.dll','characterbridge-render.bundle','characterbridge-library.bundle')
  Write-KitZip 'CharacterBridge-Client.zip' $files
  Get-FileHash -LiteralPath "Build/$Role-Server.zip","Build/CharacterBridge-Client.zip" | ForEach-Object {"$($_.Hash)  $([IO.Path]::GetFileName($_.Path))"} | Set-Content Build/SHA256.txt -Encoding utf8

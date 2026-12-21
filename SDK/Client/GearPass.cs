@@ -38,15 +38,7 @@ public sealed class GearPass : IDisposable {
    case "Zenless":return new Vector4(.54f,.037f,1.32f,.21f);
    case "Endfield":return new Vector4(.51f,.17f,.83f,.095f);
    case "Honkai3":return new Vector4(.485f,.071f,1.09f,.185f);
-   case "GirlsFrontline2":return new Vector4(.49f,.117f,.95f,.125f);
-   case "Gakumas":return new Vector4(.43f,.15f,.87f,.155f);
-   case "InfinityNikki":return new Vector4(.42f,.195f,1.16f,.18f);
-   case "LoveDeepspace":return new Vector4(.45f,.22f,.85f,.086f);
    case "Neverness":return new Vector4(.48f,.091f,1.18f,.14f);
-   case "Promilia":return new Vector4(.44f,.098f,.93f,.147f);
-   case "Punishing":return new Vector4(.515f,.098f,1.08f,.116f);
-   case "Snowbreak":return new Vector4(.49f,.135f,1.02f,.11f);
-   case "UmaMusume":return new Vector4(.425f,.068f,.94f,.128f);
    default:return new Vector4(.49f,.143f,1,.13f);
   }
  }

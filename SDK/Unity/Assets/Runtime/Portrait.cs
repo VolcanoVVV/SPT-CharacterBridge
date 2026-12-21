@@ -58,6 +58,37 @@ public sealed partial class Portrait : IDisposable {
   readonly Material resolveMaterial;
   readonly int resolvePass;
   readonly Material prefilter;
+  // Optional contrast accents are a screen-space effect. Keep their exclusions
+  // on this view, including appended actors, never on a shared/global material.
+  readonly Material edgeSource,viewEdge;
+  static readonly int EyeDiscs=Shader.PropertyToID("_CBInkEyeDiscs"),EyeCount=Shader.PropertyToID("_CBInkEyeCount");
+  readonly Vector4[] discs=new Vector4[16];
+  int discCount;
+  void ProtectDetail(List<Surface> actors,bool append){
+   if(!viewEdge)return;
+   if(!append){
+    viewEdge.CopyPropertiesFromMaterial(edgeSource);
+    discCount=0;
+   }
+   if(contourParams.w<=0)return;
+   foreach(var s in actors){
+    if(s.host||!s.head||s.socketBind.w<=0)continue;
+    var l=s.head.TransformPoint(s.leftOrbit);var r=s.head.TransformPoint(s.rightOrbit);
+    float radius=Vector3.Distance(l,r)*.58f;
+    if(radius<=0)continue;
+    // Overflow disables only optional inner accents for this composite.
+    if(discCount==discs.Length){discCount=-1;break;}
+    if(discCount<0)break;
+    for(int i=0;i<2;i++){
+     var pos=camera.WorldToViewportPoint(i==0?l:r);
+     float d=camera.orthographic?1:Mathf.Max(.001f,pos.z);
+     var p=camera.projectionMatrix;
+     discs[discCount++]=new Vector4(pos.x,pos.y,2*d/Mathf.Max(1e-6f,Mathf.Abs(p.m00)*radius),2*d/Mathf.Max(1e-6f,Mathf.Abs(p.m11)*radius));
+    }
+   }
+   viewEdge.SetFloat(EyeCount,discCount);
+   if(discCount>0)viewEdge.SetVectorArray(EyeDiscs,discs);
+  }
   static readonly int edgeTarget=Shader.PropertyToID("_CBContourTemporary");
   // Unknown composites keep their custom pass. Only these views need a transient copy.
   void Blit(){
@@ -85,7 +116,10 @@ public sealed partial class Portrait : IDisposable {
   public void Full()=>Region(new Rect(0,0,visible.width,visible.height),false);
   public View(Camera cam,int width,int height,int samples,Material screen,bool scaled,int pass,Material filter,bool sensor){
    early=sensor;
-   camera=cam;external=scaled;resolveMaterial=screen;resolvePass=pass;prefilter=filter;
+   camera=cam;external=scaled;resolvePass=pass;
+   edgeSource=filter?filter:pass==0?screen:null;
+   if(edgeSource)viewEdge=new Material(edgeSource){hideFlags=HideFlags.HideAndDontSave};
+   resolveMaterial=filter||!viewEdge?screen:viewEdge;prefilter=filter?viewEdge:null;
    int id=++serial;
    capture.name+=" "+id;composite.name+=" "+id;
    glass.name+=" "+id;
@@ -115,7 +149,7 @@ public sealed partial class Portrait : IDisposable {
   static readonly int InkViewport=Shader.PropertyToID("_CBInkViewport");
   void Ink(Surface draw,int pass,float width,float opacity,float height){
    capture.SetGlobalVector(InkViewport,new Vector4(visible.width,visible.height,width*visible.height/height,opacity));
-   for(int i=0;i<draw.paint.Length;i++)capture.DrawRenderer(draw.skin,draw.paint[i],i,pass);
+   for(int i=0;i<draw.paint.Length;i++)if(!draw.protectEyes[i])capture.DrawRenderer(draw.skin,draw.paint[i],i,pass);
   }
   public RenderTexture SurfaceTexture=>visible;
   static readonly int Mask=Shader.PropertyToID("_CBFeatureMask");
@@ -198,12 +232,14 @@ public sealed partial class Portrait : IDisposable {
    capture.ClearRenderTarget(false,true,Color.clear);
    for(int i=0;i<draw.paint.Length;i++){
     if(draw.glass!=null&&draw.glass[i])continue;
-    capture.SetGlobalFloat(InkIndex,i+1);
+    // Negative IDs suppress both the eye and seams requested by its neighbours.
+    capture.SetGlobalFloat(InkIndex,draw.protectEyes[i]?-4096:i+1);
     capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.artGuide);
    }
    BindVisible();
    capture.SetGlobalTexture(InkBuffer,new RenderTargetIdentifier(InkBuffer));
    foreach(int i in draw.artSlots){
+    if(draw.protectEyes[i])continue;
     capture.SetGlobalFloat(InkIndex,i+1);
     capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.artTrace);
    }
@@ -218,6 +254,7 @@ public sealed partial class Portrait : IDisposable {
   public int detailMaps;
   public int Record(List<Surface> draws,ActorShadows shadows,int inkPass,float inkPixels,RoleSettings.Outline style,bool append,Material folds){
    int maps=0;detailMaps=0;
+   ProtectDetail(draws,append);
    if(!append)capture.Clear();
    // Suppress the fallback during this camera's transparent phase only.
    bool nextVeil=false;
@@ -238,7 +275,7 @@ public sealed partial class Portrait : IDisposable {
    foreach(var draw in draws){
     draw.scene.Write(capture,draw,shadows,camera,early);
     draw.BindFace(capture);
-    bool mapped=shadows.Record(capture,camera,draw.skin,draw.anchor,draw.preview,draw.paint,draw.eyeL,draw.eyeR,draw.head,draw.headUp,draw.headWidth,visible.height,draw.scene.ShadowWeight,draw.scene.Studio);
+    bool mapped=shadows.Record(capture,camera,draw.skin,draw.anchor,draw.preview,draw.paint,draw.eyeL,draw.eyeR,draw.head,draw.headUp,draw.headWidth,visible.height,draw.scene.ShadowWeight,draw.scene.Studio,draw.scene.SkyAxis);
     if(mapped){maps++;if(shadows.Detailed)detailMaps++;BindVisible();}
     float gain=inkCurve.y>0?InkFactor(camera,draw.head?draw.head.position:draw.skin.bounds.center):1;
     float width=gain*inkPixels*(1-CharacterDetail.Fade(draw.distance,18,28));
@@ -258,7 +295,7 @@ public sealed partial class Portrait : IDisposable {
     if(draw.veils!=null)foreach(int i in draw.veils)capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.veilDepth);
     if(!art&&draw.lines!=null && draw.distance<28 && !outline && LineStrength>0&&gain>0){
      if(gain!=1)capture.SetGlobalVector(StyleId,new Vector4(1,Transmission,LineStrength*gain,0));
-     foreach(int i in draw.lines)capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.linePass);
+     foreach(int i in draw.lines)if(!draw.protectEyes[i])capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.linePass);
      if(gain!=1)capture.SetGlobalVector(StyleId,new Vector4(1,Transmission,LineStrength,0));
     }
     if(draw.veils!=null)foreach(int i in draw.veils){
@@ -325,11 +362,49 @@ public sealed partial class Portrait : IDisposable {
    if(camera&&hasGlass)camera.RemoveCommandBuffer(CameraEvent.BeforeForwardAlpha,glass);
    if(camera)VeilMode(false);veil.Release();
    glass.Release();capture.Release();composite.Release();
+   Free(viewEdge);
    if(visible){visible.Release();Free(visible);}
   }
  }
 
+ // Character speed is measured once per actor, never from the camera,
+ // animated hair, or preview spin. Skip teleports and gaps in presentation.
+ internal struct RainAir {
+  Vector3 previous,velocity;
+  float sampled;
+  bool seen;
+  public Vector3 Sample(Vector3 position,float clock,float yaw,Vector3 wind,bool motion){
+   float dt=clock-sampled;
+   if(!motion||!seen||dt<0||dt>.25f)velocity=Vector3.zero;
+   else if(dt>.0001f){
+    var v=(position-previous)/dt;
+    v.y=0;
+    velocity=v.sqrMagnitude<225?Vector3.Lerp(velocity,v,1-Mathf.Exp(-9*dt)):Vector3.zero;
+   }
+   if(!seen||dt!=0||!motion){previous=position;sampled=clock;}
+   seen=motion;
+   // Horizontal rain drift relative to the actor. Preserve the authored
+   // downhill vector and limit deflection during sprint / gusts.
+   var flow=wind-velocity;
+   flow.y=0;
+   if(!(flow.sqrMagnitude>0&&flow.sqrMagnitude<1e6f&&Mathf.Abs(yaw)<1e5f))return Vector3.zero;
+   return Quaternion.AngleAxis(-yaw,Vector3.up)*Vector3.ClampMagnitude(flow*.105f,.93f);
+  }
+ }
  sealed class Surface {
+  public RainAir air;
+  public Vector3 drift;
+  public ActorRain rain;
+  bool attempted;
+  public void Rain(){
+   float intensity=planes.w>=1?planes.w-1:wet;
+   if(!attempted&&intensity>0){
+    attempted=true;
+    rain=ActorRain.Create(paint,skin.GetInstanceID());
+   }
+   rain?.Air(drift);
+   rain?.Tick(intensity,planes.z>=0?planes.z:Time.time);
+  }
   public SkinnedMeshRenderer skin;public Transform anchor,eyeL,eyeR,head;public Vector3 headUp,headRight;
   public Vector4 restEyes;
   // Recover the animated face basis from bind pose. Do not infer left and right
@@ -346,8 +421,45 @@ public sealed partial class Portrait : IDisposable {
   public LidShade lids;
   public float gain;
   public bool host,preview,ink;public float wet=-1;public Mesh mesh;
+  // XY contact planes, Z clock override, W live precipitation (0 = legacy, 1..2 = dry..rain).
+  public Vector4 planes=new Vector4(WetFoot.Dry,WetFoot.Dry,-1,0);
   public Material[] paint;public Vector4[] regions;
   public Pen[] pens;public bool guided;
+  public bool[] protectEyes;
+  public Vector4 socketBind;
+  public Vector3 leftOrbit,rightOrbit;
+  public void BindSockets(Transform[] bones,EyePart[] parts){
+   if(host||!head)return;
+   // Do not alter gaze or shadow bindings. Some PMX rigs encode the eye pair
+   // only in the bind-space face anchor, with no independent gaze contract.
+   socketBind=restEyes;
+   // Orbital pivots often sit behind and inward of the visible sclera.
+   // Prefer its authored submesh bounds (including split left/right slots).
+   Bounds whites=default;bool any=false;
+   if(parts!=null)for(int i=0;i<sourceSlots.Length;i++){
+    int slot=sourceSlots[i];
+    if(slot<0||slot>=parts.Length||parts[slot]!=EyePart.White)continue;
+    var b=mesh.GetSubMesh(i).bounds;
+    if(b.size.x<=0||b.size.y<=0)continue;
+    if(any)whites.Encapsulate(b);else whites=b;
+    any=true;
+   }
+   if(any&&whites.extents.x>whites.extents.y&&whites.min.x<0&&whites.max.x>0){
+    socketBind=whites.center;
+    socketBind.w=whites.extents.x*.5f;
+   }
+   if(socketBind.w<=.001f)foreach(var m in paint){
+    if(!m.HasProperty("_CBWaveAnchor"))continue;
+    var anchor=m.GetVector("_CBWaveAnchor");
+    if(anchor.w>.001f){socketBind=anchor;break;}
+   }
+   if(socketBind.w<=.001f)return;
+   var bind=mesh.bindposes;
+   int h=Array.IndexOf(bones,head);
+   if(h<0||h>=bind.Length){socketBind=Vector4.zero;return;}
+   leftOrbit=bind[h].MultiplyPoint3x4((Vector3)socketBind-Vector3.right*socketBind.w);
+   rightOrbit=bind[h].MultiplyPoint3x4((Vector3)socketBind+Vector3.right*socketBind.w);
+  }
   public List<int> features,fringe;public int featurePass,layerPass;
   public int artGuide,artTrace;
   public List<int> artSlots;
@@ -375,7 +487,7 @@ public sealed partial class Portrait : IDisposable {
     headWidth=Mathf.Max(headWidth,Mathf.Max(.46f,2.35f*radius));
    }
   }
-  public void Release(){foreach(var m in paint)Free(m);}
+  public void Release(){rain?.Dispose();foreach(var m in paint)Free(m);}
  }
  readonly Dictionary<SkinnedMeshRenderer,Surface> tracked=new Dictionary<SkinnedMeshRenderer,Surface>();
  readonly List<SkinnedMeshRenderer> removed=new List<SkinnedMeshRenderer>();
@@ -387,6 +499,7 @@ public sealed partial class Portrait : IDisposable {
  readonly Profile sceneProfile;
  readonly PmxPerformance.Layer[] paintLayers;
  readonly string sceneVersion;
+ readonly bool useDaySky;
  readonly string anchorName;
  readonly int inkPass;
  readonly bool bakedGuide;
@@ -413,7 +526,9 @@ public sealed partial class Portrait : IDisposable {
   float z=cam.orthographic?1:Mathf.Abs(cam.worldToCameraMatrix.MultiplyPoint3x4(centre).z);
   if(float.IsNaN(z)||float.IsInfinity(z))return 1;
   float d=z*1.7320508f/projection;
-  return d<c.y?Mathf.SmoothStep(c.x,1,Mathf.InverseLerp(c.y*.25f,c.y,d)):
+  // Keep zoom responsive through close portraits. The square root gives
+  // the first metre more travel, while smoothing both ends of the ramp.
+  return d<c.y?Mathf.SmoothStep(c.x,1,Mathf.Sqrt(Mathf.InverseLerp(c.y*.045f,c.y,d))):
    Mathf.SmoothStep(1,c.w,Mathf.InverseLerp(c.y,c.z,d));
  }
  static float Transmission=.72f;
@@ -462,6 +577,10 @@ public sealed partial class Portrait : IDisposable {
   InkPixels=outlineStyle?.width??0;
   sceneProfile=profile;paintLayers=profile.art?.role?.performance?.surfaces;
   sceneVersion=screen.GetTag("CBSceneResponse",false,"");
+  // Both historic and current receivers have sceneVersion 2. Only the
+  // providers with extinction to zero opt into the host diffuse sky.
+  var provider=screen.GetTag("CBLightModule",false,"");
+  useDaySky=provider=="StyleV2"||provider=="SharedV2";
   nativeLights=screen.GetTag("CBLightRig",false,"")=="1";
   if(screen.GetTag("CBEnvironment",false,"")=="1")environmentProfile=profile;
   anchorName=profile.root;shadows=new ActorShadows(screen);
@@ -558,12 +677,17 @@ public sealed partial class Portrait : IDisposable {
    }
    surface.gain=baseGain*lastGain;
    surface.regions=new Vector4[surface.paint.Length];
+   surface.protectEyes=new bool[surface.paint.Length];
+   var optics=sceneProfile.optics?.slots;
    for(int i=0;i<surface.regions.Length;i++){
     int slot=surface.sourceSlots[i],kind=-1;
     if(paintLayers!=null)foreach(var layer in paintLayers)if(layer.slot==slot){kind=layer.kind;break;}
-    surface.regions[i]=RegionOf(surface.paint[i],kind);
+    var material=surface.paint[i];
+    surface.regions[i]=RegionOf(material,kind);
+    surface.protectEyes[i]=(optics!=null&&slot>=0&&slot<optics.Length&&optics[slot]!=EyePart.None)
+     ||(material.HasProperty("_CBEye")&&material.GetVector("_CBEye").x>.5f);
    }
-   surface.scene=new Surroundings(sceneProfile,skin,surface.host,nativeLights,environmentProfile!=null,surface.paint.Length>0&&surface.paint[0].HasProperty("_EF30Light")){Inline=sceneVersion=="2",OptOut=sceneVersion=="0"};
+   surface.scene=new Surroundings(sceneProfile,skin,surface.host,nativeLights,environmentProfile!=null,surface.paint.Length>0&&surface.paint[0].HasProperty("_EF30Light")){Inline=sceneVersion=="2",OptOut=sceneVersion=="0",DaySky=useDaySky,NativeVisibility=screen.GetTag("CBVisibility",false,"")=="1"};
    if(surface.eyeL&&surface.eyeR){
     var inverse=skin.sharedMesh.bindposes;
     int l=Array.IndexOf(bones,surface.eyeL),r=Array.IndexOf(bones,surface.eyeR);
@@ -576,6 +700,10 @@ public sealed partial class Portrait : IDisposable {
    surface.ink=inkPass>=0 && templates==null && skin.sharedMesh.HasVertexAttribute(VertexAttribute.TexCoord5);
    surface.guided=surface.ink||bakedGuide&&templates==null&&skin.sharedMesh.GetVertexAttributeDimension(VertexAttribute.TexCoord5)==4;
    surface.pens=Array.ConvertAll(surface.paint,m=>Pen.Read(m,surface.guided));
+   // A socket rim may be modelled into the face itself. Only use authored bind positions.
+   surface.BindSockets(bones,optics);
+   if(!surface.host&&surface.socketBind.w>.001f&&surface.mesh.HasVertexAttribute(VertexAttribute.TexCoord4))
+    for(int i=0;i<surface.pens.Length;i++)surface.pens[i].face=surface.regions[i].x>.5f;
    tracked.Add(skin,surface);
   }catch{surface.Release();throw;}
  }
@@ -593,19 +721,30 @@ public sealed partial class Portrait : IDisposable {
    }
   }
  }
- public void Weather(int manual,float rain){
+ public void Weather(int manual,float rain)=>Weather(manual,rain,-1);
+ public void Weather(int manual,float rain,float precipitation){
   foreach(var s in tracked.Values){
    float wet=manual>=0?manual*.01f:(s.preview?0:rain);
-   if(Mathf.Abs(s.wet-wet)<.001f)continue;
+   float signal=precipitation>=0&&manual<0&&!s.preview?1+Mathf.Clamp01(precipitation):0;
+   bool refresh=s.planes.w!=signal;
+   if(!refresh&&Mathf.Abs(s.wet-wet)<.001f)continue;
    s.wet=wet;
-   foreach(var mat in s.paint)if(mat.HasProperty("_Wet"))mat.SetFloat("_Wet",wet);
+   s.planes.w=signal;
+   foreach(var mat in s.paint)if(mat.HasProperty("_Wet")){
+    mat.SetFloat("_Wet",wet);
+    if(refresh&&mat.HasProperty("_CBPlanes"))mat.SetVector("_CBPlanes",s.planes);
+   }
   }
+ }
+ internal void RainMotion(SkinnedMeshRenderer skin,Vector3 origin,float yaw,Vector3 wind,bool motion){
+  if(!tracked.TryGetValue(skin,out var s)||s.preview)return;
+  s.drift=s.air.Sample(origin,Time.time,yaw,wind,motion);
  }
  public void Contact(SkinnedMeshRenderer skin,WetFoot a,WetFoot b,float clock=-1){
   if(!tracked.TryGetValue(skin,out var s))return;
-  var planes=new Vector4(a.plane,b.plane,clock,0);
+  s.planes=new Vector4(a.plane,b.plane,clock,s.planes.w);
   foreach(var mat in s.paint){
-   mat.SetVector("_CBPlanes",planes);
+   mat.SetVector("_CBPlanes",s.planes);
    mat.SetVector("_CBLeft",a.Marks);
    mat.SetVector("_CBRight",b.Marks);
   }
@@ -700,6 +839,7 @@ public sealed partial class Portrait : IDisposable {
    // Toon remains in the scene, including its depth and shadow-caster passes.
    if(supportsFade&&item.distance>=80)continue;
    if(item.host)LastHosts++;
+   else if(mode!=Vision.Thermal)item.Rain();
    draws.Add(item);
   }
   if(w<=0||h<=0||draws.Count==0){Status=draws.Count==0?"no visible target":"empty input";Detach(cam);return false;}

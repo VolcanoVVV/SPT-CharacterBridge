@@ -59,6 +59,10 @@ Shader "CharacterBridge/Toon" {
   _CBLine ("边缘光响应",Vector)=(3.5,.5,.65,0)
   _CBEnable ("阴影、边缘光和遮罩",Vector)=(0,0,0,0)
   _CBEye ("眼球光学、纵深、光泽和纤维",Vector)=(0,1,1,1)
+  [HideInInspector] [NoScaleOffset] _CBSurfacePoints ("Surface points",2D)="black"{}
+  [HideInInspector] _CBSurfaceGrid ("Surface index",Vector)=(0,0,0,0)
+  [HideInInspector] [NoScaleOffset] _CBRainDrops ("Live drops",2D)="black"{}
+  [HideInInspector] _CBRainState ("Rain clock",Vector)=(0,0,0,0)
   _CBWater ("凝珠、流痕、尺寸和速度", Vector)=(1,1,1,1)
   _CBSilk ("丝绸混合、方向、织纹和拉伸",Vector)=(0,.7,.32,0)
   _CBRainCap ("雨滴冲击、法线、寿命和侧面",Vector)=(0,1,.65,.46)
@@ -156,7 +160,11 @@ Shader "CharacterBridge/Toon" {
    if(_SurfaceDebug>.5 && region.mix>0)return CBIDColor(region.id);
    if(region.mix>0)palette=CBHybrid(palette,i,n,view,0,region);
    else palette=CBSubstrate(palette,i,n,view,0,opacity);
-   CBMoisture water=CBMoisten(i,0,region);
+   #ifdef CB_MATERIAL_RAIN
+    CBMoisture water=CBMoisten(i,tex2D(_FabricMask,i.uv.xy).r*_Weave,region);
+   #else
+    CBMoisture water=CBMoisten(i,0,region);
+   #endif
    UNITY_BRANCH if(_HMode>0 && i.uv.z==0)
     palette=CBHosiery(palette,i,n,view,tone,0,tex2D(_FabricMask,i.uv.xy).r*_Weave,water);
    UNITY_BRANCH if(water.liquid>.0001)
@@ -185,9 +193,13 @@ Shader "CharacterBridge/Toon" {
     palette=CBBaseRain(i,n,palette,tone,opacity);
     half light=dot(toPaint(max(0,_LightColor0.rgb)),half3(.24,.65,.11));
     half amount=(1.0+.032*smoothstep(.84,1.24,room()+light*.68))*(1-exp2(-4.6*(room()+light*.68)));
+    half layerAlpha=1;
+    #ifdef CB_EF43
+    E43EyeLayers(i,normalize(lerp(UnityWorldSpaceViewDir(i.wp),UNITY_MATRIX_V[2].xyz,unity_OrthoParams.w)),palette,layerAlpha);
+    #endif
     half4 c=half4(fromPaint(palette*amount),1);
     UNITY_APPLY_FOG(i.fogCoord,c);
-    return c*CBMmdOpacity(i.uv.xy,normalize(i.normal),normalize(lerp(UnityWorldSpaceViewDir(i.wp),UNITY_MATRIX_V[2].xyz,unity_OrthoParams.w)),opacity);
+    return c*layerAlpha*CBMmdOpacity(i.uv.xy,normalize(i.normal),normalize(lerp(UnityWorldSpaceViewDir(i.wp),UNITY_MATRIX_V[2].xyz,unity_OrthoParams.w)),opacity);
    }
    ENDCG
   }

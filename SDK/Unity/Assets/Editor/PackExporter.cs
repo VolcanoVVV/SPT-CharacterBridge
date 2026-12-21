@@ -5,6 +5,44 @@ using System.IO.Compression;
 using UnityEditor;
 using UnityEngine;
 using com.volcano.characterbridge;
+// Shared by the standalone SDK and the main editor. Do not package transient folders.
+internal static class CbReleaseNotices {
+ const string Prefix="CharacterBridge-Licenses/";
+ const string Pin="F4AD07CFD7C1758D0651653D65C930F90D86C89F7D3B4E2686DD76F933DAE9CB";
+ static string Hash(byte[] bytes){
+  using(var hash=System.Security.Cryptography.SHA256.Create())
+   return BitConverter.ToString(hash.ComputeHash(bytes)).Replace("-","");
+ }
+ internal static System.Collections.Generic.Dictionary<string,byte[]> Read(){
+  string root=Directory.Exists("../AuthorKit/Source")?"../AuthorKit/Source/":"../";
+  string dir=root+Prefix;
+  var index=File.ReadAllBytes(dir+"SHA256SUMS.txt");
+  if(Hash(index)!=Pin)throw new InvalidDataException("License manifest mismatch");
+  var files=new System.Collections.Generic.Dictionary<string,byte[]>();
+  files.Add(Prefix+"SHA256SUMS.txt",index);
+  foreach(var line in System.Text.Encoding.ASCII.GetString(index).Split(new[]{'\n'},StringSplitOptions.RemoveEmptyEntries)){
+   var name=line.Substring(66);
+   var data=File.ReadAllBytes(dir+name);
+   if(!Hash(data).Equals(line.Substring(0,64),StringComparison.OrdinalIgnoreCase))
+    throw new InvalidDataException("License mismatch "+name);
+   files.Add(Prefix+name,data);
+  }
+  return files;
+ }
+ internal static void Verify(string path,System.Collections.Generic.Dictionary<string,byte[]> files){
+  using(var zip=ZipFile.OpenRead(path)){
+   var entries=zip.Entries.Where(e=>e.FullName.StartsWith(Prefix,StringComparison.OrdinalIgnoreCase)).ToArray();
+   if(entries.Length!=files.Count)throw new InvalidDataException("Notice count");
+   foreach(var pair in files){
+    using(var stream=entries.Single(e=>e.FullName==pair.Key).Open())
+    using(var memory=new MemoryStream()){
+     stream.CopyTo(memory);
+     if(!pair.Value.SequenceEqual(memory.ToArray()))throw new InvalidDataException(pair.Key);
+    }
+   }
+  }
+ }
+}
 public static class PackExporter {
  [Serializable] public class Index {public Record[] manifest;}
  [Serializable] public class Record {public string key;public string[] dependencyKeys;}
@@ -47,8 +85,11 @@ public static class PackExporter {
   if(!System.Text.RegularExpressions.Regex.IsMatch(id,"^[a-zA-Z0-9]+$"))throw new ArgumentException("ID");
   string tmp=target+"."+Guid.NewGuid().ToString("N")+".tmp";
   string mod=Mod(id),src="../ServerTemplates/"+id+"/"+mod+"/",dst=Root+mod+"/";
+  var notices=CbReleaseNotices.Read();
   try{
    using(var archive=ZipFile.Open(tmp,ZipArchiveMode.Create)){
+    foreach(var file in notices)
+     using(var stream=archive.CreateEntry(file.Key).Open())stream.Write(file.Value,0,file.Value.Length);
     foreach(var rel in Directory.GetFiles(src,"*",SearchOption.AllDirectories).Select(x=>x.Substring(src.Length).Replace('\\','/')).Concat(new[]{"bundles/"+CharacterAsset.Key(id),"bundles/"+Library.Key(id)})){
      string entry="SPT_Runtime/user/mods/"+mod+"/"+rel;
      if(modelOnly&&rel=="bundles/"+Library.Key(id))continue;
@@ -59,6 +100,7 @@ public static class PackExporter {
      }else archive.CreateEntryFromFile(dst+rel,entry,System.IO.Compression.CompressionLevel.Optimal);
     }
    }
+   CbReleaseNotices.Verify(tmp,notices);
    try{if(File.Exists(target))File.Replace(tmp,target,null);else File.Move(tmp,target);}
    catch(IOException) when(File.Exists(target)&&File.Exists(tmp)){
     string alternate=Path.ChangeExtension(target,"."+Guid.NewGuid().ToString("N")+".zip");

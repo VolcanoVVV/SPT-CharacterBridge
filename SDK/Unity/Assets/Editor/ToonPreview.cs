@@ -123,7 +123,7 @@ public sealed class ToonPreview:EditorWindow {
   var rt=RenderTexture.GetTemporary(width,height,24,RenderTextureFormat.ARGB32);
   var waveState=wave!=null?new Portrait.WavePreviewState():null;
   bool priorGuide=recipe.rig.bakedContour;
-  Material[] mats=null;Portrait fx=null;Camera cam=null;Mesh previewMesh=null;
+  Material[] mats=null;Portrait fx=null;Camera cam=null;Mesh previewMesh=null;Texture2D surfaceLookup=null;
   try{
    var go=(GameObject)PrefabUtility.InstantiatePrefab(prefab,scene);
    var sm=go.GetComponentInChildren<SkinnedMeshRenderer>(true);
@@ -166,10 +166,16 @@ public sealed class ToonPreview:EditorWindow {
       mats[j].SetVector("_CBLampColor",testLight==3?new Vector4(.32f,.66f,1,2.584f):new Vector4(1,.44f,.20f,2.584f));
      }
     }
+    if(wet>0&&CBRenderModules.Resolve(studio.style).Dynamic)
+     surfaceLookup=RainSurfaceAnchors.Preview(previewMesh,mats);
    }else if(mats.Length>0&&mats[0].HasProperty("_CBLightShape")){
     CBStyleCompiler.ApplyBuild(recipe.rig.id,mats,recipe.surfaces.Select(s=>s.slot).ToArray());
    }
    CBStyleCompiler.FitWave(recipe.rig.id,sm,mats);
+   for(int j=0;j<mats.Length;j++){
+    var f=recipe.surfaces[j];
+    f.rain.ApplyActor(mats[j],f.slot);
+   }
    if(veil==null)veil=VeilSetup.ForModel(recipe.rig.id,recipe.surfaces.Select(x=>x.slot).ToArray(),mats);
    if(veil!=null){
     if(veil.enabled)veil.Apply(recipe.surfaces.Select(x=>x.slot).ToArray(),mats,false,sm.sharedMesh);
@@ -253,6 +259,7 @@ public sealed class ToonPreview:EditorWindow {
    fx?.Dispose();if(cam)cam.targetTexture=null;
    RenderTexture.active=old;RenderTexture.ReleaseTemporary(rt);
    EditorSceneManager.ClosePreviewScene(scene);
+   if(surfaceLookup)Object.DestroyImmediate(surfaceLookup);
    if(previewMesh)Object.DestroyImmediate(previewMesh);
    if(mats!=null)foreach(var m in mats)if(m)Object.DestroyImmediate(m);
   }

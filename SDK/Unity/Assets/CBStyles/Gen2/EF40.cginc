@@ -19,10 +19,10 @@ float3 E40Spec(float2 coord){
 }
 // Scene key confidence. The existing Bridge provides local light and sky,
 // no extra EFT world depth texture. Keep visibility from CBShadow separate.
-float E40Sun(){
+float E40Sun(float beam){
  #ifdef CB_STUDIO_SCENE
  if(_CBSceneState.x>0&&_CBRigAxis.w<.5)
-  return saturate(.82*_CBSceneSun.w+.18*_CBSceneState.y+.16*saturate(_CBSceneState.z));
+  return saturate(.82*_CBSceneSun.w+.18*_CBSceneState.y+.5*smoothstep(.015,1.4,beam));
  #endif
  return .84;
 }
@@ -44,7 +44,7 @@ void E40Material(EF12Input a,float3 env,float3 dye,float r,float metal,float nv,
  float3 fill=E25U(v+float3(0,.25,0));
  float lit=min(min(selfVis,vis),ramp.a);
  float viewLit=selfVis*vis*E40Ramp(dot(n,fill)).a;
- float scene=E40Sun();
+ float scene=E40Sun(a.beam);
  float w=lerp(viewLit,lit,scene);
  float shaped=saturate(.62+(w-.62)*_EF26Light.w*_EFLight.x);
  float chroma=max(dye.r,max(dye.g,dye.b))-min(dye.r,min(dye.g,dye.b));
@@ -105,7 +105,7 @@ float3 E40Skin(EF12Input a,float3 c){
   float shade=1-smoothstep(-.19-aa,.19+aa,field);
   float back=1-smoothstep(-.82,.04,front);
   float plane=lerp(shade*key,1,back);
-  float contrast=lerp(.47,1,E40Sun())*saturate(_EF30Light.y*_EFLight.x);
+  float contrast=lerp(.47,1,E40Sun(a.beam))*saturate(_EF30Light.y*_EFLight.x);
   float3 target=skin*(1-float3(.105,.121,.127)*contrast);
   float prior=1-smoothstep(.52,.78,E25Y(c));
   target+=float3(.071,.082,.084)*prior*contrast;
@@ -119,7 +119,26 @@ float3 E40Skin(EF12Input a,float3 c){
   float tip=1-smoothstep(.21,1.21,length(nose));
   skin*=1-tip*float3(.029,.056,.062)*_EF31Detail.x*_EF30Light.y;
   float brow=smoothstep(.12,.71,p.y)*(1-smoothstep(.55,1.85,p.y));
+  #ifndef CB_EF43
   skin*=1-brow*.068*_EF25Look.w;
+  #else
+  skin*=1-brow*.042*_EF25Look.w;
+   // Coordinates in half eye spacings. Restrict pigment and diffuse
+   // fill to bare facial paint. Preserve line art and the lip contour.
+   float2 cheekXY=(float2(abs(p.x),p.y)-float2(1.02,-.52))*float2(1.55,2.46);
+   float cheeks=exp2(-dot(cheekXY,cheekXY)*1.54);
+   float2 underEye=float2((abs(p.x)-1)*1.82,(p.y+.285)*6.1);
+   float orbital=exp2(-dot(underEye,underEye));
+   float clean=smoothstep(.28,.66,E25Y(a.base))*smoothstep(.16,.68,E25Y(skin));
+   float relief=saturate(_EF28Skin.y*_EF30Light.y)*clean;
+   float3 fill=max(0,a.base*float3(1.028,.98,.974)-skin);
+   skin+=fill*relief*(.19+.12*orbital)*(.52+.48*E25Day());
+   float tintWeight=relief*(cheeks+.36*orbital)*(.65+.35*smoothstep(-.3,.64,front));
+   skin+=float3(.02,-.013,-.006)*tintWeight;
+   float2 bottomLip=float2(p.x*11,(p.y+1.48)*38);
+   float lipCentre=exp2(-dot(bottomLip,bottomLip));
+   skin+=saturate(1-skin)*lipCentre*float3(.38,.28,.24)*clean;
+  #endif
   float mouth=(1-smoothstep(.26,.51,abs(p.x)))*smoothstep(.94,1.27,-p.y)*(1-smoothstep(1.61,1.87,-p.y));
   float lip=UNITY_SAMPLE_TEX2D_SAMPLER(_EF40Detail,_Shade,a.uv).r*_EF40Flags.y;
   skin+=mouth*lip*float3(.11,.09,.075)*(.45+.55*E25Day())*_EF30Light.y;
@@ -168,7 +187,11 @@ float3 E40Locks(EF12Input a,float3 c,float3 t,float3 h,float occ,float power,flo
  }
  return max(0,result);
 }
-float3 E40Iris(float3 c,float3 rest,float3 v,float3 h,float3 r,float3 u){
+float E40EyeLight(float3 v,float3 light){
+ // A fill light is not a backlight. Gate by both irradiance and direction.
+ return smoothstep(.12,.65,E25Day())*smoothstep(-.53,.20,dot(v,light));
+}
+float3 E40Iris(float3 c,float3 rest,float3 v,float3 h,float3 r,float3 u,float3 light){
  if(_EF25Anchor.w<.001||_EF40Mix.z<=0)return c;
  float2 p=(rest.xy-_EF25Anchor.xy)/_EF25Anchor.w;
  float2 q=float2(p.x-sign(p.x),p.y)*2.86;
@@ -179,6 +202,28 @@ float3 E40Iris(float3 c,float3 rest,float3 v,float3 h,float3 r,float3 u){
  float3 pupil=c*(1-.12*shade*smoothstep(-.23,.67,q.y));
  pupil+=float3(.049,.076,.11)*(1-saturate(c))*smoothstep(.17,.44,c.b);
  pupil+=(1-saturate(c))*(sparkle*float3(.65,.34,.54)+float3(.08,.13,.17)*smoothstep(.03,.73,-q.y));
+ #ifdef CB_EF43
+ // Preserve authored glints, shade the upper iris and localise the
+ // coloured return in the lower iris. Eye coordinates follow the rig.
+ float irisInk=smoothstep(.06,.32,E25Y(c))*(1-smoothstep(.77,.97,min(c.r,min(c.g,c.b))));
+ float upper=smoothstep(-.22,.61,q.y);
+ float lower=exp2(-6.5*dot(q-float2(0,-.42),q-float2(0,-.42)));
+ float3 hue=c/max(.17,max(c.r,max(c.g,c.b)));
+ // Roll off broad highlights before adding the animated pin glint.
+ float irisValue=E25Y(pupil);
+ float strength=smoothstep(.07,.37,max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b)));
+ float3 irisDeep=lerp(irisValue.xxx,pupil,1.19);
+ pupil=lerp(pupil,irisDeep,irisInk*strength);
+ float lit=E40EyeLight(v,light);
+ float3 oldUpper=pupil;
+ pupil*=1-(.063+.195*upper)*irisInk;
+ // Restore coloured light at the upper pole without lifting the pupil.
+ float pigment=smoothstep(.105,.38,max(c.r,max(c.g,c.b)));
+ float3 openEye=oldUpper*(1+.175*upper)+(.038+.04*upper)*hue;
+ pupil=lerp(pupil,openEye,lit*irisInk*pigment);
+ pupil-=max(0,pupil-.79)*.43*irisInk;
+ pupil+=saturate(1-pupil)*(.093*hue*lower*irisInk+.25*sparkle);
+ #endif
  return lerp(c,pupil,inside*saturate(_EF40Mix.z*_EF25Tune.x*_EF25Look.x*_EF30Light.y));
 }
 #endif

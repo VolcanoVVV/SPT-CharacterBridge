@@ -177,6 +177,7 @@ public sealed partial class Plugin {
  void OnApplicationFocus(bool focused){
   focusGuard=true;
   if(!focused){
+   foreach(var layer in layers.Values)StopSpeech(layer);
    CancelBenchmark("窗口失焦");ReleaseWheel(true);blockedClick=false;
    studioPointer.Reset();panel?.CancelInput();
   }
