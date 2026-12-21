@@ -51,6 +51,9 @@ public sealed partial class Plugin {
   Post(typeof(PlayerBody),"SetSkin",nameof(BodyReady));
   Post(typeof(PlayerBody),"UpdatePlayerRenders",nameof(BodyReady));
   Post(typeof(PlayerModelView),"OnLoadingCompleted",nameof(PreviewLoaded),Type.EmptyTypes);
+  Post(typeof(PlayerModelView),"Show",nameof(RememberPreview),new[]{typeof(PlayerVisualRepresentation),
+   typeof(EFT.InventoryLogic.InventoryController),typeof(Action),typeof(float),typeof(Vector3?),typeof(bool)});
+  Post(typeof(PlayerModelView),"Close",nameof(ForgetPreview),Type.EmptyTypes);
   Post(typeof(CameraImage),"OnEnable",nameof(PreviewActivated),Type.EmptyTypes);
   Post(typeof(CameraImage),"InitCamera",nameof(PreviewActivated),new[]{typeof(Camera)});
  }

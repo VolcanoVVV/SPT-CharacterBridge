@@ -72,11 +72,14 @@ public sealed partial class Plugin {
      if(ConfigShown)setConfigShown(false);
      priorVisible=Cursor.visible;priorLock=Cursor.lockState;panelCursor=true;
      panel??=new StudioPanel(Config,studioAlpha,studioScale,studioKey);
+     panel.SwitchRole=SwitchRole;
+     checkedPage=null;
      studioPointer.Reset();panel.Open(FocusRole());SetSearchIME(true);
     }
    }
    if(!panelCursor)return;
    if(ConfigShown){ClosePanel();return;}
+   UpdateSwitchButton();
    panel.Step(Time.unscaledDeltaTime);
    if(!panel.Visible){ClosePanel();return;}
    Cursor.lockState=CursorLockMode.None;Cursor.visible=true;
