@@ -26,19 +26,25 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def source_bytes(path):
+    # Old working copies may retain CRLF even after switching to eol=lf.
+    # Match Git's LF originals, never normalize the pinned distribution copies.
+    return path.read_bytes().replace(b"\r\n", b"\n")
+
+
 def entries(root=SDK, *, sync=False):
     """sync is for a maintainer after manual review, never called by packers."""
     folder = root / PREFIX
     original = root.parent / "LICENSE"
     if not original.is_file():
         original = folder / "LICENSE.md"
-    license_text = original.read_bytes()
+    license_text = source_bytes(original)
     if b"GNU GENERAL PUBLIC LICENSE" not in license_text or b"Version 3" not in license_text:
         raise ValueError(original)
     files = {"LICENSE.md": license_text,
              "THIRD_PARTY_NOTICES.md": (folder / "THIRD_PARTY_NOTICES.md").read_bytes()}
     for path, src in ORIGINALS.items():
-        files[path] = (root / src).read_bytes()
+        files[path] = source_bytes(root / src)
         if b"MIT License" not in files[path] or b"Copyright" not in files[path]:
             raise ValueError(src)
     for path, checksum in RAIN.items():

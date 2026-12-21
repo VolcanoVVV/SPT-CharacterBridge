@@ -25,8 +25,26 @@ class NoticeTests(unittest.TestCase):
     def test_raw(self):
         notices = nc.entries()
         for name, src in nc.ORIGINALS.items():
-            self.assertEqual(notices[nc.PREFIX + name], (ROOT / src).read_bytes())
-        self.assertEqual(notices[nc.PREFIX + "LICENSE.md"], (ROOT.parent / "LICENSE").read_bytes())
+            self.assertEqual(notices[nc.PREFIX + name], nc.source_bytes(ROOT / src))
+        self.assertEqual(notices[nc.PREFIX + "LICENSE.md"], nc.source_bytes(ROOT.parent / "LICENSE"))
+
+    def test_legacy_checkout(self):
+        with tempfile.TemporaryDirectory() as temp:
+            stage = Path(temp) / "SDK"
+            for path in [*nc.ORIGINALS.values(), *nc.entries()]:
+                target = stage / path
+                target.parent.mkdir(exist_ok=True, parents=True)
+                data = (ROOT / path).read_bytes()
+                if path in nc.ORIGINALS.values():
+                    data = nc.source_bytes(ROOT / path).replace(b"\n", b"\r\n", 1)
+                target.write_bytes(data)
+            (stage.parent / "LICENSE").write_bytes(nc.source_bytes(ROOT.parent / "LICENSE").replace(b"\n", b"\r\n"))
+            self.assertEqual(nc.entries(stage), nc.entries())
+            # Distribution copies still have to match exactly.
+            pinned = stage / nc.PREFIX / "LICENSE.md"
+            pinned.write_bytes(pinned.read_bytes().replace(b"\n", b"\r\n"))
+            with self.assertRaises(ValueError):
+                nc.entries(stage)
 
     def test_archive(self):
         source = {"data.bundle": b"role"}
