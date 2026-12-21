@@ -8,11 +8,12 @@ using Region=com.volcano.characterbridge.WearableFit.Region;
 
 namespace com.volcano.characterbridge {
 public sealed partial class Plugin {
- ConfigEntry<bool> hideCarried,fitWearables,looseWearables,layerWearables;
+ ConfigEntry<bool> hideCarried,hideWearables,fitWearables,looseWearables,layerWearables;
  ConfigEntry<float> wearWidth,wearHeight,wearDepth,surfaceFit;
  void SetupWearables(){
   const string section="装备适配";
   hideCarried=General(section,"跳舞时隐藏枪械装备",false,"仅在身体动作播放及淡出时隐藏两个背负槽和腰侧收纳槽。关闭时随展示骨架移动，保留背包、护甲和动作自带道具。");
+  hideWearables=General(section,"装备幻化",false,"在角色预览和自己角色的第三人称视角隐藏穿戴装备，保留武器显示。仅影响本机外观。");
   fitWearables=General(section,"自动适配穿戴装备",true,"在角色预览及第三人称下让可穿戴装备跟随展示骨架。关闭恢复原绑定。");
   looseWearables=General(section,"识别独立腰腿挂件",true,"额外识别直接挂在骨盆和腿骨附近的小型独立网格。若与其他外观模组冲突，可单独关闭。");
   surfaceFit=General(section,"躯干轮廓修正",1f,new ConfigDescription("根据角色静止网格微调躯干宽度、厚度和前后位置。0 仅使用骨架，1 使用完整修正。",new AcceptableValueRange<float>(0,1)));
@@ -46,11 +47,27 @@ public sealed partial class Plugin {
   readonly List<EFT.Visual.Dress> dresses=new List<EFT.Visual.Dress>();
   readonly Rig rig;
   public readonly float strength;
+  public readonly bool hide;
+  readonly List<Renderer> suppressed=new List<Renderer>();
+  void RestoreEquipment(){
+   foreach(var renderer in suppressed)if(renderer)renderer.forceRenderingOff=false;
+   suppressed.Clear();
+  }
+  void HideEquipment(){
+   // Remember only flags we own. Equipment renderers can return to the pool.
+   foreach(var renderer in wanted.Keys){
+    if(!renderer||renderer.forceRenderingOff||Excluded(renderer.transform))continue;
+    if(heldRoot&&renderer.transform.IsChildOf(heldRoot))continue;
+    suppressed.Add(renderer);
+    renderer.forceRenderingOff=true;
+   }
+  }
   WearShape shape;
   WearableBinding cover;
   public float ArmRoom {get;private set;}
   public float Damp {get;private set;}
-  public Wardrobe(Rig rig,Vector3 adjustment,float strength,FitValues settings,int detail){
+  public Wardrobe(Rig rig,Vector3 adjustment,float strength,FitValues settings,int detail,bool hide){
+   this.hide=hide;
    this.rig=rig;this.strength=strength;fit=new WearableFit(rig,adjustment,strength,settings,detail);
   }
   static bool Wearable(EquipmentSlot slot){
@@ -116,14 +133,16 @@ public sealed partial class Plugin {
    if(slot==EquipmentSlot.Holster)sideSlot=visual;
   }
   public void Scan(PlayerBody owner,bool loose,bool layers,bool dress,bool dance,bool resize,Transform held){
+   RestoreEquipment();
    looseMode=loose;stackMode=layers;
    ResetCarried();ordinary=dress;dancing=dance;scaling=resize;heldRoot=held;
    body=owner;wanted.Clear();excluded.Clear();
    // Explicit third-party mounts can override an equipment slot hint.
-   custom.Clear();if(dress)rig.Anchor.GetComponentsInChildren<WearableMount>(true,custom);
+   bool collect=dress||hide;
+   custom.Clear();if(collect)rig.Anchor.GetComponentsInChildren<WearableMount>(true,custom);
    foreach(var m in custom)if(m)IncludeRoot(m.transform,m.driver,m.region);
    if(owner&&owner.SlotViews!=null){
-    bool outer=dress&&layers&&HasArmor(owner);
+    bool outer=dress&&!hide&&layers&&HasArmor(owner);
     var slots=owner.SlotViews;
     for(int i=0;i<slots.Count;i++){
      var view=slots.GetByIndex(i);
@@ -132,7 +151,7 @@ public sealed partial class Plugin {
       if(view.Model){excluded.Add(view.Model.transform);if(dance||resize||dress&&!rig.Preview)Carry(view,held,dance,dance||dress&&!rig.Preview);}
       continue;
      }
-     if(!dress)continue;
+     if(!collect)continue;
      var region=view.EquipmentSlot switch {
       EquipmentSlot.Eyewear=>Region.Eyes,EquipmentSlot.Headwear=>Region.Helmet,
       EquipmentSlot.Earpiece=>Region.Headset,EquipmentSlot.FaceCover=>Region.Mask,
@@ -148,9 +167,9 @@ public sealed partial class Plugin {
    }
    // Dress components parented directly under the skeleton can exist without
    // an inventory slot. Never sweep arbitrary actor renderers or UI props.
-   dresses.Clear();if(dress)rig.Anchor.GetComponentsInChildren<EFT.Visual.Dress>(true,dresses);
+   dresses.Clear();if(collect)rig.Anchor.GetComponentsInChildren<EFT.Visual.Dress>(true,dresses);
    foreach(var d in dresses)if(d&&!Excluded(d.transform))IncludeRoot(d.transform,null,Region.Auto);
-   if(dress&&loose){
+   if(collect&&loose&&fit.Ready){
     rig.Anchor.GetComponentsInChildren<Renderer>(true,items);
     foreach(var r in items){
      if(!r||wanted.ContainsKey(r)||Excluded(r.transform))continue;
@@ -158,6 +177,8 @@ public sealed partial class Plugin {
      if(a)Include(r,a,Region.Auto);
     }
    }
+   // Hidden equipment must never create visual proxies or body masks.
+   if(hide){HideEquipment();return;}
    // Each rigid renderer now has its own visual proxy. Original children
    // no longer inherit any scaling from their original parent.
    stale.Clear();
@@ -198,6 +219,7 @@ public sealed partial class Plugin {
    }
   }
   public void Dispose(){
+   RestoreEquipment();
    rig.GearJob=null;shape?.Dispose();shape=null;
    foreach(var b in bound.Values)b.Dispose();
    ResetCarried();bound.Clear();fit.Dispose();
@@ -221,9 +243,10 @@ public sealed partial class Plugin {
  void UpdateWearables(Rig rig,Layer layer){
   bool dance=layer.view!=null&&layer.view.BodyAction;
   bool dress=fitWearables.Value;
+  bool hide=hideWearables.Value&&(rig.Preview||layer.actor&&layer.actor.IsYourPlayer);
   bool visible=ExternalView(rig,layer)||((observing||returning)&&layer.actor&&layer.actor==dancer);
   bool resize=gunScale.Value>0&&rig.ArmRatio<1&&rig.P.ik>0;
-  if(!visible||(!dress&&!dance&&!resize)){
+  if(!visible||(!hide&&!dress&&!dance&&!resize)){
    if(layer.wear!=null)ClearWear(layer);
    return;
   }
@@ -233,11 +256,11 @@ public sealed partial class Plugin {
    var w=layer.wear;
    var settings=layer.pack.bindings.equipment;
    int detail=rig.Preview?0:(int)layer.detail.Tier;
-   if(w==null||w.fit.Adjustment!=adjustment||w.strength!=surfaceFit.Value||(w.fit.Revision!=settings.Revision&&Time.unscaledTime>=settings.RebuildAt)||w.fit.Detail!=detail){
-    ClearWear(layer);layer.wear=w=new Wardrobe(rig,adjustment,surfaceFit.Value,settings,detail);
+   if(w==null||w.hide!=hide||w.fit.Adjustment!=adjustment||w.strength!=surfaceFit.Value||(w.fit.Revision!=settings.Revision&&Time.unscaledTime>=settings.RebuildAt)||w.fit.Detail!=detail){
+    ClearWear(layer);layer.wear=w=new Wardrobe(rig,adjustment,surfaceFit.Value,settings,detail,hide);
    }
-   if(!w.fit.Ready&&!dance&&!resize){ClearWear(layer);return;}
-   var held=(resize||dance||dress&&!rig.Preview)?CurrentVisual(rig,layer):null;
+   if(!hide&&!w.fit.Ready&&!dance&&!resize){ClearWear(layer);return;}
+   var held=(hide||resize||dance||dress&&!rig.Preview)?CurrentVisual(rig,layer):null;
    var wearer=layer.wearBody;
    if(!rig.Preview&&layer.actor)wearer=layer.actor.PlayerBody;
    if(!wearer)wearer=w.body&&Time.unscaledTime<w.next?w.body:Wearer(rig,layer);
@@ -252,6 +275,7 @@ public sealed partial class Plugin {
      Logger.LogInfo($"Wearables {rig.P.id} slots={(w.body!=null)} bound={w.bound.Count} torso={w.fit.Torso:F3} outline={w.fit.Surface:F3} shift={w.fit.Forward:F3} head={w.fit.Head} waist={w.fit.Waist} anchors={w.fit.Profile.Eyes} baked={rig.P.equipment!=null} detail={w.fit.Detail}");
     }
    }
+   if(hide)return;
    foreach(var binding in w.bound.Values)binding.Update();
    w.SetSurface();
    if(layer.view!=null)layer.view.GearDamping=w.Damp;
