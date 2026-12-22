@@ -46,7 +46,7 @@ public sealed class WaterContact {
  // Pick the two lowest IK endpoints, ordered by bind X. No actor or bone names are assumed.
  public WaterContact(SkinnedMeshRenderer skin,Profile p){
   scale=skin.transform.lossyScale.y;
-  var bones=skin.bones;var bind=skin.sharedMesh.bindposes;
+  Transform[] bones=skin.bones;var bind=skin.sharedMesh.bindposes;
   var min=skin.sharedMesh.bounds.min.y;
   int Index(string name)=>Array.FindIndex(bones,x=>x&&x.name==name);
   Vector3 Point(int i)=>bind[i].inverse.GetColumn(3);

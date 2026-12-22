@@ -51,7 +51,9 @@ namespace CharacterBridge {
  public static string PathFor(string id)=>"Assets/Recipes/"+id+"/RoleSettings.json";
  public static RoleSettings Parse(string json){
   if(string.IsNullOrEmpty(json)||json.Length>16384)throw new InvalidDataException("Role settings size");
-#if CB_CLIENT
+#if CB_IL2CPP
+  var r=RigMetadata.ReadSettings<RoleSettings>(json);
+#elif CB_CLIENT
   // JsonUtility can skip nested types in assemblies loaded after Unity startup.
   // Use a private serializer with no game converters or polymorphic metadata.
   var reader=Newtonsoft.Json.JsonSerializer.Create(new Newtonsoft.Json.JsonSerializerSettings{

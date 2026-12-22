@@ -59,7 +59,7 @@ public sealed partial class ActionGrounding {
  public ActionGrounding(Transform model,SkinnedMeshRenderer skin,Profile profile){
   this.model=model;root=profile.root;
   var mesh=skin.sharedMesh;
-  var bones=skin.bones;var bind=mesh.bindposes;
+  Transform[] bones=skin.bones;var bind=mesh.bindposes;
   if(bind.Length!=bones.Length||profile.chains==null)return;
   var mapped=new HashSet<string>(profile.joints.Select(j=>j.source));
   var height=mesh.bounds.size.y;

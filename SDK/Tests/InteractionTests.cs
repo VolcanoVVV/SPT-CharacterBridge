@@ -113,6 +113,42 @@ public static class InteractionTests {
   Debug.Log($"WRIST {id} seam={seam.Count} min150={minimum:F3} step={worstStep:F2} drift={drift:F3} recovery={recovery:F3}");
   if(!baseline)Check(minimum>.6f&&worstStep<8&&drift<.2f&&recovery<.2f,id+" unstable wrist");
  }
+ static void CheckRoster(Profile profile,Matcher matcher,List<SkinnedMeshRenderer> parts){
+  var roster=new SkinRoster();
+  roster.Register(profile);
+  int groups=-1;
+  void Reconcile(List<SkinnedMeshRenderer> visible){groups=matcher.Groups(visible).Count();}
+  foreach(var part in parts)Check(roster.Observe(part),"missed clothing");
+  Check(roster.Refresh(Reconcile)&&groups==1,"initial outfit");
+  Check(!roster.Refresh(Reconcile),"redundant refresh");
+  var head=parts[0];var bones=head.bones;
+  head.bones=Array.Empty<Transform>();roster.Invalidate();
+  Check(roster.Refresh(Reconcile)&&groups==0,"empty bone set");
+  head.bones=bones;
+  Check(roster.Refresh(Reconcile)&&groups==1,"late binding");
+  head.bones=Array.Empty<Transform>();
+  Check(roster.Observe(head,true)&&roster.Refresh(Reconcile)&&groups==0,"slot rebind");
+  Check(!roster.Refresh(Reconcile),"empty slot reconciliation loop");
+  head.bones=bones;
+  Check(roster.Refresh(Reconcile)&&groups==1&&!roster.Refresh(Reconcile),"slot recovery");
+  var copy=new GameObject("temporary slot").AddComponent<SkinnedMeshRenderer>();
+  try{
+   copy.sharedMesh=head.sharedMesh;copy.bones=bones;copy.rootBone=head.rootBone;
+   Check(roster.Observe(copy)&&roster.Refresh(Reconcile)&&groups==0,"ambiguous head");
+   copy.gameObject.SetActive(false);
+   Check(roster.Refresh(Reconcile)&&groups==1,"inactive pool");
+   head.forceRenderingOff=true;
+   Check(roster.Refresh(Reconcile)&&groups==0,"foreign visibility");
+  }finally{head.forceRenderingOff=false;Object.DestroyImmediate(copy.gameObject);}
+  Check(roster.Refresh(Reconcile)&&groups==1&&roster.Count==parts.Count,"pool release");
+  roster.Invalidate();
+  try{roster.Refresh(_=>throw new InvalidOperationException("retry"));throw new Exception("missing failure");}
+  catch(InvalidOperationException error)when(error.Message=="retry"){}
+  Check(roster.Refresh(Reconcile)&&groups==1,"failed reconcile retry");
+  roster.Clear();
+  Check(roster.Count==0&&!roster.Refresh(Reconcile),"roster cleanup");
+  Debug.Log("ROSTER PASS "+profile.id);
+ }
  static void Test(string id,bool rifles,bool props,bool wrists,bool baseline){
   string dir=Path.Combine(Environment.GetEnvironmentVariable("CB_GAME"),"SPT_Runtime/user/mods/Volcano-"+id+"/bundles");
   var pack=AssetBundle.LoadFromFile(Path.Combine(dir,"characterbridge",id.ToLowerInvariant()+".bundle"));
@@ -137,6 +173,7 @@ public static class InteractionTests {
   }
   var matcher=new Matcher(p);
   if(matcher.Groups(parts.Take(2)).Any())throw new Exception("不完整套装被错误识别");
+  if(!rifles&&!props&&!wrists)CheckRoster(p,matcher,parts);
   using(var rig=new Rig(p,prefab,matcher.Groups(parts).Single())){
 
    rig.Show();rig.SetPreview(true);rig.UpdatePose();
@@ -462,6 +499,7 @@ public static class InteractionTests {
    }
    Object.DestroyImmediate(cam.gameObject);
   }
+  Check(parts.All(part=>!part.forceRenderingOff),id+" driver visibility not restored");
   foreach(var part in parts)Object.DestroyImmediate(part.gameObject);
   Object.DestroyImmediate(root);
   foreach(var source in sources)source.Unload(true);

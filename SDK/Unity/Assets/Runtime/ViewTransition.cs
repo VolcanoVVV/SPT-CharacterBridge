@@ -1,6 +1,11 @@
 using System.Collections.Generic;
 using UnityEngine;
 
+#if CB_IL2CPP
+using RendererBuffer = Il2CppSystem.Collections.Generic.List<UnityEngine.Renderer>;
+#else
+using RendererBuffer = System.Collections.Generic.List<UnityEngine.Renderer>;
+#endif
 namespace CharacterBridge {
 // Render-only change of native POV, relative to the moving actor.
 public sealed class ViewTransition {
@@ -53,9 +58,9 @@ public sealed class ViewTransition {
 // Visual-only stow. Snapshot each renderer once, including ones already hidden by other mods.
 public sealed class HeldVisuals {
  GameObject root;
- readonly List<Renderer> items=new List<Renderer>();
+ readonly RendererBuffer items=new RendererBuffer();
  readonly List<bool> hidden=new List<bool>();
- readonly List<Renderer> scan=new List<Renderer>();
+ readonly RendererBuffer scan=new RendererBuffer();
  // Menu and world actors can repopulate their held visual under the same root.
  // Reapply without losing pre-existing per-renderer visibility.
  public void Refresh(GameObject target){

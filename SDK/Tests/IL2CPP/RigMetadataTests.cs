@@ -17,6 +17,14 @@ static class RigMetadataTests
 
     internal static void Run()
     {
+        var overrides = new FitValues();
+        const string fit = """{"version":2,"role":"Pilot","changes":[{"key":"clearance","value":96}]}""";
+        overrides.Decode(fit, "Pilot");
+        var saved = overrides.Encode("Pilot");
+        overrides.Decode(saved, "Pilot");
+        Check(overrides["clearance"] == 70 && overrides.Revision == 0, "equipment clamp without mesh rebuild");
+        Reject(() => overrides.Decode(saved, "Other"));
+        Check(overrides.Encode("Pilot") == saved, "preserve equipment settings on wrong role");
         const string raw = """
             {"id":"Pilot","root":"arm","firstPerson":"Pilot_hands","renderApi":2,"selectors":["top"],
              "joints":[{"source":"arm","driver":"u"},{"source":"elbow","driver":"m"},{"source":"palm","driver":"p"}],
@@ -65,6 +73,16 @@ static class RigMetadataTests
         string role = Load("CharacterProfile"), contract = Load("CharacterBridge"), hands = Load("HandProfile");
         Profile Read(string cache, int vertices) => RigMetadata.Read(id.ToLowerInvariant(), role, contract, cache, vertices);
         var p = Read(hands, count);
+        Check(p.outfit != null && p.art != null && p.secondary != null && p.joints.Length == 52, "full pilot rig metadata");
+        p.art.Validate();
+        var settings = File.ReadAllText(Path.Combine(workspace, "Unity", RoleSettings.PathFor(id)));
+        var roleSettings = RigMetadata.ReadSettings<RoleSettings>(settings);
+        Check(roleSettings != null && roleSettings.version > 0 && roleSettings.performance == null, "role metadata");
+        if (p.package.requiredFeatures.Contains("PMX"))
+        {
+            var performance = PmxPerformance.Parse(Load("Performance"));
+            Check(performance.vertices == count, "PMX display vertex count");
+        }
         Check(p.id == id && p.package.packageFormat == 1 && p.hands != null && p.hands.Valid(p, count), "pilot measurements");
         Check(Read(hands, count + 1).hands == null && Read("{", count).hands == null, "stale or corrupt measurement cache");
         var corrupt = JsonNode.Parse(hands);

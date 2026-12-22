@@ -11,6 +11,7 @@
     <BridgeReference Include="$(SptPlugins)/SPTushonka.Custom.dll;$(SptPlugins)/SPTushonka.Common.dll" />
     <BridgeReference Include="$(Interop)/UnityEngine.CoreModule.dll;$(Interop)/Il2Cppmscorlib.dll;$(Interop)/Assembly-CSharp.dll;$(Interop)/Assembly-CSharp-firstpass.dll" />
     <BridgeReference Include="$(Interop)/UnityEngine.AssetBundleModule.dll" />
+    <BridgeReference Include="$(Interop)/UnityEngine.PhysicsModule.dll" />
     <Reference Include="@(BridgeReference)" Private="false" />
   </ItemGroup>
   <Target Name="CheckBridgeReferences" BeforeTargets="ResolveAssemblyReferences">

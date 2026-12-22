@@ -5,6 +5,11 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using Object=UnityEngine.Object;
 
+#if CB_IL2CPP
+using MaterialBuffer = Il2CppSystem.Collections.Generic.List<UnityEngine.Material>;
+#else
+using MaterialBuffer = System.Collections.Generic.List<UnityEngine.Material>;
+#endif
 namespace CharacterBridge {
 // A depth-equal colour pass. Native renderers remain responsible for visibility,
 // depth, motion, damage decals, shadows and sensor output.
@@ -59,7 +64,7 @@ public sealed class GearPass : IDisposable {
  readonly Dictionary<Camera,CommandBuffer> installed=new Dictionary<Camera,CommandBuffer>();
  readonly Stack<CommandBuffer> pool=new Stack<CommandBuffer>();
  readonly List<Camera> stale=new List<Camera>();
- readonly List<Material> inputs=new List<Material>(8);
+ readonly MaterialBuffer inputs=new MaterialBuffer(8);
  readonly HashSet<Renderer> submitted=new HashSet<Renderer>();
  readonly Plane[] planes=new Plane[6];
  readonly Dictionary<(Material,Group),Paint> cache=new Dictionary<(Material,Group),Paint>();
@@ -83,7 +88,11 @@ public sealed class GearPass : IDisposable {
   bundle=AssetBundle.LoadFromMemory(bytes.ToArray());
   try{
    if(!bundle)throw new InvalidDataException("Gear bundle unavailable");
+#if CB_IL2CPP
+   shader=bundle.LoadAsset("assets/editor/equipment1.shader",Il2CppInterop.Runtime.Il2CppType.Of<Shader>())?.TryCast<Shader>();
+#else
    shader=bundle.LoadAsset<Shader>("assets/editor/equipment1.shader");
+#endif
    if(!shader||!shader.isSupported||shader.name!="Hidden/CharacterBridge/Gear1"||shader.passCount!=3)throw new NotSupportedException("Gear shader");
   }catch{if(bundle)bundle.Unload(true);throw;}
  }

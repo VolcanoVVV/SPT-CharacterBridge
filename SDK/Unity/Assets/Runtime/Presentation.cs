@@ -4,31 +4,6 @@ using System.Linq;
 using UnityEngine;
 using CharacterBridge.Soft;
 namespace CharacterBridge {
-[Serializable] public sealed class ClipRule {
- public string clip;
- public float minDelay=4,maxDelay=10;
-}
-[Serializable] public sealed class SoftRegion {
- public string bone,shape,weightPrefix;
- public string[] weightBones;
- public float limitMM=4,frequency=4,damping=.72f;
- [Range(0,2)] public float response=1;
- public float minY,maxY;
-}
-[Serializable] public sealed class SpringPreset {
- public string group;
- public float frequency,damping,maxDegrees,inertia;
-}
-[Serializable] public sealed class Outfit {
- public ClipRule blink,ambient;
- public string action;
- public int actionId=1;
- public string[] actionBones,skirtRoots,contactPairs;
- public float damping=.38f,stiffness=.42f,slack=.04f,legRadius=.078f;
- public SoftRegion[] zones;
- public string[] anchors;
- public SpringPreset[] springs;
-}
 public sealed class Presentation : IDisposable {
  readonly Rig rig;
  readonly Timed eyes,idle;

@@ -5,6 +5,34 @@ using UnityEngine;
 using Object=UnityEngine.Object;
 
 namespace CharacterBridge {
+[Serializable] public sealed class ClipRule {
+ public string clip;
+ public float minDelay=4,maxDelay=10;
+}
+[Serializable] public sealed class SoftRegion {
+ public string bone,shape,weightPrefix;
+ public string[] weightBones;
+ public float limitMM=4,frequency=4,damping=.72f;
+#if !CB_IL2CPP
+ [Range(0,2)]
+#endif
+ public float response=1;
+ public float minY,maxY;
+}
+[Serializable] public sealed class SpringPreset {
+ public string group;
+ public float frequency,damping,maxDegrees,inertia;
+}
+[Serializable] public sealed class Outfit {
+ public ClipRule blink,ambient;
+ public string action;
+ public int actionId=1;
+ public string[] actionBones,skirtRoots,contactPairs;
+ public float damping=.38f,stiffness=.42f,slack=.04f,legRadius=.078f;
+ public SoftRegion[] zones;
+ public string[] anchors;
+ public SpringPreset[] springs;
+}
 public partial class Profile {
  public bool bakedContour;
  public UpperContactProfile upperContact;
@@ -53,7 +81,12 @@ public sealed partial class Rig : IDisposable {
   if(!string.IsNullOrEmpty(layer)&&layer.EndsWith("Preview",StringComparison.OrdinalIgnoreCase))return true;
   foreach(var c in t.GetComponentsInParent<MonoBehaviour>(true)){
    if(!c)continue;
+#if CB_IL2CPP
+   // Enumeration can return a base MonoBehaviour wrapper for an EFT subclass.
+   var type=c.GetIl2CppType();
+#else
    Type type=c.GetType();
+#endif
    if(type.FullName=="EFT.UI.PlayerModelView" || type.Name=="MenuPlayerPoser")return true;
   }
   return false;
@@ -169,15 +202,24 @@ public sealed partial class Rig : IDisposable {
   if(previous.Any(x=>x))throw new Exception("Renderer is hidden");
   // First person often loads with only legs visible. Build the clone offscreen.
   var rootName=p.joints.Single(j=>j.source==p.root).driver;
-  rootIndices=parts.Select(x=>Array.FindIndex(x.bones,b=>b && b.name==rootName)).ToArray();
-  if(rootIndices.Any(x=>x<0))throw new Exception("No rig root");
-  Anchor=parts[0].bones[rootIndices[0]];
-  if(parts.Where((x,i)=>x.bones[rootIndices[i]]!=Anchor || inputs[i].name!=p.selectors[i]).Any())throw new Exception("Mismatched actor or mesh");
-  var refs=new Dictionary<string,(Transform,Matrix4x4)>();
+  // Each bones getter crosses into Unity and creates a snapshot. Reuse the
+  // same snapshot for root matching, ownership checks and bind-space mapping.
+  rootIndices=new int[parts.Length];
+  var refs=new Dictionary<string,(Transform,Matrix4x4)>(StringComparer.Ordinal);
   for(int k=0;k<parts.Length;k++){
    var bb=parts[k].bones;var binds=inputs[k].bindposes;
    if(bb.Length!=binds.Length)throw new Exception("Missing bind poses");
-   for(int j=0;j<bb.Length;j++)if(bb[j]&&!refs.ContainsKey(bb[j].name))refs.Add(bb[j].name,(bb[j],binds[j].inverse));
+   int pivot=-1;
+   for(int j=0;j<bb.Length;j++){
+    var bone=bb[j];if(!bone)continue;
+    string name=bone.name;
+    if(name==rootName&&pivot<0)pivot=j;
+    if(!refs.ContainsKey(name))refs.Add(name,(bone,binds[j].inverse));
+   }
+   if(pivot<0)throw new Exception("No rig root");
+   if(k==0)Anchor=bb[pivot];
+   if(bb[pivot]!=Anchor||inputs[k].name!=p.selectors[k])throw new Exception("Mismatched actor or mesh");
+   rootIndices[k]=pivot;
   }
   Model=Object.Instantiate(prefab);
   try{
@@ -537,7 +579,13 @@ public sealed class Matcher {
    if(!r||!r.sharedMesh||r.forceRenderingOff)continue;
    if((!r.enabled||!r.gameObject.activeInHierarchy)&&(assigned==null||!assigned(r)))continue;
    int n=Array.IndexOf(p.selectors,r.sharedMesh.name);if(n<0)continue;
-   var pivot=Array.Find(r.bones,t=>t&&t.name==root);if(!pivot)continue;
+   Transform pivot=null;
+   var bones=r.bones;
+   for(int i=0;i<bones.Length;i++){
+    var bone=bones[i];
+    if(bone&&bone.name==root){pivot=bone;break;}
+   }
+   if(!pivot)continue;
    if(!groups.TryGetValue(pivot,out var list))groups.Add(pivot,list=new SkinnedMeshRenderer[p.selectors.Length]);
    if(list[n])invalid.Add(pivot);
    list[n]=r;

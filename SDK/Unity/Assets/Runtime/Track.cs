@@ -54,7 +54,12 @@ public sealed class ClipData {
  public Vector3[] travel;
  public static Dictionary<string,ClipData> Load(AssetBundle bundle){
   var result=new Dictionary<string,ClipData>();
+#if CB_IL2CPP
+  foreach(var obj in bundle.LoadAllAssets(Il2CppInterop.Runtime.Il2CppType.Of<TextAsset>())){
+   var a=obj.Cast<TextAsset>();
+#else
   foreach(var a in bundle.LoadAllAssets<TextAsset>()){
+#endif
    if(a.name!="Tracks")continue;
    Decode(a.bytes,result,false);
   }

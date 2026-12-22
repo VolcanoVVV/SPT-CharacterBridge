@@ -9,15 +9,15 @@
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <Import Project="../Il2Cpp.props" />
+  <Import Project="../RuntimeItems.props" />
   <!-- Only ported modules enter the IL2CPP build. Never embed Unity 2022 bundles. -->
   <ItemGroup>
     <ProjectReference Include="../API/CharacterBridge.API.csproj" />
     <Compile Include="IL2CPP/**/*.cs;Adapters/SptContent.cs;ConfigMigration.cs;LegacyDependency.cs" />
-    <Compile Include="../Unity/Assets/Runtime/BridgeRelease.cs" Link="BridgeRelease.cs" />
-    <Compile Include="../Unity/Assets/Runtime/PackageContract.cs" Link="PackageContract.cs" />
-    <Compile Include="../Unity/Assets/Runtime/RigAssets.cs" Link="RigAssets.cs" />
-    <Compile Include="../Unity/Assets/Runtime/HandProfile.cs;../Unity/Assets/Runtime/HandValues.cs;../Unity/Assets/Runtime/FirstPersonHands.cs;../Unity/Assets/Runtime/PartRest.cs" Link="Hands/%(Filename)%(Extension)" />
-    <Compile Include="../Unity/Assets/Runtime/ArmSize.cs" Link="Hands/ArmSize.cs" />
+    <Compile Include="GearPass.cs" />
+    <Compile Include="../Unity/Assets/Runtime/*.cs"
+             Exclude="$(DanceRuntime);../Unity/Assets/Runtime/Presentation.cs;../Unity/Assets/Runtime/CharacterAsset.cs"
+             Link="Runtime/%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="ClientLifecycleTests" />
   </ItemGroup>
 </Project>

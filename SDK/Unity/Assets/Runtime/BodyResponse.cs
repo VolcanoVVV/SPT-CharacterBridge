@@ -22,7 +22,7 @@ internal static class ResponseMesh {
  public static Mesh Prepare(Profile p,SkinnedMeshRenderer skin,Mesh input,bool privateCopy=false){
   if(!OutfitGeometry.CanRead(input)||p.scale<=0||input.GetBlendShapeIndex(Left+"+")>=0||
      input.GetBlendShapeIndex(Right+"+")>=0||input.GetBlendShapeIndex(Upper+"+")>=0)return null;
-  var bones=skin.bones;var bp=input.bindposes;
+  Transform[] bones=skin.bones;var bp=input.bindposes;
   if(bones.Length!=bp.Length)return null;
   var v=input.vertices;var weights=input.boneWeights;
   if(weights.Length!=v.Length)return null;

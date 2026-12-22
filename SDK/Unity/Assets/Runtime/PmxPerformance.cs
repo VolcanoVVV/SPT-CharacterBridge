@@ -69,7 +69,9 @@ namespace CharacterBridge {
  static bool Group(int n,int mask)=>n>=0&&n<16&&mask>=0&&mask<=65535;
  public static PmxPerformance Parse(string json){
   Need(!string.IsNullOrEmpty(json)&&json.Length<=4194304,"size");
-#if CB_CLIENT
+#if CB_IL2CPP
+  var d=RigMetadata.ReadSettings<PmxPerformance>(json);
+#elif CB_CLIENT
   var serializer=Newtonsoft.Json.JsonSerializer.Create(new Newtonsoft.Json.JsonSerializerSettings{
    TypeNameHandling=Newtonsoft.Json.TypeNameHandling.None,MetadataPropertyHandling=Newtonsoft.Json.MetadataPropertyHandling.Ignore,
    MaxDepth=12,CheckAdditionalContent=true});

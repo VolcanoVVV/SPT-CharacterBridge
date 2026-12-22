@@ -4,6 +4,11 @@ using UnityEngine;
 using Object=UnityEngine.Object;
 using Region=CharacterBridge.WearableFit.Region;
 
+#if CB_IL2CPP
+using MaterialBuffer = Il2CppSystem.Collections.Generic.List<UnityEngine.Material>;
+#else
+using MaterialBuffer = System.Collections.Generic.List<UnityEngine.Material>;
+#endif
 namespace CharacterBridge {
 // Temporarily transfer a rigid, stowed visual as a unit. Its descendants
 // (including LODs) inherit one root factor and keep authored local transforms.
@@ -82,7 +87,7 @@ public sealed class WearableBinding:IDisposable {
  Mesh fitted;
  public ClothCoverage Coverage {get;private set;}
  public MeshRenderer Display {get;private set;}
- readonly List<Material> sharedSlots;
+ readonly MaterialBuffer sharedSlots;
  readonly MeshFilter filter;
  readonly MaterialPropertyBlock properties;
  readonly LODGroup lod;
@@ -149,7 +154,7 @@ public sealed class WearableBinding:IDisposable {
   go.AddComponent<MeshFilter>().sharedMesh=mesh;
   Display=go.AddComponent<MeshRenderer>();Display.enabled=false;
   properties=new MaterialPropertyBlock();
-  sharedSlots=new List<Material>();RefreshMaterials();
+  sharedSlots=new MaterialBuffer();RefreshMaterials();
   Bound=true;
  }
  bool InLod(Camera cam){

@@ -68,7 +68,7 @@ public sealed class EyeDriver:IDisposable {
   shade=new LidShade(layout,skin,settings,fx?.InstancePaint(skin)!=null);
   fx?.BindLids(skin,shade);
   var mesh=skin.sharedMesh;
-  var toons=skin.sharedMaterials;var paint=fx?.InstancePaint(skin);
+  Material[] toons=skin.sharedMaterials;var paint=fx?.InstancePaint(skin);
   if(pmx==null)original=(Material[])toons.Clone();
   try{
    for(int i=0;i<layout.slots.Length&&i<toons.Length;i++){

@@ -11,6 +11,10 @@ internal static class RigMetadata
 {
     private static readonly JsonSerializerOptions Options = CreateOptions();
 
+    private static readonly JsonSerializerOptions Settings = new(Options) { MaxDepth = 12 };
+
+    internal static T ReadSettings<T>(string json) => JsonSerializer.Deserialize<T>(json, Settings);
+
     private static JsonSerializerOptions CreateOptions()
     {
         var resolver = new DefaultJsonTypeInfoResolver();

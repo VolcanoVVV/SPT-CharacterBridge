@@ -34,15 +34,20 @@ public sealed class LidMap {
  internal LidMap(Profile profile,SkinnedMeshRenderer skin,EyePart[] slots){
   var mesh=skin.sharedMesh;
   if(!mesh||!mesh.isReadable||mesh.subMeshCount!=slots.Length)return;
-  var bones=skin.bones;var bind=mesh.bindposes;
+  Transform[] bones=skin.bones;var bind=mesh.bindposes;
   head=Array.FindIndex(bones,x=>x&&(x.name=="head"||x.name=="Base HumanHead"||x.name==profile.art?.role?.gaze?.head));
   if(head<0||head>=bind.Length)return;
   inverseBind=bind[head].inverse;
   var center=inverseBind.m03;
   var position=mesh.vertices;
   var materials=skin.sharedMaterials;
+#if CB_IL2CPP
+  var ids=new Il2CppSystem.Collections.Generic.List<int>();
+  var tags=new Il2CppSystem.Collections.Generic.List<Vector4>();
+#else
   var ids=new List<int>();
   var tags=new List<Vector4>();
+#endif
   int[] eligible=new int[slots.Length];
   var iris=new Box[2];var white=new Box[2];
   for(int j=0;j<slots.Length;j++){
@@ -56,7 +61,8 @@ public sealed class LidMap {
    }
    mesh.GetIndices(ids,j);
    int accepted=0;
-   foreach(var i in ids){
+   for(int t=0,count=ids.Count;t<count;t++){
+    int i=ids[t];
     int kind=plane==3?Tag(tags[i].w):plane;
     if(kind==0)continue;
     Iris|=kind==2;White|=kind==1;

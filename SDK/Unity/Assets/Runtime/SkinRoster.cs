@@ -34,7 +34,10 @@ namespace CharacterBridge {
   }
   public bool Observe(SkinnedMeshRenderer skin,bool rebind=false,bool bodySlot=false){
    if(!skin)return false;
-   if(index.ContainsKey(skin)){dirty|=rebind;return true;}
+   if(index.TryGetValue(skin,out var tracked)){
+    if(rebind){tracked.state=-1;dirty=true;}
+    return true;
+   }
    var mesh=skin.sharedMesh;
    // A native body slot can start empty or use a placeholder mesh. Observe
    // its identity, but never submit an unrelated mesh to the matcher.
@@ -46,7 +49,12 @@ namespace CharacterBridge {
    index.Add(skin,e);known.Add(e);dirty=true;
    return true;
   }
-  public void Invalidate()=>dirty=true;
+  public void Invalidate(){
+   // A pool can strip the bones while retaining both mesh and root. Resample
+   // on an explicit notification, otherwise only poll incomplete bindings.
+   foreach(var entry in known)entry.state=-1;
+   dirty=true;
+  }
   public bool Refresh(Action<List<SkinnedMeshRenderer>> reconcile){
    for(int i=known.Count-1;i>=0;i--){
     var entry=known[i];
@@ -59,12 +67,13 @@ namespace CharacterBridge {
     var go=skin.gameObject;
     int state=(go.activeInHierarchy?1:0)|(skin.enabled?2:0)|(skin.forceRenderingOff?4:0)|
               (go.layer<<3)|((int)skin.shadowCastingMode<<8);
-    if(state==entry.state&&mesh==entry.mesh&&ReferenceEquals(root,entry.root)){
+    // The same native Transform can be represented by a different managed wrapper.
+    if(state==entry.state&&mesh==entry.mesh&&(ReferenceEquals(root,entry.root)||root==entry.root)){
      if(!entry.needsBones||(state&3)!=3||skin.bones.Length==0)continue;
+     entry.needsBones=false;
+    }else{
+     entry.needsBones=mesh&&(state&3)==3&&bodyNames.Contains(mesh.name)&&skin.bones.Length==0;
     }
-    // A direct Unity assignment to bones may leave rootBone unchanged.
-    // Only poll empty bindings, never copy a ready bone array per camera.
-    entry.needsBones=mesh&&(state&3)==3&&bodyNames.Contains(mesh.name)&&skin.bones.Length==0;
     entry.mesh=mesh;entry.root=root;entry.state=state;dirty=true;
    }
    if(!dirty)return false;
