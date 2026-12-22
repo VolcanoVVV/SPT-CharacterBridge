@@ -92,7 +92,12 @@ public sealed partial class ActionGrounding {
   }
  }
  Foot[] feet;
+#if CB_IL2CPP
+ // The native call writes directly into the shared buffer. Read only the reported hits.
+ readonly Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<RaycastHit> hits=new(16);
+#else
  readonly RaycastHit[] hits=new RaycastHit[16];
+#endif
  float authoredAir;
  bool fullBody;
  void InitFeet(Transform[] bones,Matrix4x4[] bind){

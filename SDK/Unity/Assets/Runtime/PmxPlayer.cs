@@ -13,7 +13,11 @@ public sealed class PmxPlayer:IDisposable {
  readonly PmxParticles[] emitters;
  readonly Mesh original,copy;
  readonly Material[] source,toon,paint;
+#if CB_IL2CPP
+ readonly Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector2> uv,working;
+#else
  readonly Vector2[] uv,working;
+#endif
  readonly int[] shapes;
  readonly float[] targets,current,previous;
  readonly Dictionary<string,Transform> bones;
@@ -101,7 +105,12 @@ public sealed class PmxPlayer:IDisposable {
   if(d.morphs.Any(m=>m.ids.Length!=0)){
    uv=original.uv;
    if(uv.Length!=original.vertexCount)throw new InvalidOperationException("PMX UV0");
-   working=(Vector2[])uv.Clone();copy=Object.Instantiate(original);copy.MarkDynamic();
+#if CB_IL2CPP
+   working=new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector2>(uv.Length);
+#else
+   working=(Vector2[])uv.Clone();
+#endif
+   copy=Object.Instantiate(original);copy.MarkDynamic();
    skin.sharedMesh=copy;fx?.UpdateInstanceMesh(skin);
   }
   toon=source.Select(x=>new Material(x){hideFlags=HideFlags.HideAndDontSave}).ToArray();
@@ -244,7 +253,14 @@ public sealed class PmxPlayer:IDisposable {
     t.localRotation*=delta;
    }
    if(m.ids.Length>0){
-    if(!change)Array.Copy(uv,working,uv.Length);change=true;
+    if(!change){
+#if CB_IL2CPP
+     uv.AsSpan().CopyTo(working.AsSpan());
+#else
+     Array.Copy(uv,working,uv.Length);
+#endif
+     change=true;
+    }
     for(int j=0;j<m.ids.Length;j++)working[m.ids[j]]+=a*new Vector2(m.values[2*j],m.values[2*j+1]);
    }
    foreach(var row in m.materials)for(int slot=0;slot<toon.Length;slot++){

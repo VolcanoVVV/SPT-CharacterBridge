@@ -78,7 +78,11 @@ public sealed partial class Portrait : IDisposable {
   // on this view, including appended actors, never on a shared/global material.
   readonly Material edgeSource,viewEdge;
   static readonly int EyeDiscs=Shader.PropertyToID("_CBInkEyeDiscs"),EyeCount=Shader.PropertyToID("_CBInkEyeCount");
+#if CB_IL2CPP
+  readonly Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector4> discs=new(16);
+#else
   readonly Vector4[] discs=new Vector4[16];
+#endif
   int discCount;
   void ProtectDetail(List<Surface> actors,bool append){
    if(!viewEdge)return;

@@ -11,7 +11,12 @@ public sealed partial class Rig {
   readonly SkinnedMeshRenderer skin;
   readonly Transform[] host,display;
   readonly int[] mapped;
-  readonly Matrix4x4[] bind,matrices;
+  readonly Matrix4x4[] bind;
+#if CB_IL2CPP
+  readonly Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Matrix4x4> matrices;
+#else
+  readonly Matrix4x4[] matrices;
+#endif
   readonly Mesh original;
   Mesh copy;
   internal bool Ready=>copy;

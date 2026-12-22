@@ -102,6 +102,7 @@ static class Tests
             .Dependencies.Single().DependencyGUID == BridgePlugin.Id, "legacy marker");
         Check(main.Processes.Single().ProcessName == "EscapeFromTarkov.exe", "process filter");
         var driver = dll.MainModule.GetType("CharacterBridge.BridgeDriver");
+        CheckNativeBuffers(dll.MainModule);
         var binding = dll.MainModule.GetType("CharacterBridge.FirstPersonHands").NestedTypes.Single(t => t.Name == "Binding");
         var pose = binding.Methods.Single(m => m.Name == "Pose");
         var setter = pose.Body.Instructions.Select(i => i.Operand).OfType<MethodReference>()
@@ -115,6 +116,38 @@ static class Tests
             Check(driver.Methods.Any(m => m.Name == callback && !m.IsStatic && !m.HasParameters &&
                 m.ReturnType.FullName == "System.Void"), callback);
         Console.WriteLine($"BepInEx discovered {main.Metadata.GUID} {main.Metadata.Version} + legacy marker");
+    }
+
+    static void CheckNativeBuffers(ModuleDefinition module)
+    {
+        // An implicit copy just before a write-back call loses its result. For mesh
+        // setters the same copy can allocate a full native array on every frame.
+        var expected = new HashSet<string>
+        {
+            "Binding.GetBlendShapeFrameVertices", "LidMap.GetBlendShapeFrameVertices",
+            "ActionGrounding.RaycastNonAlloc", "View.SetVectorArray", "PmxPlayer.set_uv",
+            "Binding.set_bindposes", "LowerPose.set_bindposes", "ArmSkin.set_vertices"
+        };
+        var seen = new HashSet<string>();
+        foreach (var type in module.GetTypes())
+        foreach (var method in type.Methods.Where(m => m.HasBody))
+        foreach (var call in method.Body.Instructions)
+        {
+            if (call.Operand is not MethodReference target) continue;
+            var key = type.Name + "." + target.Name;
+            if (!expected.Contains(key)) continue;
+            seen.Add(key);
+            var prev = call.Previous;
+            // Setter arrays are last. The two output APIs supply up to three
+            // scalar or null arguments after the buffer in these call sites.
+            int window = target.Name is "GetBlendShapeFrameVertices" or "RaycastNonAlloc" ? 8 : 1;
+            for (int n = 0; n < window && prev != null; n++, prev = prev.Previous)
+                if (prev.Operand is MethodReference conversion && conversion.Name == "op_Implicit" &&
+                    conversion.Parameters[0].ParameterType.IsArray)
+                    throw new Exception("Implicit array copy at " + key);
+        }
+        Check(seen.SetEquals(expected), "missing array checks " + string.Join(", ", expected.Except(seen)));
+        Console.WriteLine("PASS native output and reusable mesh buffers");
     }
 
     static void Lifecycle(string dir)

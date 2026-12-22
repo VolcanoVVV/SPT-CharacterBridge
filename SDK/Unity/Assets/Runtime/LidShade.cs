@@ -84,7 +84,12 @@ public sealed class LidMap {
   // from the displacement field, never from the viewing direction.
   int wink=mesh.GetBlendShapeIndex("L_blink_pose");
   if(wink>=0&&mesh.GetBlendShapeFrameCount(wink)>0){
+#if CB_IL2CPP
+   // Unity writes into this array. Never marshal an output argument through a temporary copy.
+   var delta=new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector3>(mesh.vertexCount);
+#else
    var delta=new Vector3[mesh.vertexCount];
+#endif
    mesh.GetBlendShapeFrameVertices(wink,mesh.GetBlendShapeFrameCount(wink)-1,delta,null,null);
    double moment=0;
    for(int j=0;j<position.Length;j++)moment+=(position[j].x-center)*delta[j].sqrMagnitude;
