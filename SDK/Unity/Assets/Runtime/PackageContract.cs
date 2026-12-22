@@ -23,9 +23,24 @@ namespace CharacterBridge {
     vertexLayout=features.Contains("RestV2")?"RestColor32F":"BindUV4",sdkVersion=BridgeRelease.Version,minimumClient=BridgeRelease.Version,renderApi=2,rigApi=1,workshopApi=1,
     requiredFeatures=features,optionalFeatures=Array.Empty<string>()};
   }
+  internal static PackageContract ForProfile(string id,int renderApi,string json){
+   // Only an absent descriptor selects the legacy envelope.
+   var m=json==null?new PackageContract{id=id,packageFormat=0,renderApi=renderApi,rigApi=1,workshopApi=1,
+    version="legacy",requiredFeatures=new[]{"Portrait"},optionalFeatures=Array.Empty<string>()}:Parse(json,id);
+   if(renderApi!=m.renderApi)throw new InvalidDataException("CB111 renderer manifest mismatch");
+   if(renderApi!=2)throw new InvalidDataException("CB112 unsupported render API "+renderApi);
+   return m;
+  }
+#if CB_IL2CPP
+  static readonly System.Text.Json.JsonSerializerOptions Options=new(){
+   IncludeFields=true,AllowDuplicateProperties=false,MaxDepth=8
+  };
+#endif
   public static PackageContract Parse(string json,string role){
    if(string.IsNullOrEmpty(json)||json.Length>16384)throw new InvalidDataException("CB100 package descriptor size");
-#if CB_CLIENT
+#if CB_IL2CPP
+   var m=System.Text.Json.JsonSerializer.Deserialize<PackageContract>(json,Options);
+#elif CB_CLIENT
    var reader=Newtonsoft.Json.JsonSerializer.Create(new Newtonsoft.Json.JsonSerializerSettings{
     TypeNameHandling=Newtonsoft.Json.TypeNameHandling.None,
     MetadataPropertyHandling=Newtonsoft.Json.MetadataPropertyHandling.Ignore,MaxDepth=8,CheckAdditionalContent=true

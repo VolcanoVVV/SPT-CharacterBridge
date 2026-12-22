@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
 namespace CharacterBridge {
 // Shared between the full-body rig and the standalone first-person solver.
@@ -8,11 +9,41 @@ namespace CharacterBridge {
 [Serializable] public class Limb {public string start,mid,end;public float tipLift;}
 [Serializable] public partial class Profile {
  [NonSerialized] public HandProfile hands;
+ [NonSerialized] public PackageContract package;
+ public int renderApi;
+ public string[] selectors;
  public string id,root,firstPerson;
  public Joint[] joints;
  public Limb[] chains;
  public Palm[] palms;
  public float scale,ik,viewMix,rootLift,studioGain;
+
+ // Validate managed metadata before accessing any native objects.
+ public void Validate(){
+  if(string.IsNullOrEmpty(id)||selectors==null||selectors.Length==0)throw new InvalidDataException("Invalid profile selectors");
+  foreach(char c in id)if(!char.IsLetterOrDigit(c))throw new InvalidDataException("Invalid profile ID");
+  var names=new HashSet<string>(StringComparer.Ordinal);
+  foreach(var key in selectors)if(string.IsNullOrEmpty(key)||!names.Add(key))throw new InvalidDataException("Invalid profile selectors");
+  if(!(scale>.25f&&scale<4&&ik>=0&&ik<=1&&viewMix>=0&&viewMix<=1))throw new InvalidDataException("Invalid scale, IK or view mix");
+  if(!(Math.Abs(rootLift)<.35f&&studioGain>=0&&studioGain<=1.5f))throw new InvalidDataException("Invalid offsets");
+  if(joints==null||chains==null)throw new InvalidDataException("Missing rig");
+  names.Clear();
+  var drivers=new HashSet<string>(StringComparer.Ordinal);
+  foreach(var joint in joints)
+   if(joint==null||string.IsNullOrEmpty(joint.source)||string.IsNullOrEmpty(joint.driver)||
+      !names.Add(joint.source)||!drivers.Add(joint.driver))
+    throw new InvalidDataException("Invalid or duplicate joint");
+  if(!names.Contains(root))throw new InvalidDataException("Missing root");
+  foreach(var limb in chains)
+   if(limb==null||!(Math.Abs(limb.tipLift)<.15f)||limb.start==limb.mid||limb.mid==limb.end||limb.start==limb.end||
+      !names.Contains(limb.start)||!names.Contains(limb.mid)||!names.Contains(limb.end))
+    throw new InvalidDataException("Invalid limb");
+  if(palms!=null)foreach(var palm in palms){
+   if(palm==null||!names.Contains(palm.wrist)||!names.Contains(palm.forward)||!names.Contains(palm.left)||
+      !names.Contains(palm.right)||palm.fingers==null)throw new InvalidDataException("Invalid palm");
+   foreach(var finger in palm.fingers)if(!names.Contains(finger))throw new InvalidDataException("Missing finger joint");
+  }
+ }
 }
 public sealed partial class MotionContacts {
  public enum Quality { Legacy, Low, Medium, High, Ultra }
@@ -28,6 +59,9 @@ public interface FirstPersonPose : IDisposable {
 
 // Dimensions in metres after uniform author scale. Only anatomical data is serialized.
 [Serializable] public sealed class HandProfile {
+#if CB_IL2CPP
+ [System.Text.Json.Serialization.JsonRequired]
+#endif
  public int version=2,vertices;
  public string role;
  public float scale;
@@ -42,7 +76,7 @@ public interface FirstPersonPose : IDisposable {
  }
  public Side[] sides;
  internal static string Prefix(int h)=>h==0?"Base HumanL":"Base HumanR";
- public bool Valid(Profile p,int count)=>version==2&&p.id==role&&vertices==count&&Mathf.Abs(scale-p.scale)<1e-5f&&
+ public bool Valid(Profile p,int count)=>version==2&&p.id==role&&vertices==count&&Math.Abs(scale-p.scale)<1e-5f&&
   sides?.Length==2&&sides[0]!=null&&sides[1]!=null&&sides[0].Valid()&&sides[1].Valid();
  public static HandProfile Resolve(Profile p,SkinnedMeshRenderer skin){
   if(p.hands!=null&&p.hands.Valid(p,skin.sharedMesh.vertexCount))return p.hands;

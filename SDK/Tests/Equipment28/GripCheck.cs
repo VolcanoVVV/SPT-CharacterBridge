@@ -19,10 +19,10 @@ public static class GripCheck {
  public static void Staged(){
   string id=Path.GetFileNameWithoutExtension(Directory.GetFiles("../Profiles","*.json").Single());
   string dir=Path.GetFullPath("../ServerStage/SPT_Runtime/user/mods/Volcano-"+id);
-  string route=Check(dir,id);
+  string route=Check(dir,id,true);
   Debug.Log("GRIP PASS "+id+" "+route);
  }
- static string Check(string dir,string id){
+ static string Check(string dir,string id,bool staged=false){
   string root=Path.Combine(dir,"bundles");
   AssetBundle pack=null,hands=null;
   var host=new GameObject("Host");
@@ -30,6 +30,19 @@ public static class GripCheck {
    pack=AssetBundle.LoadFromFile(Path.Combine(root,"characterbridge",id.ToLowerInvariant()+".bundle"));
    hands=AssetBundle.LoadFromFile(Path.Combine(root,"volcano_"+id.ToLowerInvariant(),"hands.bundle"));
    if(!pack||!hands)throw new InvalidDataException("Missing hand or display bundle "+id);
+   if(staged){
+    var data=new RigAssets(pack,id.ToLowerInvariant());
+    void Compare(string file,string content){
+     string path="Assets/Output/"+id+"/"+file+".json";
+     if(content==null&&!File.Exists(path))return;
+     if(content?.Replace("\r\n","\n")!=File.ReadAllText(path).Replace("\r\n","\n"))
+      throw new InvalidDataException("Bundle metadata mismatch "+path);
+    }
+    Compare("CharacterProfile",data.ProfileJson);
+    Compare("CharacterBridge",data.Descriptor);
+    Compare("HandProfile",data.Hands);
+    Debug.Log("RIG METADATA PASS "+id+" vertices="+data.Vertices);
+   }
    return Exercise(host,id,pack,hands);
   }finally{
    Object.DestroyImmediate(host);

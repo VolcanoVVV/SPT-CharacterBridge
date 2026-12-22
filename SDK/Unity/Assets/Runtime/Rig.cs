@@ -6,23 +6,14 @@ using Object=UnityEngine.Object;
 
 namespace CharacterBridge {
 public partial class Profile {
- [NonSerialized] public PackageContract package;
  public bool bakedContour;
  public UpperContactProfile upperContact;
  [NonSerialized] public EquipmentProfile equipment;
- public int renderApi; public ArtistStyle art;
+ public ArtistStyle art;
  public string eyeParts;
  [NonSerialized] public EyeLayout optics;
- public string[] selectors,blinkKeys;
+ public string[] blinkKeys;
  public MotionNode[] secondary; public Outfit outfit;
- public void Validate(){
-  if(string.IsNullOrEmpty(id)||id.Any(x=>!char.IsLetterOrDigit(x))||selectors.Length==0||selectors.Distinct().Count()!=selectors.Length||selectors.Any(string.IsNullOrEmpty))throw new Exception("Invalid profile selectors");
-  if(!(scale>.25f && scale<4 && ik>=0 && ik<=1 && viewMix>=0 && viewMix<=1))throw new Exception("Invalid scale, IK or view mix");
-  if(!(Mathf.Abs(rootLift)<.35f && studioGain>=0 && studioGain<=1.5f && chains.All(t=>Mathf.Abs(t.tipLift)<.15f)))throw new Exception("Invalid offsets");
-  var names=joints.ToDictionary(x=>x.source);
-  if(!names.ContainsKey(root)||joints.Any(x=>string.IsNullOrEmpty(x.driver)))throw new Exception("Missing joint");
-  foreach(var l in chains)foreach(var name in new[]{l.start,l.mid,l.end})if(!names.ContainsKey(name))throw new Exception("Missing "+name);
- }
 }
 
 // World-space bind rotations are evaluated once. Every mutable Transform belongs to the clone.

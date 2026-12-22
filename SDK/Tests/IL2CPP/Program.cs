@@ -19,6 +19,17 @@ AssemblyLoadContext.Default.Resolving += (context, name) =>
     }
     return null;
 };
+if (args.Length >= 3 && args[1] == "--profile")
+{
+    foreach (var file in args.Skip(2)) RigMetadataTests.Source(file);
+    Console.WriteLine($"PASS {args.Length - 2} authoring profiles");
+    return;
+}
+if (args.Length >= 3 && args[1] == "--rig")
+{
+    foreach (var workspace in args.Skip(2)) RigMetadataTests.Export(Path.GetFullPath(workspace));
+    return;
+}
 string fixture = args.Length == 2 ? Path.GetFullPath(args[1]) : null;
 Tests.Run(Path.Combine(root, "BepInEx", "core"), fixture);
 if (fixture != null) DiscoveryTests.Run(fixture);
@@ -46,6 +57,7 @@ static class Tests
         typeof(BepInEx.Paths).GetProperty("BepInExConfigPath", flags).SetValue(null, Path.Combine(dir.FullName, "BepInEx.cfg"));
         Discover(core);
         HandSettings();
+        RigMetadataTests.Run();
         Lifecycle(dir.FullName);
         Timing();
         Console.WriteLine("PASS managed loader, config, lifecycle, allocations and timing");

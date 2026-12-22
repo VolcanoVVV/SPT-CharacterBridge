@@ -10,6 +10,7 @@
     <BridgeReference Include="$(LoaderCore)/BepInEx.Core.dll;$(LoaderCore)/BepInEx.Unity.IL2CPP.dll;$(LoaderCore)/Il2CppInterop.Runtime.dll;$(LoaderCore)/Il2CppInterop.Common.dll;$(LoaderCore)/0Harmony.dll" />
     <BridgeReference Include="$(SptPlugins)/SPTushonka.Custom.dll;$(SptPlugins)/SPTushonka.Common.dll" />
     <BridgeReference Include="$(Interop)/UnityEngine.CoreModule.dll;$(Interop)/Il2Cppmscorlib.dll;$(Interop)/Assembly-CSharp.dll;$(Interop)/Assembly-CSharp-firstpass.dll" />
+    <BridgeReference Include="$(Interop)/UnityEngine.AssetBundleModule.dll" />
     <Reference Include="@(BridgeReference)" Private="false" />
   </ItemGroup>
   <Target Name="CheckBridgeReferences" BeforeTargets="ResolveAssemblyReferences">

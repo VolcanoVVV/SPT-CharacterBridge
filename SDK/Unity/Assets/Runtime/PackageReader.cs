@@ -9,21 +9,11 @@ namespace CharacterBridge {
   // must never fall through to the legacy reader.
   internal static PackageContract Read(Profile p,string json){
    if(p==null||p.art==null||p.outfit==null)throw new InvalidDataException("CB110 incomplete CharacterProfile");
-   var m=json==null?Legacy(p):PackageContract.Parse(json,p.id);
-   if(p.renderApi!=m.renderApi)throw new InvalidDataException("CB111 renderer manifest mismatch");
-   switch(m.renderApi){
-    case 2:
-     p.secondary=p.secondary??Array.Empty<MotionNode>();
-     p.blinkKeys=p.blinkKeys??Array.Empty<string>();
-     break;
-    default:throw new InvalidDataException("CB112 unsupported render API "+m.renderApi);
-   }
+   var m=PackageContract.ForProfile(p.id,p.renderApi,json);
+   p.secondary=p.secondary??Array.Empty<MotionNode>();
+   p.blinkKeys=p.blinkKeys??Array.Empty<string>();
    p.Validate();
    return m;
-  }
-  static PackageContract Legacy(Profile p){
-   return new PackageContract{id=p.id,packageFormat=0,renderApi=p.renderApi,rigApi=1,workshopApi=1,
-    version="legacy",requiredFeatures=new[]{"Portrait"},optionalFeatures=Array.Empty<string>()};
   }
   internal static void Verify(Profile p,bool local,Material portrait,SkinnedMeshRenderer skin){
    var m=p.package;

@@ -149,7 +149,7 @@ internal sealed class RoleDiscovery
         return next;
     }
 
-    private static bool RoleKey(string key)
+    internal static bool RoleKey(string key)
     {
         const string prefix = "characterbridge/";
         const string suffix = ".bundle";

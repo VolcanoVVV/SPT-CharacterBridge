@@ -87,6 +87,20 @@ $fixtures = & ./SDK/Tools/New-Unity6Fixtures.ps1 -Workspaces $p,$d
 - 达妮娅以掌心误差 ≤ 0.1 mm 为断言。强度 1 下，三轮指尖到宿主目标的平均距离分别为 15.85、15.86、15.86 mm。佩丽卡直接使用宿主骨骼，不报告独立掌心或指尖残差。这些是编辑器采样结果，不能据此推断持枪接触或战局帧率。
 - 常规构建已用目标 IL2CPP 程序集编译两条路径，并验证绑定矩阵缓冲区类型和 v2 手部配置往返、重复键拒绝、失败不改旧值。当前正常启动仍只发现资源。尚未在游戏玩家对象上接入求解器，未验证装备切换、持枪、换弹和战局卸载。
 
+## 0.9.0 P4b · 骨骼元数据
+
+手部检查还会将包内 CharacterProfile、CharacterBridge 和 HandProfile 与当前导出文件逐项比对。从仓库根目录执行以下命令，`$p` 和 `$d` 是上面两条带 HandRoute 的新构建结果。测试程序用 5.0 客户端的解析器读取文件，以 grip.log 中实际回读的网格顶点数验证手部缓存。
+
+```powershell
+$tests = './SDK/Tests/IL2CPP/ClientLifecycleTests.csproj'
+dotnet run --project $tests -c Release "-p:GameDir=$env:CB_GAME" -- $env:CB_GAME
+dotnet run --project $tests -c Release --no-build -- $env:CB_GAME --rig $p $d
+```
+
+- 佩丽卡与达妮娅各有 52 个关节、4 条链和 2 个掌部定义。分别回读 25,718 和 78,285 个展示顶点。同时对本地 23 份作者配置跑了共享骨骼校验。此项只检查配置，不代表其他角色已完成移植。
+- 仅缺少包描述时允许旧版格式。验证角色标识、版本依赖、必需功能、关节唯一性和骨骼引用。手部缓存与角色、尺度、网格或版本不匹配时，沿用按绑定姿态测量的路径。
+- 客户端可从已加载的角色包按地址读取数据，调用方持有包的生命周期。编辑器回读与托管解析分别通过。游戏内尚未执行这一入口，正常启动仍不接管玩家。
+
 ## 0.9.0 P2 · SPT 5.0.0 IL2CPP
 
 从项目根目录运行下列命令。常规构建含客户端、API 和独立服务端，`-CoreOnly` 仅含客户端与 API。验证 ZIP 在 `SDK/Build/Packages/0.9.0-P2-<编号>`。P2 不加载模型。请勿向 5.0 客户端安装旧角色 DLL。
