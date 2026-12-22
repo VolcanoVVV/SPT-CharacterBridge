@@ -18,15 +18,9 @@ public sealed partial class Plugin {
   var bones=skin.bones;
   if(bones.Length==0||bones.Length!=skin.sharedMesh.bindposes.Length||System.Array.Exists(bones,b=>!b))return;
   var avatar=pack.model.GetComponentInChildren<SkinnedMeshRenderer>(true);
-  var pose=FirstPersonHands.TryCreate(skin,avatar,pack.p,pack.bindings.hands)
-   ??RoleModule.Find(pack.p.id)?.CreateFirstPerson(pack.p,avatar,skin);
-  string route=pose==null?"host":skin.sharedMesh.GetBlendShapeIndex("PMX_Rest")>=0?"rest":"module";
-  if(pose==null){
-   pose=FirstPersonHands.Recover(skin,avatar,pack.p,pack.bindings.hands);
-   if(pose!=null)route="recovered";
-  }
-  float size=pose==null?ArmSize.Measure(pack.p,avatar,skin):1;
-  var fit=pose!=null?new ArmSkin(skin,pose):new ArmSkin(skin,size,pack.bindings.hands);
+  var module=RoleModule.Find(pack.p.id);
+  var fit=ArmSkin.Bind(pack.p,avatar,skin,pack.bindings.hands,module==null?null:module.CreateFirstPerson,out var route);
+  float size=fit.Ratio;
   fit.ContactQuality=SelectedContacts;
   armSkins.Add(skin,(fit,pack));
   fit.Set(skin.enabled?armScale.Value:0);

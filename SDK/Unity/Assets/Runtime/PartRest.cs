@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace CharacterBridge {
@@ -55,11 +54,11 @@ internal static class PartRest {
   }
   var vtx=source.vertices;var normals=source.normals;
   if(normals.Length!=vtx.Length)return false;
-  var pos=new Vector3[count];var nor=new Vector3[count];var uv=new List<Vector4>(count);
+  var pos=new Vector3[count];var nor=new Vector3[count];var uv=new Vector4[count];
   for(int i=0;i<count;i++){
    if(first[i]!=last[i]||(i>0&&first[i]<=first[i-1]))return false;
    pos[i]=vtx[first[i]];nor[i]=normals[first[i]];
-   uv.Add(new Vector4(pos[i].x,pos[i].y,pos[i].z,1));
+   uv[i]=new Vector4(pos[i].x,pos[i].y,pos[i].z,1);
   }
   var original=target.vertices;var oldNormals=target.normals;var oldTan=target.tangents;
   if(oldNormals.Length!=count)return false;

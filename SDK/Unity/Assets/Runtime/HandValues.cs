@@ -11,7 +11,7 @@ public sealed class HandValues {
   public Field(string key,string label,float initial,float lo,float hi,string group="手部接触"){
    this.key=key;this.label=label;this.initial=initial;this.lo=lo;this.hi=hi;this.group=group;
   }
-  public float Clamp(float x)=>float.IsNaN(x)||float.IsInfinity(x)?initial:Mathf.Clamp(x,lo,hi);
+  public float Clamp(float x)=>float.IsNaN(x)||float.IsInfinity(x)?initial:Math.Max(lo,Math.Min(hi,x));
  }
  public static readonly Field[] Schema={
   new Field("palm","掌心贴合",1,0,1),
@@ -35,11 +35,18 @@ public sealed class HandValues {
  }
  [Serializable] public class Entry {public string key;public float value;}
  [Serializable] public class Document {public int version;public string role;public Entry[] changes;}
+#if CB_IL2CPP
+ static readonly System.Text.Json.JsonSerializerOptions Json=new(){
+  IncludeFields=true,WriteIndented=true,MaxDepth=6,AllowDuplicateProperties=false
+ };
+#endif
  public string Encode(string role){
   var list=new List<Entry>();
   foreach(var f in Schema)if(this[f.key]!=f.initial)list.Add(new Entry{key=f.key,value=this[f.key]});
   var doc=new Document{version=2,role=role,changes=list.ToArray()};
-#if CB_CLIENT
+#if CB_IL2CPP
+  return System.Text.Json.JsonSerializer.Serialize(doc,Json);
+#elif CB_CLIENT
   // Unity may omit arrays of nested types in dynamically loaded assemblies.
   var writer=new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
   new Newtonsoft.Json.JsonSerializer{Formatting=Newtonsoft.Json.Formatting.Indented}.Serialize(writer,doc);
@@ -50,7 +57,9 @@ public sealed class HandValues {
  }
  public void Decode(string text,string role){
   if(string.IsNullOrWhiteSpace(text)||text.Length>32768)throw new InvalidDataException("HandOverrides length");
-#if CB_CLIENT
+#if CB_IL2CPP
+  var doc=System.Text.Json.JsonSerializer.Deserialize<Document>(text,Json);
+#elif CB_CLIENT
   using var reader=new Newtonsoft.Json.JsonTextReader(new StringReader(text)){MaxDepth=6};
   var doc=new Newtonsoft.Json.JsonSerializer{CheckAdditionalContent=true}.Deserialize<Document>(reader);
 #else

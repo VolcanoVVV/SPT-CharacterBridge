@@ -3,6 +3,13 @@ using System.Collections.Generic;
 using UnityEngine;
 
 namespace CharacterBridge {
+public static partial class ArmSize {
+ static partial void AdjustFit(Profile p,Dictionary<string,Vector3> model,Dictionary<string,Vector3> host,
+   Dictionary<string,string> names,ref float ratio){
+  var extension=RoleModule.Find(p.id);
+  if(extension!=null)ratio=extension.FitScale(p,model,host,names,ratio);
+ }
+}
 // Trusted local plugins register at startup. No assembly, path or type is read from a model.
 public abstract class RoleModule {
  static readonly Dictionary<string,RoleModule> installed=new Dictionary<string,RoleModule>(StringComparer.OrdinalIgnoreCase);
@@ -27,14 +34,6 @@ public abstract class RoleModule {
  public virtual void Tune(MotionNode node,JointSettings joint){}
  public virtual float FitScale(Profile p,Dictionary<string,Vector3> model,Dictionary<string,Vector3> host,
    Dictionary<string,string> drivers,float standard)=>standard;
-}
-public interface FirstPersonContacts {
- MotionContacts.Quality ContactQuality {set;}
-}
-public interface FirstPersonPose : IDisposable {
- bool Valid {get;}
- float Scale {get;}
- void Sample(float strength);
 }
 public abstract class RoleMotion {
  public MotionContacts Contacts {get;protected set;}

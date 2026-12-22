@@ -8,12 +8,14 @@ param(
     [switch]$VerifyInputs,
     [switch]$BuildBundles,
     [switch]$WithActions,
+    [ValidateSet('host','rest','recovered')][string]$HandRoute,
     [ValidateRange(60,3600)][int]$TimeoutSeconds=900,
     [Parameter(ParameterSetName='Standard')][switch]$LegacyRest,
     [Parameter(Mandatory,ParameterSetName='Extended')][string]$ExtendedHost
 )
 $ErrorActionPreference = 'Stop'
 if ($WithActions -and !$BuildBundles) { throw '-WithActions requires -BuildBundles.' }
+if ($HandRoute -and !$BuildBundles) { throw '-HandRoute requires -BuildBundles.' }
 $sdk = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/WorkspaceCleanup.ps1"
 
@@ -66,6 +68,14 @@ if ($work -isnot [string] -or (Split-Path $work -Parent) -ne (Get-Item "$sdk/Bui
     throw 'Invalid Unity workspace'
 }
 $receipt = [Collections.Generic.List[string]]::new()
+if ($HandRoute) {
+    $test = 'Tests/Equipment28/GripCheck.cs'
+    Copy-CheckInput "$sdk/$test" 'Unity/Assets/GripCheck.cs'
+    if ($VerifyInputs -and !([IO.File]::ReadLines("$sdk/SHA256SUMS.txt") -contains
+        "$((Get-FileHash -LiteralPath "$work/Unity/Assets/GripCheck.cs").Hash)  $test")) {
+        throw "SDK test checksum mismatch: $test"
+    }
+}
 Copy-CheckInput "$root/Profiles/$Id.json" "Profiles/$Id.json"
 foreach ($file in 'upper.paths','hand.paths','upper.json','hand.json') {
     Copy-CheckInput "$sdk/Author/$file" "Author/$file"
@@ -185,6 +195,9 @@ if ($BuildBundles) {
     }
     Assert-CbUnity6Bundle "$work/Stage/BepInEx/plugins/CharacterBridge/characterbridge-render.bundle"
     Invoke-CbUnity6 @run -Step verify -Method Starter.Validate -Expected "KIT VALIDATION PASS $Id"
+    if ($HandRoute) {
+        Invoke-CbUnity6 @run -Step grip -Method CharacterBridge.GripCheck.Staged -Expected "GRIP PASS $Id $($HandRoute.ToLowerInvariant())"
+    }
     $hashes | Set-Content -LiteralPath "$work/role-bundles.sha256" -Encoding utf8
     Write-Host "Unity 6 PASS $Id $($hashes.Count) bundles. Not deployed."
 }

@@ -2,37 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 namespace CharacterBridge {
-// Targets are animation landmarks, never physics objects. Poses are rebuilt from
-// the native sample before this layer, so no rotation is integrated over time.
-internal static class PadFit {
- // Bounded one-pass CCD. Weight residuals in the neighbourhood of the palm
- // so an unreachable wrist cannot fold all digits towards a distant point.
- internal static Quaternion Swing(Vector3 lever,Vector3 error,float limit,float gain){
-  if(lever.sqrMagnitude<1e-8f||error.sqrMagnitude<1e-10f)return Quaternion.identity;
-  var swing=Quaternion.FromToRotation(lever,lever+Vector3.ClampMagnitude(error,.45f*lever.magnitude));
-  return Quaternion.SlerpUnclamped(Quaternion.identity,
-   Quaternion.RotateTowards(Quaternion.identity,swing,limit),Mathf.Clamp01(gain));
- }
- // Correct lateral error freely inside the cone but do not introduce extra
- // flexion into an already deeply bent joint. Preserve extreme authored motion.
- internal static Quaternion Guard(Quaternion q,Vector3 upper,Vector3 lower,bool thumb){
-  float angle=Vector3.Angle(upper,lower);
-  float cap=Mathf.Max(angle,thumb?68f:94f);
-  var next=q*lower;
-  float excess=Vector3.Angle(upper,next)-cap;
-  if(excess<=.01f)return q;
-  return Quaternion.RotateTowards(Quaternion.identity,Quaternion.FromToRotation(next,upper),excess)*q;
- }
- internal static Vector3 Normal(Vector3 forward,Vector3 across,int side){
-  return Vector3.Cross(forward,across).normalized*(side==0?-1:1);
- }
-}
 public sealed partial class Rig {
- public struct ContactSample {
-  public Vector3 target,actual,thumb,thumbTarget;
-  public float weight,before,after,padBefore,padAfter;
-  public int digits;
- }
  public ContactSample LeftContact=>firstArm?.contact?.sample??default;
  public ContactSample RightContact=>secondArm?.contact?.sample??default;
  public bool SupportsHands=>firstArm?.contact!=null&&secondArm?.contact!=null;

@@ -45,9 +45,32 @@ static class Tests
         typeof(BepInEx.Paths).GetProperty("ConfigPath", flags).SetValue(null, dir.FullName);
         typeof(BepInEx.Paths).GetProperty("BepInExConfigPath", flags).SetValue(null, Path.Combine(dir.FullName, "BepInEx.cfg"));
         Discover(core);
+        HandSettings();
         Lifecycle(dir.FullName);
         Timing();
         Console.WriteLine("PASS managed loader, config, lifecycle, allocations and timing");
+    }
+
+    static void HandSettings()
+    {
+        const string legacy = """{"version":2,"role":"Pilot","changes":[{"key":"depth","value":-4.5},{"key":"fp","value":0.25}]}""";
+        var values = new HandValues();
+        values.Decode(legacy, "Pilot");
+        Check(values["depth"] == -4.5f && values["fp"] == .25f && values["palm"] == 1, "legacy hand settings");
+        var revision = values.Revision;
+        var encoded = values.Encode("Pilot");
+        values.Decode(encoded, "Pilot");
+        Check(values.Revision == revision && revision == 2, "idempotent hand settings");
+        Reject<InvalidDataException>(() => values.Decode(legacy, "Other"));
+        Reject<InvalidDataException>(() => values.Decode(legacy.Replace("fp", "depth"), "Pilot"));
+        Reject<InvalidDataException>(() => values.Decode(legacy.Replace("fp", "bad"), "Pilot"));
+        Reject<System.Text.Json.JsonException>(() => values.Decode(legacy + "{}", "Pilot"));
+        Reject<System.Text.Json.JsonException>(() => values.Decode(legacy.Replace("\"fp\"", "\"fp\",\"key\":\"bad\""), "Pilot"));
+        Check(values.Encode("Pilot") == encoded && values.Revision == revision, "atomic hand settings rejection");
+        values.Decode(legacy.Replace("-4.5", "-999"), "Pilot");
+        Check(values["depth"] == -12, "clamped depth");
+        values.Decode("""{"version":2,"role":"Pilot","changes":[]}""", "Pilot");
+        Check(HandValues.Schema.All(field => values[field.key] == field.initial), "restore defaults");
     }
 
     static void Discover(string core)
@@ -67,6 +90,12 @@ static class Tests
             .Dependencies.Single().DependencyGUID == BridgePlugin.Id, "legacy marker");
         Check(main.Processes.Single().ProcessName == "EscapeFromTarkov.exe", "process filter");
         var driver = dll.MainModule.GetType("CharacterBridge.BridgeDriver");
+        var binding = dll.MainModule.GetType("CharacterBridge.FirstPersonHands").NestedTypes.Single(t => t.Name == "Binding");
+        var pose = binding.Methods.Single(m => m.Name == "Pose");
+        var setter = pose.Body.Instructions.Select(i => i.Operand).OfType<MethodReference>()
+            .Single(m => m.Name == "set_bindposes");
+        Check(binding.Fields.Single(f => f.Name == "matrices").FieldType.FullName == setter.Parameters.Single().ParameterType.FullName,
+            "bind pose buffer must match the native setter without per-pose array conversion");
         Check(driver.BaseType.FullName == "UnityEngine.MonoBehaviour" &&
             driver.Methods.Any(m => m.IsConstructor && m.IsPublic && m.Parameters.Count == 1 &&
                 m.Parameters[0].ParameterType.FullName == "System.IntPtr"), "native driver constructor");

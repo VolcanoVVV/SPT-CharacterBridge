@@ -5,8 +5,7 @@ using UnityEngine;
 namespace CharacterBridge {
 // One solver per display rig. All shape positions supplied by the local role
 // are in mesh bind space, metres. There are no scene colliders or physics layers.
-public sealed class MotionContacts {
- public enum Quality { Legacy, Low, Medium, High, Ultra }
+public sealed partial class MotionContacts {
  public Quality Level {get;private set;}
  public int Candidates {get;private set;}
  public int Pushes {get;private set;}

@@ -3,8 +3,44 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using Object=UnityEngine.Object;
+#if CB_IL2CPP
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+#endif
 
 namespace CharacterBridge {
+// Targets are animation landmarks, never physics objects. Poses are rebuilt from
+// the native sample before this layer, so no rotation is integrated over time.
+internal static class PadFit {
+ // Bounded one-pass CCD. Weight residuals in the neighbourhood of the palm
+ // so an unreachable wrist cannot fold all digits towards a distant point.
+ internal static Quaternion Swing(Vector3 lever,Vector3 error,float limit,float gain){
+  if(lever.sqrMagnitude<1e-8f||error.sqrMagnitude<1e-10f)return Quaternion.identity;
+  var swing=Quaternion.FromToRotation(lever,lever+Vector3.ClampMagnitude(error,.45f*lever.magnitude));
+  return Quaternion.SlerpUnclamped(Quaternion.identity,
+   Quaternion.RotateTowards(Quaternion.identity,swing,limit),Mathf.Clamp01(gain));
+ }
+ // Correct lateral error freely inside the cone but do not introduce extra
+ // flexion into an already deeply bent joint. Preserve extreme authored motion.
+ internal static Quaternion Guard(Quaternion q,Vector3 upper,Vector3 lower,bool thumb){
+  float angle=Vector3.Angle(upper,lower);
+  float cap=Mathf.Max(angle,thumb?68f:94f);
+  var next=q*lower;
+  float excess=Vector3.Angle(upper,next)-cap;
+  if(excess<=.01f)return q;
+  return Quaternion.RotateTowards(Quaternion.identity,Quaternion.FromToRotation(next,upper),excess)*q;
+ }
+ internal static Vector3 Normal(Vector3 forward,Vector3 across,int side){
+  return Vector3.Cross(forward,across).normalized*(side==0?-1:1);
+ }
+}
+public sealed partial class Rig {
+ public struct ContactSample {
+  public Vector3 target,actual,thumb,thumbTarget;
+  public float weight,before,after,padBefore,padAfter;
+  public int digits;
+ }
+}
+
 // Keep native transforms as read-only inputs. Never replace the animated Transform array.
 // Use the declared rest surface only when both mapped hands are complete.
 public static class FirstPersonHands {
@@ -85,8 +121,17 @@ public static class FirstPersonHands {
   }
   void CreateCuffs(){
    if(!renderMesh.isReadable)return;
-   var v=renderMesh.vertices;var d=new Vector3[v.Length];
+   Vector3[] v=renderMesh.vertices;
+#if CB_IL2CPP
+   // This call writes to its argument. An implicit conversion of a managed
+   // array would discard the results in a temporary native buffer.
+   var frame=new Il2CppStructArray<Vector3>(v.Length);
+   renderMesh.GetBlendShapeFrameVertices(shape,0,frame,null,null);
+   Vector3[] d=frame;
+#else
+   var d=new Vector3[v.Length];
    renderMesh.GetBlendShapeFrameVertices(shape,0,d,null,null);
+#endif
    for(int i=0;i<v.Length;i++)v[i]+=d[i];
    var weights=renderMesh.boneWeights;
    if(weights.Length!=v.Length)return;
@@ -112,19 +157,20 @@ public static class FirstPersonHands {
   readonly float automatic;
   readonly float baseScale;
   float nextCheck;
-  bool detached;
+  bool detached,disposed;
   internal sealed class Palm {
    internal Node wrist;
    internal Node[] fingers;
    internal Vector3 localCenter;
-   internal Vector3 Target(Transform[] drivers){
+   internal Vector3 Target(){
     var p=Vector3.zero;
-    foreach(var finger in fingers)p+=drivers[finger.index].position;
-    return Vector3.Lerp(drivers[wrist.index].position,p/fingers.Length,.84f);
+    foreach(var finger in fingers)p+=finger.sourcePosition;
+    return Vector3.Lerp(wrist.sourcePosition,p/fingers.Length,.84f);
    }
   }
   internal readonly List<Palm> palms=new List<Palm>();
   public void Sample(float strength){
+   if(detached||disposed||!skin||skin.sharedMesh!=renderMesh)return;
    if(Time.unscaledTime>=nextCheck){
     nextCheck=Time.unscaledTime+.35f;
     if(!Owns()){detached=true;return;}
@@ -141,7 +187,12 @@ public static class FirstPersonHands {
   readonly Mesh mesh;
   readonly Transform[] host;
   readonly Mesh renderMesh;
+#if CB_IL2CPP
+  // Keep the wrapper alive so the bindposes setter never marshals a new array per pose.
+  readonly Il2CppStructArray<Matrix4x4> matrices;
+#else
   readonly Matrix4x4[] matrices;
+#endif
   readonly int shape;
   readonly float oldWeight;
   readonly List<Node> order=new List<Node>();
@@ -163,7 +214,7 @@ public static class FirstPersonHands {
   readonly Node[] fingerRoots=new Node[10];
   readonly Node[] distal=new Node[10];
   readonly Vector3[] bindP;
-  readonly Quaternion[] bindQ;
+  readonly Quaternion[] inverseBind;
   internal readonly Dictionary<string,Node> joints=new Dictionary<string,Node>();
   internal sealed class Node {
    public int index;
@@ -207,11 +258,12 @@ public static class FirstPersonHands {
    }
    float sum=0;int count=0;
    skin=sm;mesh=skin.sharedMesh;host=sm.bones;shape=mesh.GetBlendShapeIndex("PMX_Rest");
-   if((shape<0&&!recover)||host.Length!=mesh.bindposes.Length)throw new Exception("Missing rest surface");
+   matrices=mesh.bindposes;
+   if((shape<0&&!recover)||host.Length!=matrices.Length)throw new Exception("Missing rest surface");
    oldWeight=recover?0:sm.GetBlendShapeWeight(shape);
-   var bind=mesh.bindposes.Select(m=>m.inverse).ToArray();
+   var bind=matrices.Select(m=>m.inverse).ToArray();
    bindP=bind.Select(m=>(Vector3)m.GetColumn(3)).ToArray();
-   bindQ=bind.Select(m=>m.rotation).ToArray();
+   inverseBind=bind.Select(m=>Quaternion.Inverse(m.rotation)).ToArray();
    var index=host.Select((t,i)=>(t.name,i)).ToDictionary(t=>t.name,t=>t.i);
    foreach(var side in new[]{"_l","_r"}){
     int I(string key)=>index[names[key+side]];
@@ -257,12 +309,11 @@ public static class FirstPersonHands {
       Mathf.Max(.001f,baseScale*Vector3.Distance(a.origin,w.origin));
    }
    automatic=Mathf.Clamp(Mathf.Lerp(sleeve,sum/count,.54f),1f,1.48f);
-   matrices=mesh.bindposes;
    renderMesh=Object.Instantiate(mesh);
-   renderMesh.name=mesh.name;
-   renderMesh.hideFlags=HideFlags.HideAndDontSave;
-   renderMesh.MarkDynamic();
    try{
+    renderMesh.name=mesh.name;
+    renderMesh.hideFlags=HideFlags.HideAndDontSave;
+    renderMesh.MarkDynamic();
     if(recover){
      if(!PartRest.Recover(renderMesh,avatar.sharedMesh,true))throw new InvalidOperationException("No exact rest correspondence");
      shape=renderMesh.GetBlendShapeIndex("PMX_Rest");
@@ -302,17 +353,19 @@ public static class FirstPersonHands {
    sampledFrame=Time.frameCount;sampledScale=Scale;revision=values.Revision;sampledQuality=ContactQuality;
    foreach(var j in order){
     j.sourcePosition=host[j.index].position;j.sourceRotation=host[j.index].rotation;
-    j.rotation=j.sourceRotation*Quaternion.Inverse(bindQ[j.index])*j.align;
+   }
+   foreach(var j in order){
+    j.rotation=j.sourceRotation*inverseBind[j.index]*j.align;
     if(j.parent==null){
      var palm=palms[j==palms[0].wrist?0:1];
-     j.point=palm.Target(host)-j.rotation*(palm.localCenter*size);
+     j.point=palm.Target()-j.rotation*(palm.localCenter*size);
     }else j.point=j.parent.point+(j.reverse?j.rotation:j.parent.rotation)*((j.origin-j.parent.origin)*size);
    }
    float gain=ContactQuality==MotionContacts.Quality.Legacy?0:values["fp"];
    int count=ContactQuality<=MotionContacts.Quality.Low?0:ContactQuality==MotionContacts.Quality.Medium?2:5;
    for(int h=0;h<2;h++){
     var hand=palms[h];var w=hand.wrist;
-    var sample=new Rig.ContactSample{weight=gain,target=hand.Target(host),actual=w.point+w.rotation*(hand.localCenter*size)};
+    var sample=new Rig.ContactSample{weight=gain,target=hand.Target(),actual=w.point+w.rotation*(hand.localCenter*size)};
     if(gain>0&&count>0){
      for(int f=0;f<count;f++){
       var tip=distal[5*h+f];sample.padBefore+=(tip.sourcePosition-tip.point).magnitude;
@@ -349,9 +402,11 @@ public static class FirstPersonHands {
    if(skin.GetBlendShapeWeight(shape)!=100)skin.SetBlendShapeWeight(shape,100);
   }
   public void Dispose(){
+   if(disposed)return;
+   disposed=detached=true;
    if(skin&&skin.sharedMesh==renderMesh){
     skin.sharedMesh=mesh;
-    if(shape<mesh.blendShapeCount)skin.SetBlendShapeWeight(shape,oldWeight);
+    if(mesh&&shape>=0&&shape<mesh.blendShapeCount)skin.SetBlendShapeWeight(shape,oldWeight);
    }
    if(renderMesh){if(Application.isPlaying)Object.Destroy(renderMesh);else Object.DestroyImmediate(renderMesh);}
   }

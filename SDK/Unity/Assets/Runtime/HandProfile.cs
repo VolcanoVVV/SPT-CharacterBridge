@@ -2,6 +2,30 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 namespace CharacterBridge {
+// Shared between the full-body rig and the standalone first-person solver.
+[Serializable] public class Palm {public string wrist,forward,left,right;public string[] fingers;}
+[Serializable] public class Joint {public string source,driver;}
+[Serializable] public class Limb {public string start,mid,end;public float tipLift;}
+[Serializable] public partial class Profile {
+ [NonSerialized] public HandProfile hands;
+ public string id,root,firstPerson;
+ public Joint[] joints;
+ public Limb[] chains;
+ public Palm[] palms;
+ public float scale,ik,viewMix,rootLift,studioGain;
+}
+public sealed partial class MotionContacts {
+ public enum Quality { Legacy, Low, Medium, High, Ultra }
+}
+public interface FirstPersonContacts {
+ MotionContacts.Quality ContactQuality {set;}
+}
+public interface FirstPersonPose : IDisposable {
+ bool Valid {get;}
+ float Scale {get;}
+ void Sample(float strength);
+}
+
 // Dimensions in metres after uniform author scale. Only anatomical data is serialized.
 [Serializable] public sealed class HandProfile {
  public int version=2,vertices;

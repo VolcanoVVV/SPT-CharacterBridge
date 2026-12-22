@@ -14,6 +14,8 @@
     <ProjectReference Include="../API/CharacterBridge.API.csproj" />
     <Compile Include="IL2CPP/**/*.cs;Adapters/SptContent.cs;ConfigMigration.cs;LegacyDependency.cs" />
     <Compile Include="../Unity/Assets/Runtime/BridgeRelease.cs" Link="BridgeRelease.cs" />
+    <Compile Include="../Unity/Assets/Runtime/HandProfile.cs;../Unity/Assets/Runtime/HandValues.cs;../Unity/Assets/Runtime/FirstPersonHands.cs;../Unity/Assets/Runtime/PartRest.cs" Link="Hands/%(Filename)%(Extension)" />
+    <Compile Include="../Unity/Assets/Runtime/ArmSize.cs" Link="Hands/ArmSize.cs" />
     <InternalsVisibleTo Include="ClientLifecycleTests" />
   </ItemGroup>
 </Project>

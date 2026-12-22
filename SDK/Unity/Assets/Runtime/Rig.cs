@@ -5,25 +5,16 @@ using UnityEngine;
 using Object=UnityEngine.Object;
 
 namespace CharacterBridge {
-[Serializable] public class Palm {public string wrist,forward,left,right;public string[] fingers;}
-[Serializable] public class Joint {public string source,driver;}
-[Serializable] public class Limb {public string start,mid,end;public float tipLift;}
-[Serializable] public class Profile {
+public partial class Profile {
  [NonSerialized] public PackageContract package;
- [NonSerialized] public HandProfile hands;
  public bool bakedContour;
  public UpperContactProfile upperContact;
  [NonSerialized] public EquipmentProfile equipment;
  public int renderApi; public ArtistStyle art;
  public string eyeParts;
  [NonSerialized] public EyeLayout optics;
- public string id,root,firstPerson;
  public string[] selectors,blinkKeys;
  public MotionNode[] secondary; public Outfit outfit;
- public Joint[] joints;
- public Limb[] chains;
- public Palm[] palms;
- public float scale,ik,viewMix,rootLift,studioGain;
  public void Validate(){
   if(string.IsNullOrEmpty(id)||id.Any(x=>!char.IsLetterOrDigit(x))||selectors.Length==0||selectors.Distinct().Count()!=selectors.Length||selectors.Any(string.IsNullOrEmpty))throw new Exception("Invalid profile selectors");
   if(!(scale>.25f && scale<4 && ik>=0 && ik<=1 && viewMix>=0 && viewMix<=1))throw new Exception("Invalid scale, IK or view mix");

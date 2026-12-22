@@ -6,10 +6,13 @@ using Object=UnityEngine.Object;
 namespace CharacterBridge {
 // Both EFT skins use the same reference arm lengths. Measure in bind space,
 // where bending elbows or moving the camera cannot change the ratio.
-public static class ArmSize {
+public static partial class ArmSize {
+ public const float MaxStrength=2.5f;
+ // Implemented alongside the optional local role registry.
+ static partial void AdjustFit(Profile p,Dictionary<string,Vector3> model,Dictionary<string,Vector3> host,
+   Dictionary<string,string> names,ref float ratio);
  // Strength scales the adjustment, not the asset. Preserve the previous 0..1
  // behaviour and bound the final dimensions for unusually small avatars.
- public const float MaxStrength=2.5f;
  static float Adjust(float automatic,float strength)=>
   Mathf.LerpUnclamped(1,automatic,Mathf.Clamp(strength,0,MaxStrength));
  public static float ItemFactor(float ratio,float strength)=>
@@ -43,8 +46,7 @@ public static class ArmSize {
   }
   if(count!=2||normal<.1f)return 1;
   float ratio=body*p.scale/normal;
-  var extension=RoleModule.Find(p.id);
-  if(extension!=null)ratio=extension.FitScale(p,model,host,names,ratio);
+  AdjustFit(p,model,host,names,ref ratio);
   return ratio>.1f&&ratio<.98f?Mathf.Max(.72f,ratio):1;
  }
 }
@@ -52,11 +54,28 @@ public static class ArmSize {
 // The first-person skin already spans the unmodified EFT joints. Expand the
 // surface around the weighted bone axes and keep longitudinal alignment.
 public sealed class ArmSkin : IDisposable {
+ // Keep authored rest, role-specific fitting, exact reconstruction and host fitting in that order.
+ public static ArmSkin Bind(Profile profile,SkinnedMeshRenderer avatar,SkinnedMeshRenderer skin,HandValues controls,
+   Func<Profile,SkinnedMeshRenderer,SkinnedMeshRenderer,FirstPersonPose> extension,out string route){
+  var pose=FirstPersonHands.TryCreate(skin,avatar,profile,controls);
+  route="rest";
+  if(pose==null&&extension!=null){pose=extension(profile,avatar,skin);route="module";}
+  if(pose==null){pose=FirstPersonHands.Recover(skin,avatar,profile,controls);route="recovered";}
+  if(pose!=null)return new ArmSkin(skin,pose);
+  route="host";
+  return new ArmSkin(skin,ArmSize.Measure(profile,avatar,skin),controls);
+ }
  public readonly SkinnedMeshRenderer Skin;
  public readonly Mesh Original;
  public readonly float Ratio;
  readonly Mesh copy;
- readonly Vector3[] rest,radial,points;
+ readonly Vector3[] rest,radial;
+#if CB_IL2CPP
+ readonly Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector3> points;
+#else
+ readonly Vector3[] points;
+#endif
+ bool disposed;
  public float Scale {get;private set;}=1;
  readonly FirstPersonPose pose;
  internal FirstPersonPose Driver=>pose;
@@ -73,7 +92,15 @@ public sealed class ArmSkin : IDisposable {
   if(quality!=value){revision=-1;quality=value;}
   if(pose is FirstPersonContacts p)p.ContactQuality=value;
  }}
- public bool Valid=>pose!=null?pose.Valid:Skin&&Original&&(Skin.sharedMesh==Original||Skin.sharedMesh==copy);
+ public bool Valid{
+  get{
+   if(disposed)return false;
+   if(pose!=null)return pose.Valid;
+   if(!Skin||!Original)return false;
+   var current=Skin.sharedMesh;
+   return current&&(current==Original||current==copy);
+  }
+ }
  public ArmSkin(SkinnedMeshRenderer skin,float ratio):this(skin,ratio,null){}
  public ArmSkin(SkinnedMeshRenderer skin,float ratio,HandValues controls){
   settings=controls;
@@ -99,7 +126,12 @@ public sealed class ArmSkin : IDisposable {
     }
    }
   }
-  rest=Original.vertices;radial=new Vector3[rest.Length];points=new Vector3[rest.Length];
+  rest=Original.vertices;radial=new Vector3[rest.Length];
+#if CB_IL2CPP
+  points=new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector3>(rest.Length);
+#else
+  points=new Vector3[rest.Length];
+#endif
   Vector3 Radius(Vector3 x,int j,float weight){
    if(weight<=0)return Vector3.zero;
    var v=x-a[j];var axis=b[j]-a[j];
@@ -107,10 +139,11 @@ public sealed class ArmSkin : IDisposable {
   }
   // Native-space hands already carry full longitudinal animation. Retain the
   // existing sleeve volume but avoid thickening the palm around each knuckle.
-  var small=new bool[bones.Length];var forearm=new bool[bones.Length];
+  var small=new bool[bones.Length];var forearm=new bool[bones.Length];var digit=new bool[bones.Length];
   for(int j=0;j<bones.Length;j++){
    string name=bones[j].name;
-   small[j]=name.EndsWith("Palm",StringComparison.Ordinal)||name.Contains("Digit");
+   digit[j]=name.Contains("Digit");
+   small[j]=name.EndsWith("Palm",StringComparison.Ordinal)||digit[j];
    forearm[j]=name.Contains("Forearm");
   }
   palmRadius=new Vector3[rest.Length];cuff=new Vector3[rest.Length];
@@ -121,7 +154,7 @@ public sealed class ArmSkin : IDisposable {
   if(controls!=null){
    for(int i=0;i<rest.Length;i++){
     var w=weights[i];int j=w.boneIndex0;
-    if(!small[j]||w.weight0<.62f||!bones[j].name.Contains("Digit"))continue;
+    if(!digit[j]||w.weight0<.62f)continue;
     var off=Radius(rest[i],j,1);
     if(off.sqrMagnitude>.0004f)continue;
     bias[j]+=off;count[j]++;
@@ -157,6 +190,7 @@ public sealed class ArmSkin : IDisposable {
   copy=Object.Instantiate(Original);copy.name=Original.name;copy.hideFlags=HideFlags.HideAndDontSave;
  }
  public bool Set(float strength){
+  if(disposed)return false;
   if(pose!=null){
    if(pose.Valid){pose.Sample(strength);Scale=pose.Scale;}
    return false;
@@ -179,6 +213,8 @@ public sealed class ArmSkin : IDisposable {
   Skin.sharedMesh=wanted;return true;
  }
  public void Dispose(){
+  if(disposed)return;
+  disposed=true;
   if(pose!=null){pose.Dispose();return;}
   if(!copy)return;
   if(Skin&&Skin.sharedMesh==copy)Skin.sharedMesh=Original;

@@ -59,8 +59,8 @@ $daniya = & $tool -Id Daniya -RoleRoot ../Characters/Daniya -LegacyRest -VerifyI
 
 ```powershell
 $tool = './SDK/Tools/New-Unity6RoleCheck.ps1'
-$p = & $tool -Id Perlica -RoleRoot ../CharacterBridge -ExtendedHost ../Characters/Perlica/Skin/OriginalLook -VerifyInputs -BuildBundles -WithActions
-$d = & $tool -Id Daniya -RoleRoot ../Characters/Daniya -LegacyRest -VerifyInputs -BuildBundles
+$p = & $tool -Id Perlica -RoleRoot ../CharacterBridge -ExtendedHost ../Characters/Perlica/Skin/OriginalLook -VerifyInputs -BuildBundles -WithActions -HandRoute host
+$d = & $tool -Id Daniya -RoleRoot ../Characters/Daniya -LegacyRest -VerifyInputs -BuildBundles -HandRoute rest
 $fixtures = & ./SDK/Tools/New-Unity6Fixtures.ps1 -Workspaces $p,$d
 ./SDK/TestRegistration.ps1 -GameDir $env:CB_GAME -Archives $fixtures -KeepTest
 ```
@@ -78,6 +78,14 @@ $fixtures = & ./SDK/Tools/New-Unity6Fixtures.ps1 -Workspaces $p,$d
 佩丽卡验证彩色描线，达妮娅验证独立分区描线（16,537 像素）、透眉、眨眼、表情、232 项 PMX 形变及 30/60/120 Hz 动作采样。自由手腕间距与受约束目标残差含义不同，持枪、换弹和手部接触留给 P4 游戏实测。不同干净工程导出的角色包哈希发生变化，预览图可重复，按每次构建的 role-bundles.sha256 单独核对。
 
 测试 ZIP 仅供隔离注册，不含角色插件。常规 TestRoleZip 仍拒绝缺失扩展的发行包。5.0.0 RELEASE 隔离服验证 11 个资源，两名角色各 6 项外观与 2 项商人供应，双阵营存盘、缓存、重复注册拒绝及正常退出通过。游戏内角色显示、客户端扩展、Dance 运行时和联机仍待验证。
+
+## 0.9.0 P4a · 第一人称手部求解器
+
+上面的两条角色构建命令分别指定 `-HandRoute host` 和 `-HandRoute rest`，只在本次独立工程中加入 GripCheck。第四个 Unity 进程从 ServerStage 打开指定角色，严格核对 grip.log 末尾的角色 ID 和绑定路径。省略参数只做 P3 验证。若需要测旧拓扑的精确恢复，可指定 `-HandRoute recovered`。不加载外部角色 DLL。
+
+- 佩丽卡的扩展宿主没有 PMX_Rest，拓扑不可精确复原，沿用宿主手臂适配。达妮娅用 PMX_Rest。两者均核对 40 根宿主骨骼及 30 个指节，按 30、60、120 Hz 各模拟一秒弯指，遍历 5 档强度，对每个姿态重复采样。检查蒙皮顶点确实运动、宿主变换与原网格不变、切换接触等级、重复释放、权重恢复和外部换装。
+- 达妮娅以掌心误差 ≤ 0.1 mm 为断言。强度 1 下，三轮指尖到宿主目标的平均距离分别为 15.85、15.86、15.86 mm。佩丽卡直接使用宿主骨骼，不报告独立掌心或指尖残差。这些是编辑器采样结果，不能据此推断持枪接触或战局帧率。
+- 常规构建已用目标 IL2CPP 程序集编译两条路径，并验证绑定矩阵缓冲区类型和 v2 手部配置往返、重复键拒绝、失败不改旧值。当前正常启动仍只发现资源。尚未在游戏玩家对象上接入求解器，未验证装备切换、持枪、换弹和战局卸载。
 
 ## 0.9.0 P2 · SPT 5.0.0 IL2CPP
 
