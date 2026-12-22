@@ -4,37 +4,33 @@ using BepInEx.Configuration;
 using UnityEngine;
 namespace CharacterBridge {
 public sealed partial class Plugin {
- sealed class Layer {
+ sealed class Layer:RolePose {
   public readonly GearInventory gearItems=new GearInventory();
   public Talking talk;
   public int extensionAction;
   public EyeDriver eyes;public EyeLight light;
   public readonly EyeEvents events=new EyeEvents();
-  public EFT.PlayerBody wearBody;public Wardrobe wear;public float retryWear;public int lastWear=-1;
+  public Wardrobe wear;public float retryWear;public int lastWear=-1;
   public Pack pack;
   public PmxPlayer performance;
   public readonly RenderOffset itemOffset=new RenderOffset(),leftOffset=new RenderOffset();
   public Transform leftVisual;
-  public MenuPlayerPoser poser;public Transform scaledItem;
+  public Transform scaledItem;
   public EFT.Player.AbstractHandsController heldController;
   public readonly MagazineVisual magazine=new MagazineVisual();
   public Transform previewItem;public float nextItemCheck;public bool previewDance;
   public readonly HeldVisuals remoteHeld=new HeldVisuals();
-  public uint previewRun;
-  public readonly VisualTarget target=new VisualTarget();
-  public EFT.UI.PlayerModelView ownerView;
   public EFT.UI.CameraImage ownerImage;
   public int lensProbe,missingLens;
   public bool reported,reportedDance;
-  public uint reportedRun;
-  public EFT.Player actor;public Presentation view;public bool sleeping;
+  public uint previewRun,reportedRun;
+  public bool sleeping;
   public readonly CharacterDetail detail=new CharacterDetail();
   public WalkState walk;
   public float performanceTime;public CameraGaze gaze;public float lastSupport=-1;public float supportY;
   public WaterContact water;public Portrait portrait;public float sampled,nextProbe;
  }
  readonly Dictionary<Rig,Layer> layers=new Dictionary<Rig,Layer>();
- ConfigEntry<KeyboardShortcut> danceKey;
  ConfigEntry<bool> cull,terrainFeet,distanceLod,rainWind,rainMotion;
  Vector3 rainDrift;
  ConfigEntry<float> faceFocus;
@@ -73,7 +69,7 @@ public sealed partial class Plugin {
   end.SettingChanged+=(_,__)=>ApplyDistance();
   far.SettingChanged+=(_,__)=>ApplyDistance();
   ApplyDistance();
-  SetupParty();SetupView();
+  SetupView();
   gunScale=General("动作","第三人称枪模缩放",1f,new ConfigDescription("第三人称和角色预览的手持与背负模型按同一比例缩小，双手间距同步调整。0 关闭，1 按臂展自动适配，2 为两倍缩小幅度。实际尺寸最低保留 50%。",new AcceptableValueRange<float>(0,ArmSize.MaxStrength)));
   armScale=General("动作","第一人称手臂放大",1f,new ConfigDescription("仅影响第一人称显示。0 为原尺寸，1 自动适配，继续增大可加强效果。内置手部驱动和成功恢复原模的旧包以掌心为基准等比调整。0 可恢复原尺寸。无法恢复时通用驱动沿骨轴增粗。最大 160%，不修改第三人称模型。",new AcceptableValueRange<float>(0,ArmSize.MaxStrength)));
   handHeight=General("动作","手部高度适配",1f,new ConfigDescription("第三人称和预览按实时肩线、臂长和可达范围同步调整双手与手持物。1 自动，0 关闭。",new AcceptableValueRange<float>(0,1.5f)));
@@ -88,7 +84,6 @@ public sealed partial class Plugin {
   selfShadow=General("渲染","角色自阴影",.31f,new ConfigDescription("刘海、下巴与服装投影，设为 0 关闭。",new AcceptableValueRange<float>(0,.7f)));
   shadowSoftness=General("渲染","自阴影柔和度",.56f,new ConfigDescription("投影边缘的柔和程度。",new AcceptableValueRange<float>(0,1)));
   waterSource=new WaterSource();sample=waterSource.Sample;
-  danceKey=General("动作","切换舞步",new KeyboardShortcut(KeyCode.N),"长按打开动作转盘，滚轮换页，R 编辑，再选当前动作停止。");
   cull=General("优化","暂停不可见模型的二次运动",true,"保留主骨架与动作时钟。");
  }
  int lastSkyState=-1;
@@ -146,9 +141,9 @@ public sealed partial class Plugin {
  }
  void Attach(Rig r,Pack pack){
   if(r.P.outfit==null)return;
-  var layer=new Layer{pack=pack,actor=FindActor(r),view=new Presentation(r,pack.clips,r.Model.GetInstanceID())};
+  var layer=new Layer{rig=r,source=pack,pack=pack,actor=FindActor(r),view=new Presentation(r,pack.clips,r.Model.GetInstanceID(),false)};
   layer.gaze=new CameraGaze(r.Skin,r.P.art?.role?.gaze,r.P.art?.role?.performance?.eyes);
-  layers.Add(r,layer);
+  layers.Add(r,layer);targets.Add(layer);
   layer.portrait=pack.fx;r.GearPortrait=pack.fx;
   var data=r.P.art?.role?.performance;
   if(!r.Preview)layer.talk=new Talking(r.Skin,data){extensionRig=r};
@@ -156,13 +151,14 @@ public sealed partial class Plugin {
   try{layer.eyes=new EyeDriver(r.P,r.Skin,pack.fx,layer.performance,pack.bindings.eyes);}catch(Exception ex){Note(ex);}
   layer.water=new WaterContact(r.Skin,r.P);
   if(!layer.water.Ready)Once("No two foot chains for water contact: "+r.P.id);
+  stage?.Attach(layer);
   Once("SDK ready "+r.P.id+" clips="+pack.clips.Count+" linkedSkirt="+layer.view.ClothReady+" actionSeconds="+layer.view.Duration);
  }
  void ReleaseLayer(Rig r){
   RemoveBody(r);
   if(layers.TryGetValue(r,out var e)){
    API.Foundation.Advance(r.ExtensionActor,ref e.extensionAction,0,0);
-   StopSpeech(e);StopEyes(e);e.gaze.Restore();e.gaze.recoil?.Reset();ClearWear(e);e.performance?.Dispose();layers.Remove(r);e.magazine.Restore();e.itemOffset.Restore();e.leftOffset.Restore();e.remoteHeld.Restore();try{e.view.Dispose();}catch(Exception ex){Note(ex);}
+   StopSpeech(e);StopEyes(e);e.gaze.Restore();e.gaze.recoil?.Reset();ClearWear(e);e.performance?.Dispose();layers.Remove(r);targets.Remove(e);e.magazine.Restore();e.itemOffset.Restore();e.leftOffset.Restore();e.remoteHeld.Restore();try{e.view.Dispose();}catch(Exception ex){Note(ex);}
   }
  }
  void Frame(Rig r){
@@ -188,25 +184,20 @@ public sealed partial class Plugin {
     }catch(Exception error){layer.water=null;Note(error);}
     layer.sampled=now;
    }
-   var state=ActionBus.Read(layer.actor,r.Preview);
-   var move=Match(layer.pack,state.id,state.key);
-   int id=move!=null?state.id:0;
-   float elapsed=id>0?(float)(ActionBus.Now-state.start):0;
+   float yaw=r.BodyHeading??(layer.actor?layer.actor.Rotation.x:0);
+   var pose=stage?.Sample(layer,yaw)??default;
+   if(r.Preview&&pose.id>0&&pose.elapsed>=0)layer.previewRun=pose.run;
+   int id=pose.id;
+   float elapsed=pose.elapsed;
    if(!r.Preview&&layer.actor&&!layer.actor.IsYourPlayer&&id>0&&layer.view.Supports(id)&&Alive(layer.actor))
     layer.remoteHeld.Set(layer.actor.HandsController?.ControllerGameObject);
    else layer.remoteHeld.Restore();
-   // Partial clips inherit the current pelvis yaw, which can differ from
-   // the input yaw in third person. Apply only the remaining difference.
-   float yaw=r.BodyHeading??(layer.actor?layer.actor.Rotation.x:0);
    if(!r.Preview&&layer.portrait!=null){
     bool moving=rainMotion.Value&&layer.actor&&!far;
     layer.portrait.RainMotion(r.Skin,moving?layer.actor.Position:Vector3.zero,
      yaw,rainWind.Value?rainDrift:Vector3.zero,moving);
    }
-   float? heading=r.Preview?r.BodyHeading:state.facing??yaw;
-   if(r.Preview&&id>0&&elapsed>=0&&facingMode.Value==CameraFacing)
-    heading=layer.target.Heading(state.run,r.BodyHeading,r.Skin,r.RootTarget,
-     PreviewRotationRoot(r.Anchor,layer.poser,layer.ownerView));
+   float? heading=pose.heading??(r.Preview?r.BodyHeading:yaw);
    layer.pack.bindings.ApplyIdle(layer.view);
    layer.pack.bindings.PrepareFace(layer.view,r.Preview&&panelCursor&&panel!=null&&panel.EditingRole(r.P.art.role?.label));
    layer.performanceTime=Math.Max(0,elapsed);
@@ -219,13 +210,9 @@ public sealed partial class Plugin {
     layer.performance.Face=layer.view.Face;
     layer.performance.Mix=layer.view.FaceMix;
    }
-   if(r.Preview&&ActionBus.Preview&&elapsed>=0&&state.id>0&&layer.previewRun!=state.run){
-    layer.previewRun=state.run;
-    Logger.LogInfo($"Emote preview apply role={r.P.id} run={state.run} requested={state.id} matched={id} playing={layer.view.ActionId} mode={facingMode.Value} body={yaw:F1} heading={heading:F1}");
-   }
    // Only the matched rig that actually started a body clip stows its preview prop.
    layer.previewDance=RenderOffset.PreviewDance(r.Preview,id,layer.view.ActionId,
-     elapsed,move?.data.bone.Length??0,layer.previewDance);
+     elapsed,pose.bones,layer.previewDance);
    var actor=layer.actor;
    bool plant=terrainFeet.Value&&!far&&visible&&!r.Preview&&actor&&Alive(actor)&&actor.MovementContext!=null;
    if(plant){

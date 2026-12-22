@@ -14,22 +14,15 @@ namespace CharacterBridge {
 [DefaultExecutionOrder(16000)]
 public sealed partial class Plugin : BaseUnityPlugin {
  AssetBundle sharedRenderer;
- sealed class Pack {
+ sealed class Pack:CharacterModel {
   GearPass.Look? gearLook;
   public GearPass.Look GearLook=>gearLook??(gearLook=GearPass.Look.From(templates)).Value;
   public uint bundleCrc;
   public RoleBindings bindings;
   public Mesh preparedMesh;public bool meshPrepared;
-  public Mesh mesh;public int loadedBooks=-1;public Emote[] builtIn;public Dictionary<string,ClipData> baseClips;
-  public readonly Emote[] byId=new Emote[255];
-  Emote[] list;
-  public Emote[] moves {
-   get=>list;
-   set{list=value;Array.Clear(byId,0,byId.Length);foreach(var move in value)if(move.id>0&&move.id<byId.Length)byId[move.id]=move;}
-  }
-  public bool receivesWeather;public float wet; public Dictionary<string,ClipData> clips;public Portrait fx;public Material[] templates;public Profile p;public GameObject model;public Shader portrait;public Matcher match;public AssetBundle bundle;}
+  public bool receivesWeather;public float wet;public Portrait fx;public Material[] templates;public Shader portrait;public Matcher match;public AssetBundle bundle;}
  readonly List<Pack> packs=new List<Pack>();
- readonly List<Rig> rigs=new List<Rig>();
+ internal readonly List<Rig> rigs=new List<Rig>();
  readonly HashSet<string> notices=new HashSet<string>();
  ConfigEntry<bool> enabledSetting,portrait2;
  readonly Portrait.Batch portraitBatch=new Portrait.Batch();
@@ -40,7 +33,7 @@ public sealed partial class Plugin : BaseUnityPlugin {
  bool scaledHook;
  readonly Dictionary<int,(int width,int height,bool external)> cameras=new Dictionary<int,(int,int,bool)>();
  readonly Dictionary<int,(int width,int height,int outputW,int outputH)> scaledCameras=new Dictionary<int,(int,int,int,int)>();
- static Plugin owner;
+ internal static Plugin owner;
  Harmony hooks;
  float next;
  void Awake(){
@@ -51,12 +44,10 @@ public sealed partial class Plugin : BaseUnityPlugin {
   API.Workshop.Report=message=>Logger.LogWarning(message);
   SetupPanel();SetupBodies();
   SetupLayers();
-  compatibleDances=General("动作","原版与兼容骨架",true,"允许本地玩家与角色预览使用动作库。支持标准人体骨架和兼容的独立蒙皮，停止时恢复原绑定。");
   SetupColorAndLighting();SetupGear();LoadEyes();
   SetupDiagnostics();SetupLightPanel();SetupCompatibility();SetupFoundation();
   portrait2=General("优化","Portrait 2.0",true,"相同合成方式的角色共用颜色缓冲区，兼容的预览镜片复用角色纹理。保留原始分辨率和材质。关闭恢复独立合成。");
   portrait2.SettingChanged+=(_,__)=>batchFault=false;
-  SetupActionPreview();
   smoothEyewear=General("渲染","平滑眼镜镜片",true,"仅在角色预览中将眼镜的点阵透明改为连续透明。原版角色也适用，关闭后恢复原材质。");
   enabledSetting=General("General","Enabled",true,"完整套装匹配时启用角色替换，关闭后恢复原模型。");
   PortraitLog("enabled="+enabledSetting.Value);
@@ -70,7 +61,7 @@ public sealed partial class Plugin : BaseUnityPlugin {
   hooks=new Harmony("com.volcano.characterbridge.preview");
   HookDiscovery();HookBodies();
   try{HookOutfits();}catch(Exception ex){Note(ex);}
-  try{HookWheel();}catch(Exception ex){Note(ex);}
+  try{HookInput();}catch(Exception ex){Note(ex);}
   try{
    HookPreviewLenses();
   }catch(Exception ex){Note(ex);}
@@ -133,7 +124,11 @@ public sealed partial class Plugin : BaseUnityPlugin {
   RestoreAssembly();
   try{DiscoverViews(cam);}catch(Exception ex){Note(ex);}
   try{
-   if(!previewCamera){OrbitCamera(cam);Background(cam);}
+   if(!previewCamera){
+    if(stage?.Observing==true)stage.OrbitCamera(cam);
+    else{RenderLift(cam);OrdinaryView(cam);}
+    stage?.Background(cam,null);
+   }
    // A camera controller can change POV after our LateUpdate.
    foreach(var rig in rigs)rig.SyncVisibility();
    GuardAssembly(cam);
@@ -160,7 +155,7 @@ public sealed partial class Plugin : BaseUnityPlugin {
    if(main)ReportFrame(cam,w,h);
   }catch(Exception ex){RestoreLift();RestoreAssembly();Note(ex);}
  }
- void Note(Exception e){if(notices.Add(e.Message)){Logger.LogWarning(e);PortraitLog("warning "+e.GetType().Name+" "+e.Message);}}
+ internal void Note(Exception e){if(notices.Add(e.Message)){Logger.LogWarning(e);PortraitLog("warning "+e.GetType().Name+" "+e.Message);}}
  void Lighting(Rig r,Pack pack){
   var preview=Rig.IsPreview(r.Anchor)||Rig.IsPreview(r.Drivers[0].transform);
   if(preview!=r.Preview){
@@ -179,7 +174,7 @@ public sealed partial class Plugin : BaseUnityPlugin {
   RecoverPreviewLenses();
   try{gear?.Recover();}catch(Exception ex){GearFault(ex);}
   RestoreView();
-  try{ActionBus.Step(enabledSetting.Value);WheelTick();DanceTick();StepHost();}catch(Exception error){ReleaseWheel(true);EndDance();Note(error);}
+  stage?.Tick();
   try{EnvironmentStep();}catch(Exception e){Portrait.WeatherSample=default;Note(e);}
   if(enabledSetting==null||!enabledSetting.Value){Restore();return;}
   try{CheckManifest();SyncControls();}catch(Exception ex){Note(ex);}
@@ -246,9 +241,7 @@ public sealed partial class Plugin : BaseUnityPlugin {
   if(scan)next=Time.unscaledTime+1.5f;
   try{DiscoverViews(null,scan);}catch(Exception ex){Note(ex);}
   rebuilding.Clear();
-  try{PartyTick();}catch(Exception error){ClearParty();Note(error);}
-  // Run after host pose updates but before camera-dependent render preparation.
-  try{StageDanceView();}catch(Exception error){EndDance();Note(error);}
+  stage?.Late();
  }
  void Bind(List<SkinnedMeshRenderer> all){
   // Track host pieces even when hidden by the rig. Prepare only draws active visible ones.
@@ -326,7 +319,7 @@ public sealed partial class Plugin : BaseUnityPlugin {
   }
  }
  void Restore(){
-  ClearGear();StopBodies();ClearParty();RestoreArms();
+  ClearGear();StopBodies();RestoreArms();
 
   foreach(var pack in packs){pack.fx?.Dispose();pack.fx=null;}
   portraitBatch.Reset();
@@ -335,7 +328,6 @@ public sealed partial class Plugin : BaseUnityPlugin {
   foreach(var r in rigs){ReleaseLayer(r);r.Dispose();}rigs.Clear();
  }
  void OnDisable(){
-  StopRenderedView();
   DetachOutfit();
   Portrait.WeatherSample=default;weatherAt=previousWeather=0;
   Portrait.SetLighting(null);
@@ -346,13 +338,13 @@ public sealed partial class Plugin : BaseUnityPlugin {
   WaterSSR.WaterForSSRv3.OnAdd-=waterSource.Invalidate;
   WaterSSR.WaterForSSRv3.OnRemove-=waterSource.Invalidate;
   waterSource.Invalidate();
-  Camera.onPreRender-=RememberView;lastView=null;Camera.onPreCull-=BeforeCamera;Camera.onPostRender-=AfterCamera;
-  RestoreView();EndDance();inputReady=false;wheelPress=default;blockedClick=false;
-  DisposePreviewLenses();DisposeActionPreview();DisposeBackground();ReleaseWheel(true);SaveLayout();painter?.Dispose();painter=null;
+  Camera.onPreRender-=RememberView;Camera.onPreCull-=BeforeCamera;Camera.onPostRender-=AfterCamera;
+  RestoreView();stage?.Suspend();inputReady=false;blockedClick=false;
+  DisposePreviewLenses();
   if(owner==this)owner=null;
-  ActionBus.Step(false);ActionBus.Reset();Restore();next=0;scaledHook=false;
+  Restore();next=0;scaledHook=false;
   hooks?.UnpatchSelf();hooks=null;
  }
- void OnDestroy(){ReleaseControls();API.Workshop.Clear();Portrait.ObserveLight=null;Portrait.CompareV2=false;lightSample=default;Restore();UnloadEyes();ReleaseColorAndLighting();foreach(var p in packs){if(p.preparedMesh)Destroy(p.preparedMesh);if(p.bundle)p.bundle.Unload(false);}packs.Clear();foreach(var book in books.Values)book.bundle.Unload(false);books.Clear();if(sharedRenderer)sharedRenderer.Unload(false);sharedRenderer=null;}
+ void OnDestroy(){ReleaseControls();API.Workshop.Clear();Portrait.ObserveLight=null;Portrait.CompareV2=false;lightSample=default;Restore();UnloadEyes();ReleaseColorAndLighting();foreach(var p in packs){if(p.preparedMesh)Destroy(p.preparedMesh);if(p.bundle)p.bundle.Unload(false);}packs.Clear();if(sharedRenderer)sharedRenderer.Unload(false);sharedRenderer=null;}
 }
 }

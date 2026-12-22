@@ -294,11 +294,9 @@ public static class BuildBridge {
   }
   const string output="../Build/SDK/";
   Directory.CreateDirectory(output);
-  builds.Add(LibraryBuild.Entry);
   var manifest=BuildPipeline.BuildAssetBundles(output,builds.ToArray(),BuildAssetBundleOptions.ChunkBasedCompression|BuildAssetBundleOptions.ForceRebuildAssetBundle|BuildAssetBundleOptions.StrictMode,BuildTarget.StandaloneWindows64);
   Require(manifest&&manifest.GetAllDependencies(library).Length==0,"Renderer dependencies");
   foreach(var p in profiles)Require(manifest.GetAllDependencies(p.id.ToLowerInvariant()+".bundle").SequenceEqual(Private(p.id)?Array.Empty<string>():new[]{library}),"Expected only the rendering core for "+p.id);
-  File.Copy(output+LibraryBuild.FileName,Stage+LibraryBuild.FileName,true);
   File.Copy(output+library,Stage+library,true);
   Debug.Log("PF CORE shared shader bundle, characters="+profiles.Count);
   foreach(var p in profiles){

@@ -6,7 +6,7 @@
     <GameDir Condition="'$(GameDir)'==''">$(CB_GAME)</GameDir>
     <FikaDll Condition="'$(FikaDll)'==''">$(GameDir)\BepInEx\plugins\Fika\Fika.Core.dll</FikaDll>
     <Managed>$(GameDir)\EscapeFromTarkov_Data\Managed</Managed>
-    <Version>0.8.64</Version>
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../VERSION').Trim())</Version>
     <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/..'))=/_/Bridge</PathMap>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
@@ -28,5 +28,3 @@
     <Reference Include="Unity.Postprocessing.Runtime"><HintPath>$(Managed)\Unity.Postprocessing.Runtime.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 </Project>
-
-

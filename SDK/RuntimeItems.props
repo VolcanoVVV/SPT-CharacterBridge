@@ -1,0 +1,6 @@
+<Project>
+  <!-- Unity's editor compiles all scripts. At runtime only Dance owns the following types. -->
+  <PropertyGroup>
+    <DanceRuntime>../Unity/Assets/Runtime/WheelState.cs;../Unity/Assets/Runtime/WheelPainter.cs;../Unity/Assets/Runtime/WheelArt.cs;../Unity/Assets/Runtime/EmoteCatalog.cs;../Unity/Assets/Runtime/HostDance.cs;../Unity/Assets/Runtime/HostAxes.cs;../Unity/Assets/Runtime/LibraryBlur.cs;../Unity/Assets/Runtime/DanceOrbit.cs;../Unity/Assets/Runtime/DanceAudio.cs;../Unity/Assets/Runtime/DanceProp.cs</DanceRuntime>
+  </PropertyGroup>
+</Project>

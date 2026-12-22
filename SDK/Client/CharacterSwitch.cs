@@ -304,7 +304,7 @@ public sealed partial class Plugin {
    }
    committed=true;
    if(!this||!isActiveAndEnabled)return;
-   next=0;hostChanged=true;
+   next=0;stage?.Invalidate(null);
    if(HasInventory&&lobby.Profile==profile){
     var queue=(Dictionary<EBodyModelPart,CustomizationSuite>)pendingSuits.GetValue(inventory);
     oldSuit.SetValue(inventory,new Dictionary<EBodyModelPart,MongoID>(target));

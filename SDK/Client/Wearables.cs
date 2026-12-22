@@ -10,7 +10,7 @@ using Region=CharacterBridge.WearableFit.Region;
 
 namespace CharacterBridge {
 public sealed partial class Plugin {
- ConfigEntry<bool> hideCarried,fitWearables,looseWearables,layerWearables;
+ ConfigEntry<bool> fitWearables,looseWearables,layerWearables;
  ConfigEntry<float> wearWidth,wearHeight,wearDepth,surfaceFit;
  // One bit per UI entry, independent of the numerical values of EFT slots.
  static int PartBit(EquipmentSlot slot){
@@ -45,7 +45,6 @@ public sealed partial class Plugin {
   for(int j=0;j<outfits.names.Length;j++)outfits.slots[j]=General(display,"隐藏"+outfits.names[j],false,"仅隐藏装备模型，不改变物品、属性和第一人称。");
   const string section="装备适配";
   outfits.worn=General(section,"装备幻化",false,"在角色预览和自己角色的第三人称视角隐藏穿戴装备，保留武器显示。仅影响本机外观。");
-  hideCarried=General(section,"跳舞时隐藏枪械装备",false,"仅在身体动作播放及淡出时隐藏两个背负槽和腰侧收纳槽。关闭时随展示骨架移动，保留背包、护甲和动作自带道具。");
   fitWearables=General(section,"自动适配穿戴装备",true,"在角色预览及第三人称下让可穿戴装备跟随展示骨架。关闭恢复原绑定。");
   looseWearables=General(section,"识别独立腰腿挂件",true,"额外识别直接挂在骨盆和腿骨附近的小型独立网格。若与其他外观模组冲突，可单独关闭。");
   surfaceFit=General(section,"躯干轮廓修正",1f,new ConfigDescription("根据角色静止网格微调躯干宽度、厚度和前后位置。0 仅使用骨架，1 使用完整修正。",new AcceptableValueRange<float>(0,1)));
@@ -64,7 +63,7 @@ public sealed partial class Plugin {
  static void EquipmentChanged(PlayerBody __instance){
   var self=owner;
   if(!self||!__instance)return;
-  if(self.poseBody==__instance)self.hostChanged=true;
+  self.stage?.Invalidate(__instance);
   foreach(var layer in self.layers.Values){if(layer.wear?.body==__instance)layer.wear.next=0;if(layer.gearItems.owner==__instance)layer.gearItems.next=0;}
  }
  static Key PreviewKey(Item item){
@@ -361,7 +360,7 @@ public sealed partial class Plugin {
  void UpdateWearables(Rig rig,Layer layer){
   bool dance=layer.view!=null&&layer.view.BodyAction;
   bool dress=fitWearables.Value;
-  bool visible=ExternalView(rig,layer)||((observing||returning)&&layer.actor&&layer.actor==dancer);
+  bool visible=ExternalView(rig,layer)||(stage?.Showing(layer.actor)==true);
   bool resize=gunScale.Value>0&&rig.ArmRatio<1&&rig.P.ik>0;
   int mask=(rig.Preview||layer.actor&&layer.actor.IsYourPlayer)?PartMask():0;
   if(!visible||(!rig.Preview&&!dress&&!dance&&!resize&&mask==0)){
@@ -389,7 +388,7 @@ public sealed partial class Plugin {
     bool entering=dance&&!w.dancing;
     if(w.mask!=mask)layer.gearItems.next=0;
     w.Scan(wearer,looseWearables.Value,layerWearables.Value,dress&&w.fit.Ready,dance,resize,held,mask);
-    if(entering)Logger.LogInfo($"Body action visuals {rig.P.id} stowed={w.carried.Count} hide={hideCarried.Value}");
+    if(entering)Logger.LogInfo($"Body action visuals {rig.P.id} stowed={w.carried.Count} hide={(stage?.HideCarried==true)}");
     if(w.bound.Count!=layer.lastWear){
      layer.lastWear=w.bound.Count;
      Logger.LogInfo($"Wearables {rig.P.id} slots={(w.body!=null)} bound={w.bound.Count} torso={w.fit.Torso:F3} outline={w.fit.Surface:F3} shift={w.fit.Forward:F3} head={w.fit.Head} waist={w.fit.Waist} anchors={w.fit.Profile.Eyes} baked={rig.P.equipment!=null} detail={w.fit.Detail}");
@@ -413,7 +412,7 @@ public sealed partial class Plugin {
     w.Suppress(cam,CurrentVisual(rig,pair.Value));
    if((rig.Preview||w.carried.Count!=0)&&rig.Skin&&rig.Skin.shadowCastingMode!=UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly&&
       (cam.cullingMask&(1<<rig.Skin.gameObject.layer))!=0&&
-      (ExternalView(rig,pair.Value)||((observing||returning)&&pair.Value.actor&&pair.Value.actor==dancer))){
+      (ExternalView(rig,pair.Value)||(stage?.Showing(pair.Value.actor)==true))){
     var held=CurrentVisual(rig,pair.Value);
     float scale=ArmSize.DisplayFactor(rig.ArmRatio,gunScale.Value,rig.P.ik);
     var hand=rig.Preview?previewWeapons.InHand(held):default;
@@ -421,14 +420,14 @@ public sealed partial class Plugin {
     bool active=rig.Preview&&held&&held.gameObject.activeInHierarchy&&held==w.heldRoot;
     if(active&&!hand.Known)hand=w.bodyHand;
     var selected=active?w.loadout.Resolve(hand,!hand.Known&&PreviewWeaponType(pair.Value)==EFT.UI.PlayerModelLoader.TWO_HANDED_FIREARM,out match):Mount.None;
-    bool stowed=rig.Preview&&pair.Value.previewDance&&ActionBus.Active;
+    bool stowed=rig.Preview&&pair.Value.previewDance&&stage?.Active==true;
     int duplicateCount=0;
     foreach(var visual in w.carried){
      w.mounts.TryGetValue(visual,out var slot);
      bool duplicate=active&&w.loadout.Hide(slot.mount,slot.model,hand,selected,stowed);
      if(slot.mount==Mount.Extra&&!duplicate)continue;
      if(duplicate)duplicateCount++;
-     bool hide=duplicate||w.dancing&&hideCarried.Value;
+     bool hide=duplicate||w.dancing&&(stage?.HideCarried==true);
      visual.Apply(cam,hide,w.dancing||w.ordinary&&visual!=w.sideSlot,visual==w.sideSlot?1:scale,held);
     }
     if(rig.Preview){

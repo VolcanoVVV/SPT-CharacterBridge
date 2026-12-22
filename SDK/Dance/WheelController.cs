@@ -1,12 +1,12 @@
+using Pack=CharacterBridge.Plugin.CharacterModel;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using BepInEx;
-using HarmonyLib;
 using EFT.InputSystem;
 namespace CharacterBridge {
-public sealed partial class Plugin {
+public sealed partial class DancePlugin {
  WheelPainter painter;
  WheelState wheel;
  Pack selectedPack;
@@ -17,29 +17,19 @@ public sealed partial class Plugin {
  string keyLabel;
  Vector2 startPoint;
  bool moved;
- IMECompositionMode priorIME;
- bool ime;
- void SetSearchIME(bool active){
-  if(ime==active)return;
-  if(active){priorIME=Input.imeCompositionMode;Input.imeCompositionMode=IMECompositionMode.On;}
-  else Input.imeCompositionMode=priorIME;
-  ime=active;
- }
  bool oldVisible;
  CursorLockMode oldLock;
- readonly List<ECommand> movementEnds=new List<ECommand>();
- float[] axes;
  Pack LocalPack(out bool fromPreview){
   Pack preview=null,world=null;
   bool visible=false;
-  foreach(var pair in layers){
-   var rig=pair.Key;
+  foreach(var pair in core.targets){
+   var rig=pair.rig;
    if(rig.Preview){
     // A pooled icon or a closing view must not override a visible preview.
-    if(!visible||rig.Showing)preview=pair.Value.pack;
+    if(!visible||rig.Showing)preview=pair.source;
     visible|=rig.Showing;
-   }else if(pair.Value.actor&&pair.Value.actor.IsYourPlayer&&pair.Value.actor==Local)
-    world=pair.Value.pack;
+   }else if(pair.actor&&pair.actor.IsYourPlayer&&pair.actor==Local)
+    world=pair.source;
   }
   var local=Local;
   bool panel=!local||local.IsInventoryOpened;
@@ -69,25 +59,14 @@ public sealed partial class Plugin {
   try{
    string file=AccountPath();
    if(file==null){Once("Wheel waiting for local account");return false;}
-   if(file==wheelFile&&p==selectedPack&&wheel!=null&&wheel.all==p.moves)return true;
+   if(file==wheelFile&&p==selectedPack&&wheel!=null&&wheel.all==Catalog(p).moves)return true;
    if(!SaveLayout())return false;
-   var layout=AccountWheelStore.Open(file,p.moves);
-   if(actionPreview!=null&&previewCatalog!=p.moves)DropPreviewCache();
-   wheel=new WheelState(p.moves,layout,p.p.id);
+   var layout=AccountWheelStore.Open(file,Catalog(p).moves);
+   if(actionPreview!=null&&previewCatalog!=Catalog(p).moves)DropPreviewCache();
+   wheel=new WheelState(Catalog(p).moves,layout,p.p.id);
    selectedPack=p;wheelFile=file;
    return true;
   }catch(Exception e){Note(e);return false;}
- }
- void HookWheel(){
-  try{
-   hooks.Patch(AccessTools.DeclaredMethod(typeof(EFT.InputSystem.InputManager),"DispatchInput"),
-    prefix:new HarmonyMethod(typeof(Plugin),nameof(CaptureWheel)),postfix:new HarmonyMethod(typeof(Plugin),nameof(WheelCursor)));
-   inputReady=true;
-   hooks.Patch(AccessTools.DeclaredMethod(typeof(StandaloneInputModule),"Process"),prefix:new HarmonyMethod(typeof(Plugin),nameof(AllowUI)));
-   hooks.Patch(AccessTools.DeclaredMethod(typeof(EventSystem),nameof(EventSystem.IsPointerOverGameObject),new[]{typeof(int)}),
-    postfix:new HarmonyMethod(typeof(Plugin),nameof(PanelHover)));
-   Logger.LogInfo("Wheel input ready / hold recovery 1");
-  }catch(Exception e){Note(e);}
  }
  WheelPress wheelPress;
  static bool WheelTyping(){
@@ -110,7 +89,7 @@ public sealed partial class Plugin {
   bool held=key!=KeyCode.None&&Input.GetKey(key);
   int frame=Time.frameCount;
   bool fresh=wheelPress.Sample((int)key,held,held&&Input.GetKeyDown(key),frame);
-  if(PanelBlocks||ConfigShown||!enabledSetting.Value||!Application.isFocused){
+  if(PanelBlocks||ConfigShown||!core.Enabled||!Application.isFocused){
    if(fresh&&Application.isFocused&&!PanelBlocks&&!WheelTyping())Logger.LogInfo("Wheel ignored: settings or disabled");
    wheelPress.Consume();
    return PanelBlocks;
@@ -135,9 +114,9 @@ public sealed partial class Plugin {
    wheelPress.Consume();Logger.LogInfo("Wheel cancelled: context unavailable");return false;
   }
   var pack=LocalPack(out wheelPreview);
-  if(ActionBus.Active&&(pack==null||pack.moves.Length==0))pack=selectedPack;
-  if(pack==null||(!ActionBus.Active&&pack.moves.Length==0)){
-   if(fresh)Logger.LogInfo($"Wheel waiting for local rig returning={returning} preview={wheelPreview} layers={layers.Count}");
+  if(ActionBus.Active&&(pack==null||Catalog(pack).moves.Length==0))pack=selectedPack;
+  if(pack==null||(!ActionBus.Active&&Catalog(pack).moves.Length==0)){
+   if(fresh)Logger.LogInfo($"Wheel waiting for local rig returning={returning} preview={wheelPreview} layers={core.targets.Count}");
    return false;
   }
   wheelPress.Consume();
@@ -146,32 +125,6 @@ public sealed partial class Plugin {
   pressing=true;heldKey=key;keyLabel=heldKey.ToString();
   downAt=wheelPress.Began;return true;
  }
- static bool AllowUI(){
-  if(!owner)return true;
-  if(owner.panelCursor){
-   if(owner.PanelOwnsPointer())return false;
-   // A search or key binding must not also type into a selected game field.
-   if(owner.panel.Typing&&Input.anyKey&&!Input.GetMouseButton(0)&&!Input.GetMouseButton(1)&&!Input.GetMouseButton(2))return false;
-   return true;
-  }
-  return !owner.Block();
- }
- static void CaptureWheel(ref List<ECommand> __0,ref float[] __1){
-  var p=owner;if(!p)return;
-  try{if(!p.Block()&&!p.DanceCapture(__0,__1))return;}
-  catch(Exception e){p.EndDance();p.Note(e);return;}
-  DanceInput.KeepMovementEnds(__0,p.movementEnds);
-  if(!ReferenceEquals(__0,p.movementEnds))__0?.Clear();
-  __0=p.movementEnds;
-  if(__1!=null){
-   if(p.axes==null||p.axes.Length!=__1.Length)p.axes=new float[__1.Length];
-   else Array.Clear(p.axes,0,p.axes.Length);
-   __1=p.axes;
-  }
- }
- static void WheelCursor(ref ECursorResult ____shouldLockCursor){
-  if(owner&&(owner.ownsCursor||owner.PanelBlocks))____shouldLockCursor=ECursorResult.ShowCursor;
- }
  void ReleaseWheel(bool cancel){
   wheelPress.Consume();
   bool wasOpen=wheel!=null&&wheel.open;
@@ -179,7 +132,7 @@ public sealed partial class Plugin {
   if(ownsCursor){
    ownsCursor=false;Cursor.lockState=oldLock;Cursor.visible=oldVisible;
   }
-  SetSearchIME(false);
+  core.SetSearchIME(false);
   if(!wasOpen)return;
   HideActionPreview();ClearBackground();
   blockFrame=Time.frameCount;blockedClick=Input.GetMouseButton(0)||Input.GetMouseButton(1);
@@ -190,7 +143,7 @@ public sealed partial class Plugin {
  void WheelTick(){
   if(lastTick==Time.frameCount)return;lastTick=Time.frameCount;
   if(blockedClick&&!Input.GetMouseButton(0)&&!Input.GetMouseButton(1)){blockedClick=false;blockFrame=Time.frameCount;}
-  if(PanelBlocks||ConfigShown||!enabledSetting.Value||!Application.isFocused){
+  if(PanelBlocks||ConfigShown||!core.Enabled||!Application.isFocused){
    var code=danceKey.Value.MainKey;
    wheelPress.Quarantine((int)code,code!=KeyCode.None&&Input.GetKey(code),Time.frameCount);
    if(PanelBlocks)return;
@@ -218,26 +171,9 @@ public sealed partial class Plugin {
   float scroll=Input.mouseScrollDelta.y;
   if(Mathf.Abs(scroll)>.001f)wheel.Turn(scroll<0?1:-1,t);
   wheel.Point(moved?point:wheel.center,t,Input.GetMouseButtonDown(0),Input.GetMouseButton(0),Input.GetMouseButtonUp(0),Input.GetMouseButtonDown(1));
-  SetSearchIME(wheel.searching);
+  core.SetSearchIME(wheel.searching);
   if(wheel.ShouldClose(up)||(Input.GetMouseButtonDown(0)&&wheel.CanStop(ActionBus.Current)))ReleaseWheel(false);
   else UpdateActionPreview(t);
- }
- void OnApplicationFocus(bool focused){
-  focusGuard=true;
-  if(!focused){
-   foreach(var layer in layers.Values)StopSpeech(layer);
-   CancelBenchmark("窗口失焦");ReleaseWheel(true);blockedClick=false;
-   studioPointer.Reset();panel?.CancelInput();
-  }
- }
- void OnGUI(){
-  if(DrawPanel())return;
-  DiagnosticOverlay();LightPanelGUI();CompatibilityGUI();FoundationGUI();
-  Hint();
-  if(painter==null||wheel==null)return;
-  if(backdropFrame!=Time.frameCount)painter.Backdrop=null;
-  painter.Draw(wheel,Time.unscaledTime,ActionBus.Current,keyLabel);
-  if(wheel.open&&Event.current.isMouse)Event.current.Use();
  }
 }
 }

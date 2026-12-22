@@ -91,7 +91,7 @@ public sealed partial class Plugin {
   layer.poser=poser;
   return layer.previewItem=FindPreviewItem(rig.Anchor,poser);
  }
- static Transform FindPreviewItem(Transform anchor,MenuPlayerPoser poser){
+ internal static Transform FindPreviewItem(Transform anchor,MenuPlayerPoser poser){
   if(!anchor)return null;
   var chest=poser?poser.PBones?.Ribcage?.Original:null;
   if(!chest){
@@ -181,7 +181,7 @@ public sealed partial class Plugin {
       rig.Skin.shadowCastingMode==ShadowCastingMode.ShadowsOnly||
       (cam.cullingMask&(1<<rig.Skin.gameObject.layer))==0)continue;
    // Both menu views use a preview actor. Stow independently of scaling.
-   bool hide=rig.Preview&&layer.previewDance&&ActionBus.Active;
+   bool hide=rig.Preview&&layer.previewDance&&stage?.Active==true;
    if(!rig.Preview&&layer.leftVisual&&layer.view.ActionId==0&&!layer.view.BodyAction&&
       layer.leftVisual==LeftVisual(layer.actor)&&!cam.transform.IsChildOf(layer.leftVisual)&&
       rig.TryOffhandOffset(layer.leftVisual,out var leftShift))

@@ -10,11 +10,12 @@
     <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/..'))=/_/Bridge</PathMap>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
+  <Import Project="../RuntimeItems.props" />
   <ItemGroup>
     <Reference Include="Sirenix.Serialization"><HintPath>$(Managed)\Sirenix.Serialization.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Newtonsoft.Json"><HintPath>$(Managed)\Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
     <ProjectReference Include="../API/CharacterBridge.API.csproj" />
-    <Compile Include="../Unity/Assets/Runtime/**/*.cs" />
+    <Compile Include="../Unity/Assets/Runtime/**/*.cs" Exclude="$(DanceRuntime)" />
     <EmbeddedResource Include="Resources/characterbridge-gear.bundle" LogicalName="CharacterBridge.Gear.bundle" />
     <EmbeddedResource Include="Resources/characterbridge-eyes.bundle" LogicalName="CharacterBridge.Eyes.bundle" />
     <EmbeddedResource Include="Resources/characterbridge-scene.bundle" LogicalName="CharacterBridge.Scene.bundle" />

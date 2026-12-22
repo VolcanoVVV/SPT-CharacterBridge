@@ -18,7 +18,7 @@ public static class BodyLink {
  public static bool Offer(Player actor,uint signature,int size,bool allow,bool host=false){
   if(!actor||signature==0||size<650||size>1350||!Query(actor,out var r)||signature!=r.signature)return false;
   bool ok=r.ready&&r.size==size;
-  leases[actor]=new Lease{signature=signature,size=size,host=host,allow=allow&&ok,until=ActionBus.Now+1.2};
+  leases[actor]=new Lease{signature=signature,size=size,host=host,allow=allow&&ok,until=UnityEngine.Time.unscaledTimeAsDouble+1.2};
   return ok;
  }
  public static void Revoke(Player actor){if(!ReferenceEquals(actor,null))leases.Remove(actor);}
@@ -34,7 +34,7 @@ public static class BodyLink {
  }
  internal static bool Review(Player actor,Request local,out int size){
   candidates[actor]=local;size=0;
-  if(!leases.TryGetValue(actor,out var approval)||approval.signature!=local.signature||approval.until<=ActionBus.Now)return false;
+  if(!leases.TryGetValue(actor,out var approval)||approval.signature!=local.signature||approval.until<=UnityEngine.Time.unscaledTimeAsDouble)return false;
   if(!approval.host)size=approval.size;
   return approval.allow&&local.ready&&approval.size==local.size;
  }

@@ -14,6 +14,10 @@
 Unity.exe 路径，默认从 CB_UNITY 读取。请先关闭同一项目的 Unity 窗口。
 .PARAMETER Blender
 blender.exe 路径，默认从 CB_BLENDER 读取。
+.PARAMETER WithDance
+编译客户端时另生成可选舞蹈包。
+.PARAMETER SkipUnity
+复用当前副本已生成的客户端资源。
 .PARAMETER FikaDll
 可选联机扩展的依赖路径。单机用户留空。
 .EXAMPLE
@@ -27,7 +31,9 @@ param(
  [Alias('游戏目录')][string]$GameDir=$env:CB_GAME,
  [Alias('编辑器')][string]$Editor=$env:CB_UNITY,
  [Alias('建模工具')][string]$Blender=$env:CB_BLENDER,
- [Alias('联机组件')][string]$FikaDll
+ [Alias('联机组件')][string]$FikaDll,
+ [switch]$WithDance,
+ [switch]$SkipUnity
 )
 $ErrorActionPreference='Stop'
 & "$PSScriptRoot/Tools/CheckVersion.ps1"
@@ -37,10 +43,6 @@ $labels=@{Scan='扫描模型';Build='构建角色';Repack='重新打包';Verify=
 Write-Host "【角色制作】$Role  ·  $($labels[$Step])"
 function Require-File([string]$Name,[string]$Path){
  if(!$Path -or !(Test-Path -LiteralPath $Path -PathType Leaf)){throw "缺少 $Name，请检查文件路径或环境变量（$Path）"}
-}
-function Invoke-KitBuild([string]$Project,[string[]]$Extra){
- & dotnet build $Project -c Release --nologo "-p:GameDir=$GameDir" @Extra
- if($LASTEXITCODE){throw "编译失败，请检查上面的第一条错误。项目为 $Project"}
 }
 $root=$PSScriptRoot
 . (Join-Path $root 'Tools/CBLicenses.ps1')
@@ -64,25 +66,9 @@ try{
   }
   if(!(Select-String -Path Logs/convert.log -Pattern 'KIT PREP PASS' -Quiet)){throw '转换未完成，请检查贴图路径、映射和 Logs/convert.log。'}
  }
- $stage='Stage/BepInEx/plugins/CharacterBridge'
  if($Step -eq 'Client'){
-  Require-File GameDir "$GameDir/EscapeFromTarkov_Data/Managed/Assembly-CSharp.dll"
-  Require-File SPT "$GameDir/BepInEx/plugins/spt/spt-custom.dll"
-  Invoke-KitBuild 'SharedServer/CharacterBridge.Server.csproj' @("-p:SptRoot=$GameDir/SPT_Runtime")
-  $server='Stage/SPT_Runtime/user/mods/CharacterBridge.Server'
-  New-Item -ItemType Directory -Path $server -Force | Out-Null
-  Copy-Item SharedServer/bin/Release/net10.0/CharacterBridge.Server.dll $server -Force
-  Invoke-KitBuild 'Client/CharacterBridge.csproj' @()
-  New-Item -ItemType Directory -Path $stage -Force | Out-Null
-  Copy-Item Client/bin/Release/netstandard2.1/CharacterBridge.dll $stage -Force
-  Copy-Item Client/bin/Release/netstandard2.1/CharacterBridge.API.dll $stage -Force
-  Copy-CbNotices (Join-Path $root 'Stage')
-  if($FikaDll){
-   Invoke-KitBuild 'Fika/CharacterBridge.Fika.csproj' @("-p:FikaDll=$FikaDll")
-   Copy-Item Fika/bin/Release/netstandard2.1/CharacterBridge.Fika.dll Build/ -Force
-   Copy-CbNotices (Join-Path $root 'Build')
-  }
-  if($Step -eq 'Client'){Write-Host "客户端编译完成，文件位于 $stage";return}
+  & "$root/Tools/BuildClient.ps1" -GameDir $GameDir -Editor $Editor -FikaDll $FikaDll -WithDance:$WithDance -SkipUnity:$SkipUnity
+  return
  }
  if($Step -in 'Build','Repack'){
   Require-File Role "Profiles/$Role.json"

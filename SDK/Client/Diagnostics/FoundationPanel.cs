@@ -19,7 +19,7 @@ public sealed partial class Plugin {
   if(!showFoundation||Time.unscaledTime<foundationNext)return;
   foundationNext=Time.unscaledTime+.2f;
   var s=new StringBuilder();
-  s.AppendLine($"基础诊断   {foundationKey.Value}   角色 {packs.Count}   动作库 {books.Count}   实例 {rigs.Count}   扩展故障 {API.Foundation.Failures}");
+  s.AppendLine($"基础诊断   {foundationKey.Value}   角色 {packs.Count}   实例 {rigs.Count}   扩展故障 {API.Foundation.Failures}");
   s.AppendLine($"等待文件 {retryFiles.Count}   上次加载 {lastLoadMs:F1} 毫秒   扩展控件 {controlBindings.Count}");
   var w=Portrait.WeatherSample;
   s.AppendLine(w.Weather?$"雾密度 {w.Fog:F4}   雨 {w.Rain:F2}   雪 {w.Snow:F2}   地面积雪 {(w.Season?w.Terrain.ToString("F2"):"未知")}   温度 {w.Temperature:F1} ℃":"当前无场景天气数据");

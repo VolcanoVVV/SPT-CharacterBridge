@@ -1,3 +1,4 @@
+using Pack=CharacterBridge.Plugin.CharacterModel;
 using System.Collections.Generic;
 using System.Linq;
 using BepInEx.Configuration;
@@ -6,9 +7,9 @@ using EFT.UI;
 using UnityEngine;
 
 namespace CharacterBridge {
-public sealed partial class Plugin {
+public sealed partial class DancePlugin {
  ConfigEntry<bool> compatibleDances;
- readonly Pack hostActions=new Pack{p=HostDance.Catalog(),moves=System.Array.Empty<Emote>()};
+ readonly Pack hostActions=new Pack{p=HostDance.Catalog()};
  HostDance hostPose;
  readonly VisualTarget hostLens=new VisualTarget();
  readonly HeldVisuals hostPreviewItem=new HeldVisuals();
@@ -16,7 +17,7 @@ public sealed partial class Plugin {
   if(!hostPreview||hostPose==null)return;
   var root=hostPose.Anchor;
   var poser=poseView?poseView.ModelPlayerPoser:root?root.GetComponentInParent<MenuPlayerPoser>():null;
-  var item=FindPreviewItem(root,poser);
+  var item=Plugin.FindPreviewItem(root,poser);
   hostPreviewItem.Refresh(item?item.gameObject:null);
  }
  PlayerBody wheelBody,poseBody;
@@ -25,18 +26,18 @@ public sealed partial class Plugin {
  PlayerModelView wheelView,poseView;
  bool hostPreview,hostChanged;
  void UpdateHostLibrary(List<KeyValuePair<string,Library>> books){
-  hostActions.moves=HostDance.Moves(hostActions.p,books);
-  Logger.LogInfo("Host emote catalog count="+hostActions.moves.Length);
+  Catalog(hostActions).moves=HostDance.Moves(hostActions.p,books);
+  Logger.LogInfo("Host emote catalog count="+Catalog(hostActions).moves.Length);
  }
  static bool Live(PlayerBody b)=>b&&b.gameObject.activeInHierarchy&&b.BodySkins!=null&&b.BodySkins.Count>0;
  static bool LiveView(PlayerModelView v)=>v&&v.gameObject.activeInHierarchy&&Live(v.PlayerBody);
  bool Managed(PlayerBody b){
-  foreach(var pair in layers)
-   if(pair.Value.wearBody==b||pair.Key.Anchor&&pair.Key.Anchor.IsChildOf(b.transform))return true;
+  foreach(var pair in core.targets)
+   if(pair.wearBody==b||pair.rig.Anchor&&pair.rig.Anchor.IsChildOf(b.transform))return true;
   return false;
  }
  Pack HostPack(bool preview){
-  if(!compatibleDances.Value||hostActions.moves.Length==0)return null;
+  if(!compatibleDances.Value||Catalog(hostActions).moves.Length==0)return null;
   if(!preview&&LiveView(latestPreview)&&(!Alive(Local)||!Live(Local.PlayerBody)))preview=true;
   wheelView=null;wheelBody=null;
   if(preview){
@@ -82,7 +83,7 @@ public sealed partial class Plugin {
    if(slot?.Renderers!=null)foreach(var r in slot.Renderers)if(r is SkinnedMeshRenderer s)skins.Add(s);
   }
   skins.ExceptWith(excluded);
-  foreach(var rig in rigs){skins.Remove(rig.Skin);skins.ExceptWith(rig.Drivers);}
+  foreach(var rig in core.rigs){skins.Remove(rig.Skin);skins.ExceptWith(rig.Drivers);}
   hostPose=HostDance.Attach(skins,move.data);
   if(hostPose==null){
    Logger.LogWarning($"Host emote skipped, no compatible visible skeleton. skins={skins.Count} preview={preview}");

@@ -35,7 +35,8 @@ public sealed class VoiceGate {
 }
 // All times are relative to DanceState.start, including late joins. Source seconds
 // describe the unmodified motion. Audio is always played at its native rate.
-public sealed class DancePlan {
+public sealed class DancePlan : IClipTiming {
+ double IClipTiming.lead=>lead;
  public readonly double lead,start,span,period;
  public readonly int cycles;
  public readonly string mode;

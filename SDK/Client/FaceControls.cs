@@ -32,8 +32,10 @@ public sealed partial class Plugin {
    if(face.channels.Count==0&&(performance==null||performance.emotions.Length==0))return;
    var attr=Meta("默认表情","作为默认表情",108);
    keepFace=cfg.Bind(area,"enabled",true,new ConfigDescription("开启后，当前组合和局部滑块会作为该角色的默认表情保存。关闭后只在工坊当前角色页试调，离开时恢复动画。",null,attr));
-   faceMode=cfg.Bind(area,"mode",Blend,new ConfigDescription("融合时按比例混合默认与动作表情。纯默认保留自然眨眼。纯动画在没有表情轨道时回到自然脸。",new AcceptableValueList<string>(Blend,OnlyPose,OnlyClip),Meta("默认表情","舞蹈表情模式",107)));
-   faceMix=Number("animation","默认表情","融合时动画占比",.5f,0,1,106,"0% 只用默认，100% 只用动画。动作没有表情时，融合模式保留默认表情。",true);
+   if(owner?.stage!=null){
+    faceMode=cfg.Bind(area,"mode",Blend,new ConfigDescription("融合时按比例混合默认与动作表情。纯默认保留自然眨眼。纯动画在没有表情轨道时回到自然脸。",new AcceptableValueList<string>(Blend,OnlyPose,OnlyClip),Meta("默认表情","舞蹈表情模式",107)));
+    faceMix=Number("animation","默认表情","融合时动画占比",.5f,0,1,106,"0% 只用默认，100% 只用动画。动作没有表情时，融合模式保留默认表情。",true);
+   }
    int order=86;
    foreach(var c in face.channels){
     parts.Add(Number(c.key,c.group,c.title,0,0,1,order--,"仅调整该局部。可与组合表情叠加，0 恢复该项。",true));
@@ -48,8 +50,8 @@ public sealed partial class Plugin {
    if(face==null)return;
    if(keepFace!=null){
     face.enabled=keepFace.Value;
-    face.mode=faceMode.Value==OnlyPose?FacePose.Policy.DefaultOnly:faceMode.Value==OnlyClip?FacePose.Policy.AnimationOnly:FacePose.Policy.Blend;
-    face.animation=faceMix.Value;
+    face.mode=faceMode?.Value==OnlyPose?FacePose.Policy.DefaultOnly:faceMode?.Value==OnlyClip?FacePose.Policy.AnimationOnly:FacePose.Policy.Blend;
+    face.animation=faceMix?.Value??.5f;
    }
    if(microPower!=null){
     face.micro=microPower.Value;

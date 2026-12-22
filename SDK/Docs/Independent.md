@@ -1,6 +1,6 @@
 # 独立服务端与角色语音 V1
 
-适用于 SPT 4.1.6、客户端和 SDK 0.8.68.33、CharacterBridge.Server 2.0.0。旧版说明中依赖 WTT、为每个角色生成 DLL 或使用 LegacyServer 参数的步骤只适用于旧版。
+适用于 SPT 4.1.6、客户端和 SDK 0.8.68.34、CharacterBridge.Server 2.0.0。旧版说明中依赖 WTT、为每个角色生成 DLL 或使用 LegacyServer 参数的步骤只适用于旧版。
 
 ## 角色怎么装
 
@@ -55,6 +55,6 @@ SPT_Runtime/user/mods/CharacterBridge.Server/
 
 ## 联调与发布
 
-- Kit.ps1 -Step Client 同时编译客户端与服务端。Stage 为增量二进制输出，保留原客户端附带的共享资源。TestRegistration.ps1 在隔离副本中测试新入口。
+- Kit.ps1 -Step Client 同时编译客户端与服务端。客户端安装包输出到 `Build/Packages` 下的独立目录，选装[舞蹈](Dance.md)请加 `-WithDance`。TestRegistration.ps1 在隔离副本中测试新入口。
 - POST /characterbridge/v1/workshop 使用 SPT 会话。请求字段为 Action、Profile 和 Value。list 返回 current 与 voices。outfit 的 Value 是角色 ID。voice 的 Value 是声音 ID。只有返回 OK 时客户端才确认保存。PROFILE、REJECT 或 FAILED 时请刷新并核对安装、档案和资源。
 - 语音包的结构检查覆盖清单、键名、路径、依赖和 ID。运行时仍需验证具体 Voice 资源的 TagBank、不同语句、阵营和游戏版本。多人环境要确保相关客户端装有同版本框架并取得同一套资源。本轮没有对 Fika 做联机验收。

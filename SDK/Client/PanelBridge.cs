@@ -16,7 +16,7 @@ public sealed partial class Plugin {
  readonly StudioPointer studioPointer=new StudioPointer();
  readonly StudioHits studioHits=new StudioHits();
  // The menu event system can still handle drags outside the workbench.
- // Gameplay commands and axes stay blocked by CaptureWheel throughout.
+ // Gameplay commands and axes stay blocked by CaptureInput throughout.
  bool PanelOwnsPointer(){
   if(!panelCursor||panel==null||!Application.isFocused)return true;
   if(studioPointer.TryRead(Time.frameCount,out bool taken))return taken;
@@ -47,8 +47,8 @@ public sealed partial class Plugin {
  Func<bool> configShown;
  Action<bool> setConfigShown;
  int panelFrame=-1;
- bool PanelBlocks=>panelCursor||requestPanel||panelFrame==Time.frameCount;
- bool ConfigShown=>configShown?.Invoke()??false;
+ internal bool PanelBlocks=>blockedClick||panelCursor||requestPanel||panelFrame==Time.frameCount;
+ internal bool ConfigShown=>configShown?.Invoke()??false;
 
  void SetupPanel(){
   StudioPanel.BindStudio(Config,()=>requestPanel=true,out studioAlpha,out studioScale,out studioKey);
@@ -73,6 +73,7 @@ public sealed partial class Plugin {
   return preview;
  }
  void TickPanel(){
+  if(blockedClick&&!Input.GetMouseButton(0)&&!Input.GetMouseButton(1)){blockedClick=false;panelFrame=Time.frameCount;}
   try{
    if(!panelCursor&&!requestPanel&&!studioKey.Value.IsDown())return;
    if(!Application.isFocused)return;
@@ -81,7 +82,7 @@ public sealed partial class Plugin {
     requestPanel=false;
     if(panelCursor)panel.Close();
     else{
-     ReleaseWheel(true);blockedClick=false;
+     stage?.CancelInput();blockedClick=false;
      if(configShown==null)FindConfigWindow();
      if(ConfigShown)setConfigShown(false);
      priorVisible=Cursor.visible;priorLock=Cursor.lockState;panelCursor=true;

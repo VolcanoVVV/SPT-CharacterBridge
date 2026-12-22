@@ -12,8 +12,8 @@ public sealed partial class Plugin {
    scaledHook=true;PortraitLog("SSAA hook ready");Logger.LogInfo("Portrait resampling hook ready");
   }catch(Exception ex){PortraitLog("SSAA patch failed "+ex.Message);Logger.LogWarning("Resampling output unavailable: "+ex.Message);}
  }
- static Camera SceneCamera=>EFT.CameraControl.CameraManager.Instance?.Camera;
- static bool HasScaledOutput(Camera cam)=>Scaling(EFT.CameraControl.CameraManager.Instance?.SSAA)
+ internal static Camera SceneCamera=>EFT.CameraControl.CameraManager.Instance?.Camera;
+ internal static bool HasScaledOutput(Camera cam)=>Scaling(EFT.CameraControl.CameraManager.Instance?.SSAA)
   &&cam.TryGetComponent<SSAAImpl>(out var ssaa)&&ssaa.isActiveAndEnabled;
  float retryInputAt;
  void CameraInput(Camera cam,out bool main,out int w,out int h){
@@ -57,7 +57,7 @@ public sealed partial class Plugin {
    }
    if(self.ObserveFrames)self.frameWork.Resolved+=applied;
    self.OutputSeen(cam,dst,propagated,applied);
-   if(dst&&Scaling(EFT.CameraControl.CameraManager.Instance?.SSAA))self.Background(cam,dst);
+   if(dst&&Scaling(EFT.CameraControl.CameraManager.Instance?.SSAA))self.stage?.Background(cam,dst);
   }catch(Exception ex){self.Note(ex);}
  }
 }

@@ -1,4 +1,4 @@
-# Volcano-CharacterBridge 开发套件 · 0.8.68.33 · Environment 1.0
+# Volcano-CharacterBridge 开发套件 · 0.8.68.34 · Environment 1.0
 
 先从仓库根目录运行 `./Build.ps1` 生成资源与独立服务端。编译依赖、角色模型及玩家设置需自行准备。
 
@@ -95,7 +95,8 @@
 |Unity/Assets/Scripts|仅用于兼容序列化的分件字段，实际运行逻辑由游戏宿主提供|
 |Unity/Assets/*.shader 及 *.cginc|Toon、Portrait、Host、查找表采样、雨水、局部材质及角色阴影|
 |Client|BepInEx 主插件。Plugin、ServerAssets、PresentationLayer、RoleBindings、WheelController、Wearables 等|
-|Fika|可选联机扩展源码，编译需要自己提供兼容的 Fika.Core.dll|
+|Dance|[可选舞蹈附属 MOD](Docs/Dance.md)，使用 `./Kit.ps1 -Step Client -WithDance` 构建|
+|Fika、DanceFika|体型同步与舞蹈同步，编译时用 `-FikaDll` 指定 Fika.Core.dll|
 |ServerTemplate|角色数据模板。Build 只生成 ServerTemplates 下的数据|
 |Examples/RoleSettings.json|专属 F12 材质滑块样例。替换 label 和 slot 后使用|
 |Tests、Docs/Notes、Tools|历史测试入口、专题笔记、扩展工具源码。历史测试依赖各自的场景和包，不作为 Kit.ps1 的前置步骤|

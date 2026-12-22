@@ -1,6 +1,6 @@
 # 构建与验证
 
-公开版基于 Volcano-CharacterBridge 0.8.68.33，使用独立工作目录构建。通用框架与角色扩展可分开构建。首次编译请运行根目录的 Build.ps1。它会调用 Unity 生成资源，然后编译 C# 项目。对比验证以资源名称、可加载性和测试结果为准，重新构建的 Unity 二进制文件可能有不同的哈希值。
+公开版基于 Volcano-CharacterBridge 0.8.68.34，使用独立工作目录构建。通用框架与角色扩展可分开构建。首次编译请运行根目录的 Build.ps1。它会调用 Unity 生成资源，然后编译 C# 项目。对比验证以资源名称、可加载性和测试结果为准，重新构建的 Unity 二进制文件可能有不同的哈希值。
 
 ## 资源回读
 
@@ -9,14 +9,19 @@
 | 文件名前缀为 characterbridge- | 用途 | 部署方式 |
 | --- | --- | --- |
 | edge、eyes、lens、scene、gear | 轮廓、眼部、镜头、场景受光、装备 | 嵌入 CharacterBridge.dll |
-| render、library、preview | 通用渲染、动作库、预览卡片 | 放在主插件旁 |
+| render | 通用渲染 | 放在主插件旁 |
+| library、preview | 动作库、预览卡片 | 仅随 Dance 提供，放在附属插件旁 |
+
+每次构建自动执行 [安装包检查](SDK/Tools/TestClientPackages.ps1)，对照选项验证独立 ZIP 的文件列表、程序集引用、播放器类型和许可清单。先构建完整组合再构建默认版本，核对第二次输出仅有 Core。默认回读 6 个资源包，选装舞蹈回读 8 个。
 
 ## 在本机复核
 
 在仓库根目录设置 README 中的环境变量。关闭已打开的 SDK 工程，依次运行下列命令。
 
 ```powershell
-./Build.ps1 -WithRoles
+./Build.ps1 -WithRoles -WithDance
+dotnet run --project SDK/Tests/Split -c Release
+./Build.ps1
 dotnet run --project SDK/Tests/Compatibility -c Release
 dotnet run --project SDK/Tests/OutfitTests.csproj -c Release
 foreach ($method in 'EyeSystemTests.Signals','InkDistanceRegression.Check','CBIsolationTests.Run','CBWave25Tests.CheckAll') {
@@ -53,3 +58,13 @@ pwsh -NoProfile -File SDK/Tests/Test-Notices.ps1
 游戏内另行核对未保存的手动试穿、同名角色、缺件、战局禁用、快速切页、重登持久化和断网后的档案状态。检查第一人称、本人第三人称、队友、手持武器和原本已隐藏的装备。使用独立服务端验证整套换装、单独切换语音和重登后的保存结果。
 
 验证装备渲染器时，将 SDK/Tests/GearVisibilityTests.cs 与 SDK/Client/GearVisibility.cs 复制到隔离 Unity 工程的 Assets/Editor/，运行 GearVisibilityTests.Run，检查隐藏、按相机恢复、瞄具排除、预隐藏与销毁。另将 SDK/Tests/LicenseSmoke.cs 复制到独立 SDK 副本的 Unity/Assets/Editor/，运行 LicenseSmoke.Run 检查完整包和模型包。两个测试都无需真实角色素材。
+
+## 舞蹈联机回归测试
+
+指定本机 Fika.Core.dll 后，用以下命令验证命令判定、转盘再次触发、主从时钟、跟跳和停止。测试使用模拟数据包，实际局域网联机和游戏内画面请按[验收清单](SDK/Docs/Dance.md)检查。
+
+```powershell
+$env:CB_TEST_FIKA = "$env:CB_GAME/BepInEx/plugins/Fika/Fika.Core.dll"
+./Build.ps1 -WithDance -FikaDll $env:CB_TEST_FIKA
+dotnet run --project SDK/Tests/Split -c Release "-p:FikaDll=$env:CB_TEST_FIKA"
+```

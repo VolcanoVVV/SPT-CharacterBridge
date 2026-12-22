@@ -263,7 +263,7 @@ public sealed partial class Plugin {
   }
   return true;
  }
- float ViewRatio(Player p){
+ internal float ViewRatio(Player p){
   if(p)foreach(var pair in fitsByRig)if(pair.Value.actor==p)return pair.Value.view;
   return 1;
  }

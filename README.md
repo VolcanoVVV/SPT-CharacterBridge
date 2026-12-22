@@ -1,10 +1,24 @@
 # Volcano-CharacterBridge
 
-**第一作者 / Lead author**　[VolcanoVVV](https://github.com/VolcanoVVV)　·　**源码基线**　0.8.68.33　·　**目标环境**　SPT 4.1.6 / EFT 40743
+**第一作者 / Lead author**　[VolcanoVVV](https://github.com/VolcanoVVV)　·　**源码基线**　0.8.68.34　·　**目标环境**　SPT 4.1.6 / EFT 40743
 
 Volcano-CharacterBridge 让 SPT 角色包使用独立的展示骨架、表情、服装和渲染效果。客户端负责运行时加载与动画，服务端负责角色注册、换装和语音保存，Unity SDK 提供从 PMX 检查、材质与物理配置到导出验证的制作流程。
 
-## 0.8.68.33 · 独立服务端与角色工坊
+## 0.8.68.34 · 跳舞改为可选附属 MOD
+
+首次安装解压 Core 到游戏根目录。需要跳舞时，再解压 Dance 并准备兼容的动作包。单装 Core 时不会接管 N 键，也不会加载动作库。角色工坊、表情、语音、装备、待机和普通视角切换继续由核心提供。
+
+| 包名 | 用途 | 依赖 |
+| --- | --- | --- |
+| Core | 客户端、API、渲染与公共服务端 | SPT 4.1.6 |
+| Dance | 长按 N 打开转盘，R 编辑，提供动作播放、预览、音乐与镜头 | Core、可用动作 |
+| Fika | 联机体型同步 | Core、Fika.Core |
+| DanceFika | 舞蹈同步和附近跟跳 | Core、Dance、Fika.Core |
+| Roles | 8 个角色扩展 DLL | Core、对应角色资源 |
+
+**从旧版升级时请替换原主插件。** 装有旧 CharacterBridge.Fika.dll 时也需同步更新或停用。旧联机插件包含舞蹈同步逻辑。卸载舞蹈只需在退出游戏后移出 `BepInEx/plugins/CharacterBridge.Dance` 目录。详见[升级、卸载与联机说明](SDK/Docs/Dance.md)。
+
+## 独立服务端与角色工坊
 
 - 主插件 GUID 为 `com.volcano.characterbridge`。首次启动时，如果新配置不存在，会复制旧的 `volcano.characterbridge.cfg` 并保留原件。旧 GUID 仅用于满足以前的依赖声明。升级时请替换旧版 DLL，避免同时加载两套框架。
 - [独立服务端与 Voice V1](SDK/Docs/Independent.md) 统一从 `SPT_Runtime/user/mods/CharacterBridge.Server/Roles/<ID>` 注册角色。框架不再依赖 WTT。工坊能单独切换 PMC 语音，换装保留当前声音。旧角色迁移前请备份，避免重复注册。
@@ -46,7 +60,9 @@ Volcano-CharacterBridge 让 SPT 角色包使用独立的展示骨架、表情、
 | [SDK/ServerTemplate](SDK/ServerTemplate) | 角色包数据模板 |
 | [SDK/API](SDK/API) | 工坊、环境与角色扩展 API |
 | [RolePacks](RolePacks) | 8 个可选客户端扩展 |
-| [SDK/Fika](SDK/Fika) | 可选联机适配插件 |
+| [SDK/Dance](SDK/Dance) | 独立舞蹈客户端 |
+| [SDK/Fika](SDK/Fika) | 体型同步 |
+| [SDK/DanceFika](SDK/DanceFika) | 舞蹈同步 |
 | [SDK/Author](SDK/Author) · [SDK/Tools](SDK/Tools) | Blender 与 Python 制作工具、动作包工具 |
 
 ## 首次构建
@@ -61,13 +77,14 @@ $env:CB_UNITY = 'D:\Unity\2022.3.43f1\Editor\Unity.exe'
 ./Build.ps1
 ```
 
-脚本从源码构建并回读八个资源包，再编译主插件、API 和独立服务端。编译结果留在仓库内，脚本不会写入游戏目录。
+默认构建回读 6 个核心资源包，编译主插件、API 和独立服务端。编译结果留在仓库内，脚本不会写入游戏目录。
 
-- **附带 8 个角色扩展**　执行 `./Build.ps1 -WithRoles`。扩展会写入 `SDK/Stage/BepInEx/plugins/CharacterBridgeRoles`。
+- **同时构建跳舞附属 MOD**　执行 `./Build.ps1 -WithDance`，额外回读动作库与预览资源，单独生成 Dance 包。
+- **附带 8 个角色扩展**　执行 `./Build.ps1 -WithRoles`。扩展单独输出到 Roles 包。
 - **只编译客户端**　执行 `./Build.ps1 -CoreOnly`，可跳过服务端依赖。
-- **包含联机适配**　执行 `./Build.ps1 -FikaDll 'D:\SPT\BepInEx\plugins\Fika\Fika.Core.dll'`，需自行提供兼容版本。
+- **包含联机适配**　执行 `./Build.ps1 -FikaDll 'D:\SPT\BepInEx\plugins\Fika\Fika.Core.dll'`，需自行提供兼容版本。加上 `-WithDance` 时同时生成 DanceFika 包。
 - **增量编译**　完成一次完整构建后，若未改 Shader 和眼部索引，可以使用 `./Build.ps1 -SkipUnity`。也可在 Unity 的 CharacterBridge 菜单中运行 构建客户端资源。
-- **输出**　主插件和三个外部资源包在 `SDK/Stage/BepInEx/plugins/CharacterBridge`，另五个资源包嵌入主 DLL。独立服务端在 `SDK/Stage/SPT_Runtime/user/mods/CharacterBridge.Server`。Stage 会保留旧文件，打包前请核对 Fika 等可选项。
+- **输出**　每次构建在 `SDK/Build/Packages/<版本号>-<时间戳>/` 生成所选 ZIP 和对应的解压目录。包内已含许可声明。脚本会逐包检查文件和程序集依赖。
 
 ## 制作与验证
 

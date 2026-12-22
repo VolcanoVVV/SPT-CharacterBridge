@@ -1,5 +1,5 @@
 #requires -Version 7.0
-param([Alias('游戏目录')][string]$GameDir=$env:CB_GAME,[Alias('程序集')][string]$Assembly="$PSScriptRoot/../Stage/BepInEx/plugins/CharacterBridge/CharacterBridge.dll")
+param([Alias('游戏目录')][string]$GameDir=$env:CB_GAME,[Alias('程序集')][string]$Assembly="$PSScriptRoot/../Client/bin/Release/netstandard2.1/CharacterBridge.dll")
 $ErrorActionPreference='Stop'
 Add-Type -Path "$GameDir/BepInEx/core/Mono.Cecil.dll"
 $dir="$GameDir/BepInEx/plugins/CharacterBridgeRoles"

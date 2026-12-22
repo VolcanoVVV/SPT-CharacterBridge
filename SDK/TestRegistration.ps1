@@ -31,7 +31,7 @@ Copy-Item -LiteralPath "$src/SPT_Data" -Destination $test -Recurse
 [IO.Compression.ZipFile]::ExtractToDirectory($zip,$dest)
 $shared="$test/user/mods/CharacterBridge.Server"
 if(Test-Path -LiteralPath "$shared/Roles/$Role/CharacterBridge.Server.json"){
- $dll="$PSScriptRoot/Stage/SPT_Runtime/user/mods/CharacterBridge.Server/CharacterBridge.Server.dll"
+ $dll="$PSScriptRoot/SharedServer/bin/Release/net10.0/CharacterBridge.Server.dll"
  if(!(Test-Path -LiteralPath $dll)){$dll="$src/user/mods/CharacterBridge.Server/CharacterBridge.Server.dll"}
  if(!(Test-Path -LiteralPath $dll)){throw '请先构建或安装共用服务端 CharacterBridge.Server'}
  Copy-Item -LiteralPath $dll -Destination $shared

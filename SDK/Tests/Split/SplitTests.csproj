@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup>
+  <TargetFramework>net10.0</TargetFramework>
+  <OutputType>Exe</OutputType>
+  <StartupObject>SplitTests</StartupObject>
+  <NuGetAudit>false</NuGetAudit>
+  <GameDir Condition="'$(GameDir)'==''">$(CB_GAME)</GameDir>
+  <Managed>$(GameDir)/EscapeFromTarkov_Data/Managed</Managed>
+  <Bin>bin/Release/netstandard2.1</Bin>
+  <DefineConstants Condition="'$(FikaDll)'!=''">$(DefineConstants);WITH_FIKA</DefineConstants>
+ </PropertyGroup>
+ <ItemGroup>
+  <Compile Include="../../Dance/WheelPress.cs" Link="WheelPress.cs" />
+  <Compile Include="../InputTest.cs" Link="InputTest.cs" />
+  <Reference Include="CharacterBridge" HintPath="../../Client/$(Bin)/CharacterBridge.dll" />
+  <Reference Include="CharacterBridge.Dance" HintPath="../../Dance/$(Bin)/CharacterBridge.Dance.dll" />
+  <Reference Include="Unity.Postprocessing.Runtime" HintPath="$(Managed)/Unity.Postprocessing.Runtime.dll" Private="false" />
+  <Reference Include="Assembly-CSharp" HintPath="$(Managed)/Assembly-CSharp.dll" Private="false" />
+  <Reference Include="UnityEngine.UI" HintPath="$(Managed)/UnityEngine.UI.dll" Private="false" />
+  <Reference Include="UnityEngine.CoreModule" HintPath="$(Managed)/UnityEngine.CoreModule.dll" Private="false" />
+  <Reference Include="0Harmony" HintPath="$(GameDir)/BepInEx/core/0Harmony.dll" Private="false" />
+  <Reference Include="BepInEx" HintPath="$(GameDir)/BepInEx/core/BepInEx.dll" Private="false" />
+ </ItemGroup>
+ <ItemGroup Condition="'$(FikaDll)'!=''">
+  <Compile Include="../PacketTest.cs" Link="PacketTest.cs" />
+  <Reference Include="Fika.Core" HintPath="$(FikaDll)" Private="false" />
+  <Reference Include="CharacterBridge.Dance.Fika" HintPath="../../DanceFika/$(Bin)/CharacterBridge.Dance.Fika.dll" />
+ </ItemGroup>
+</Project>

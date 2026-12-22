@@ -24,14 +24,15 @@ namespace CharacterBridge {
   data=track;track.emoteId=id;sound=trackAudio;
   introSound=opening;
   if(opening&&!sound)throw new InvalidDataException("Intro requires loop audio "+name);
+  DancePlan plan=null;
   if(sound){
-   track.plan=DancePlan.Create(track.duration,(double)sound.samples/sound.frequency,
+   plan=DancePlan.Create(track.duration,(double)sound.samples/sound.frequency,
      opening?(double)opening.samples/opening.frequency:0,fit,track.Seam);
-   track.period=track.plan.period;
+   track.plan=plan;track.period=plan.period;
   }
   string key=(string.IsNullOrEmpty(sync)?clip:sync)+"|"+((int)Math.Round(track.duration*1000)).ToString(System.Globalization.CultureInfo.InvariantCulture)+"|"+(sound?audioHash:"");
-  if(opening||(sound&&track.plan.mode!="aligned"))
-   key+="|v2|"+introHash+"|"+track.plan.mode+"|"+((int)Math.Round(track.plan.lead*1000)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+  if(opening||(sound&&plan.mode!="aligned"))
+   key+="|v2|"+introHash+"|"+plan.mode+"|"+((int)Math.Round(plan.lead*1000)).ToString(System.Globalization.CultureInfo.InvariantCulture);
   uint hash=2166136261;foreach(char c in key)hash=unchecked((hash^c)*16777619);
   signature=hash==0?1:hash;
   // Original action signature, independent of the current character or wheel slot.

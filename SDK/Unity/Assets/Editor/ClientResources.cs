@@ -13,21 +13,26 @@ namespace CharacterBridge.EditorTools
         }
 
         [MenuItem("CharacterBridge/构建客户端资源")]
-        public static void Build()
+        public static void Build() => BuildResources(true);
+        public static void BuildCore() => BuildResources(false);
+        static void BuildResources(bool withDance)
         {
-            var jobs = new[] {
+            var jobs = new System.Collections.Generic.List<AssetBundleBuild> {
                 Job("gear", "Assets/Editor/Equipment1.shader"),
                 Job("edge", "Assets/EdgeResolve.shader"),
                 Job("eyes", "Assets/EyeFilm.shader", "Assets/EyeIndex.txt"),
                 Job("lens", "Assets/Editor/PreviewLens/Lens.shader", "Assets/Editor/PreviewLens/Hide.shader"),
                 Job("scene", "Assets/SceneReceiver.shader"),
                 Job("render", "Assets/Toon.shader", "Assets/Portrait.shader"),
-                Job("library", "Assets/LibraryBlur.shader"),
-                Job("preview", "Assets/ActionCard.shader")
             };
+            if (withDance)
+            {
+                jobs.Add(Job("library", "Assets/LibraryBlur.shader"));
+                jobs.Add(Job("preview", "Assets/ActionCard.shader"));
+            }
             var output = Path.GetFullPath("../Build/ClientResources");
             Directory.CreateDirectory(output);
-            var manifest = BuildPipeline.BuildAssetBundles(output, jobs,
+            var manifest = BuildPipeline.BuildAssetBundles(output, jobs.ToArray(),
                 BuildAssetBundleOptions.ChunkBasedCompression | BuildAssetBundleOptions.StrictMode,
                 BuildTarget.StandaloneWindows64);
             if (!manifest) throw new Exception("Client resource build failed");
@@ -57,17 +62,21 @@ namespace CharacterBridge.EditorTools
                 finally { bundle.Unload(true); }
             }
             var resources = Path.GetFullPath("../Client/Resources");
-            var stage = Path.GetFullPath("../Stage/BepInEx/plugins/CharacterBridge");
             Directory.CreateDirectory(resources);
-            Directory.CreateDirectory(stage);
             foreach (var job in jobs)
             {
                 var file = job.assetBundleName;
                 bool embedded = file == "characterbridge-gear.bundle" || file == "characterbridge-edge.bundle" || file == "characterbridge-eyes.bundle" ||
                                 file == "characterbridge-lens.bundle" || file == "characterbridge-scene.bundle";
-                File.Copy(Path.Combine(output, file), Path.Combine(embedded ? resources : stage, file), true);
+                if (embedded) File.Copy(Path.Combine(output, file), Path.Combine(resources, file), true);
+                // The role verification tools also open the shared renderer from Stage.
+                if (file == "characterbridge-render.bundle")
+                {
+                    Directory.CreateDirectory(BuildBridge.Stage);
+                    File.Copy(Path.Combine(output, file), Path.Combine(BuildBridge.Stage, file), true);
+                }
             }
-            Debug.Log("Verified eight CharacterBridge client bundles.");
+            Debug.Log(withDance ? "Verified eight CharacterBridge client bundles." : "Verified six CharacterBridge client bundles.");
         }
     }
 }

@@ -43,7 +43,7 @@ public sealed class Presentation : IDisposable {
  public float EyeMotionStrength {get;set;}=1;
  public bool EyeMotionActive=>micro?.Active??false;
  readonly Dictionary<int,PlayerTrack> actions=new Dictionary<int,PlayerTrack>();
- readonly PropView propView=new PropView();
+ IPropRenderer propView;
  PlayerTrack dance;
  readonly Transform motionRoot;
  readonly ActionGrounding grounding;
@@ -151,7 +151,8 @@ public sealed class Presentation : IDisposable {
    skin.SetBlendShapeWeight(minus,Mathf.Max(0,-weight));
   }
  }
- public Presentation(Rig r,Dictionary<string,ClipData> clips,int seed){
+ public Presentation(Rig r,Dictionary<string,ClipData> clips,int seed):this(r,clips,seed,true){}
+ public Presentation(Rig r,Dictionary<string,ClipData> clips,int seed,bool withActions){
   rig=r;def=r.P.outfit;
   var map=r.Skin.bones.ToDictionary(b=>b.name);
   motionRoot=map[r.P.root];
@@ -161,7 +162,7 @@ public sealed class Presentation : IDisposable {
   eyes=Rule(def.blink);idle=Rule(def.ambient);
   detail=new NativeFace(r.Skin);
   micro=EyeMicromotion.Create(r.P.art?.role,r.Skin,seed);
-  AddActions(clips,map);
+  if(withActions)AddActions(clips,map);
   zones=(def.zones??Array.Empty<SoftRegion>()).Select(d=>new Zone(d,map[d.bone],r.Skin,r.P.art?.role?.soft)).ToArray();
   if(zones.Length>0){
    var profile=EquipmentProfile.Get(r.P,r.Skin);
@@ -227,7 +228,8 @@ public sealed class Presentation : IDisposable {
   eyes?.Tick(rig.Model,dt,blink && (!(dance?.DrivesBlink??false)||FaceMix.clip==0),this,true);
   idle?.Tick(rig.Model,dt,ambient && (!idle.DrivesFace || !(dance?.DrivesFace??false)),this,false);
   dance?.Sample(phase,Mathf.SmoothStep(0,1,tail),facing.HasValue?motionRoot:null,facing??0,actorYaw);
-  propView.Sample(dance?.Props,rig.Model.transform,motionRoot,rig.Skin,phase,facing??0);
+  if(propView==null&&dance?.Props?.Length>0)propView=dance.Props[0].CreateRenderer();
+  propView?.Sample(dance?.Props,rig.Model.transform,motionRoot,rig.Skin,phase,facing??0);
   rig.contactDance=dance==null?0:Mathf.SmoothStep(0,1,tail);
   if(rig.motion!=null)rig.motion.DanceWeight=rig.contactDance;
   micro?.Tick(dt,EyeMotionStrength);
@@ -257,7 +259,7 @@ public sealed class Presentation : IDisposable {
  }
  public void Dispose(){
   rig.contactDance=0;rig.contact?.Reset();
-  detail.Clear();propView.Dispose();
+  detail.Clear();propView?.Dispose();
   if(rig.Model&&rig.Skin){
    eyes?.Tick(rig.Model,0,false,this,true);
    idle?.Tick(rig.Model,0,false,this,false);

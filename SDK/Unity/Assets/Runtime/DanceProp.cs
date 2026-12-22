@@ -4,7 +4,8 @@ using System.IO;
 using UnityEngine;
 using Object=UnityEngine.Object;
 namespace CharacterBridge {
-[Serializable] public sealed class DanceProp {
+[Serializable] public sealed class DanceProp : IClipProp {
+ public IPropRenderer CreateRenderer()=>new PropView();
  public string key,model,mount,source;
  public int[] parents;
  public string[] textures;
@@ -28,7 +29,9 @@ namespace CharacterBridge {
  }
 }
 // Only create renderer and transform components. No exported scene scripts run.
-public sealed class PropView : IDisposable {
+public sealed class PropView : IPropRenderer {
+ void IPropRenderer.Sample(IClipProp[] defs,Transform model,Transform pelvis,SkinnedMeshRenderer skin,float phase,float yaw)
+  =>Sample((DanceProp[])defs,model,pelvis,skin,phase,yaw);
  sealed class Part {
   public GameObject root;
   public Renderer draw;

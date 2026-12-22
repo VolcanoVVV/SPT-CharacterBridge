@@ -15,9 +15,9 @@ public sealed partial class Plugin {
   public int Order;
   public bool? ShowRangeAsPercent,IsAdvanced;
  }
- ConfigEntry<T> General<T>(string section,string key,T initial,string help)
+ internal ConfigEntry<T> General<T>(string section,string key,T initial,string help)
   =>General(section,key,initial,new ConfigDescription(help));
- ConfigEntry<T> General<T>(string section,string key,T initial,ConfigDescription desc){
+ internal ConfigEntry<T> General<T>(string section,string key,T initial,ConfigDescription desc){
   return Config.Bind(section,key,initial,RoleBindings.GeneralDescription(section,key,desc));
  }
  sealed partial class RoleBindings {

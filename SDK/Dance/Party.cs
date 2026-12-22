@@ -1,3 +1,4 @@
+using Pack=CharacterBridge.Plugin.CharacterModel;
 using System;
 using System.Collections.Generic;
 using BepInEx.Configuration;
@@ -6,7 +7,7 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 
 namespace CharacterBridge {
-public sealed partial class Plugin {
+public sealed partial class DancePlugin {
  ConfigEntry<float> volume,fullDistance,silentDistance,joinDistance;
  ConfigEntry<KeyboardShortcut> joinKey;
  Player nearby;
@@ -37,16 +38,18 @@ public sealed partial class Plugin {
   joinDistance=General("联机跟跳","邀请距离 (米)",7f,new ConfigDescription("站在舞者附近时显示跟跳提示。",new AcceptableValueRange<float>(1,30)));
   joinKey=General("联机跟跳","跟跳按键",new KeyboardShortcut(KeyCode.F),"仅在出现提示时生效，避免与动作转盘使用同一按键。");
  }
- static Emote Match(Pack p,int id,uint key=0){
-  if(p==null||id<1||id>=p.byId.Length)return null;
-  var move=p.byId[id];
+ Emote Match(Pack p,int id,uint key=0){
+  if(p==null||id<1)return null;
+  var moves=Catalog(p).byId;
+  if(id>=moves.Length)return null;
+  var move=moves[id];
   return move!=null&&(key==0||move.signature==key)?move:null;
  }
  Pack wearing;
  Player checkedPlayer;
  double recheck;
  Pack WornPack(Player me){
-  foreach(var pair in layers)if(!pair.Key.Preview&&pair.Value.actor==me)return pair.Value.pack;
+  foreach(var pair in core.targets)if(!pair.rig.Preview&&pair.actor==me)return pair.source;
   if(checkedPlayer==me&&ActionBus.Now<recheck)return wearing;
   recheck=ActionBus.Now+.5;checkedPlayer=me;wearing=null;
   if(!me.PlayerBody)return null;
@@ -62,12 +65,8 @@ public sealed partial class Plugin {
   }
   return null;
  }
- static bool TextEntry(){
-  var obj=EventSystem.current?EventSystem.current.currentSelectedGameObject:null;
-  return obj&&(obj.GetComponent("TMP_InputField")||obj.GetComponent("InputField"));
- }
  bool JoinPressed(){
-  if(!nearby||offered==null||observing||pressing||!inputReady||ActionBus.LocalId<0||!Input.GetKeyDown(joinKey.Value.MainKey)||!joinKey.Value.IsDown()||TextEntry())return false;
+  if(!nearby||offered==null||observing||pressing||!core.inputReady||ActionBus.LocalId<0||!Input.GetKeyDown(joinKey.Value.MainKey)||!joinKey.Value.IsDown()||TextEntry())return false;
   var player=Local;
   if(!Alive(player)||!Alive(nearby)||Busy(player)||Vector3.Distance(player.Position,nearby.Position)>joinDistance.Value||
      !ActionBus.RemoteState(nearby,out var state)||!invitation.Matches(state)||!state.Compatible(offered))return false;
@@ -78,7 +77,7 @@ public sealed partial class Plugin {
   return true;
  }
  void Hint(){
-  if(!nearby||offered==null||observing||pressing||!enabledSetting.Value||!Application.isFocused||Event.current.type!=EventType.Repaint)return;
+  if(!nearby||offered==null||observing||pressing||!core.Enabled||!Application.isFocused||Event.current.type!=EventType.Repaint)return;
   if(prompt==null){
    promptFont=Font.CreateDynamicFontFromOSFont(new[]{"Microsoft YaHei UI","Microsoft YaHei","Arial"},26);
    prompt=new GUIStyle(GUI.skin.label){font=promptFont,fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter,richText=false,wordWrap=false};
@@ -119,10 +118,10 @@ public sealed partial class Plugin {
   if(ActionBus.HasPeers&&Alive(me)){
    bool canJoin=!pressing&&!observing&&!Busy(me)&&Application.isFocused&&!TextEntry()&&ActionBus.LocalId>=0&&joinKey.Value.MainKey!=KeyCode.None&&joinKey.Value.MainKey!=danceKey.Value.MainKey;
    var local=canJoin?WornPack(me):null;
-   foreach(var pair in layers){
-    var layer=pair.Value;var who=layer.actor;
-    if(pair.Key.Preview||!who||who.IsYourPlayer||!ActionBus.RemoteState(who,out var s)||!Alive(who))continue;
-    var remote=Match(layer.pack,s.id,s.key);if(remote==null)continue;
+   foreach(var pair in core.targets){
+    var layer=pair;var who=layer.actor;
+    if(pair.rig.Preview||!who||who.IsYourPlayer||!ActionBus.RemoteState(who,out var s)||!Alive(who))continue;
+    var remote=Match(layer.source,s.id,s.key);if(remote==null)continue;
     float distance=Vector3.Distance(me.Position,who.Position);
     Sound(s,remote,distance);
     if(local==null||distance>nearest)continue;

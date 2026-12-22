@@ -6,38 +6,25 @@ using UnityEngine;
 
 namespace CharacterBridge {
 public sealed partial class Plugin {
- ConfigEntry<bool> gazeDance,gazeAll,gazeEnabled,gazeIdle,gazeMenu,gazeRaid;
+ ConfigEntry<bool> gazeAll,gazeEnabled,gazeIdle;
  ConfigEntry<float> headGain,eyeGain,gazeSpeed;
- ConfigEntry<float> turnThreshold,turnLimit,transition;
- ConfigEntry<string> facingMode;
- ConfigEntry<bool> nativeDanceView;
- const string CameraFacing="摄像机朝向",ModelFacing="模型朝向";
+ ConfigEntry<float> turnThreshold,turnLimit;
+ internal ConfigEntry<float> transition;
+ internal int occlusionMask;
  void SetupView(){
-  nativeDanceView=General("动作镜头","第三人称舞蹈沿用游戏镜头",false,"仅从第三人称开舞时生效。启用后继续播放动作，暂停自动环绕、缩放和拖动，方便对照游戏原有机位。");
-  transition=General("动作镜头","视角过渡时长（秒）",.42f,new ConfigDescription("进入、退出舞蹈及普通第一和第三人称切换。0 为立即切换。",new AcceptableValueRange<float>(0,1.2f)));
-  facingMode=General("动作镜头","跳舞朝向",CameraFacing,new ConfigDescription("菜单和仓库朝向绘制本角色的预览镜头，战局沿用开舞时的视角。菜单中仍可拖动预览角色旋转。战局中开舞后锁定，环绕镜头不带动身体。",new AcceptableValueList<string>(CameraFacing,ModelFacing)));
+  transition=General("动作镜头","视角过渡时长（秒）",.42f,new ConfigDescription("第一和第三人称之间的视角过渡。0 为立即切换。",new AcceptableValueRange<float>(0,1.2f)));
   gazeEnabled=General("动作视线","启用镜头注视",true,"关闭后所有场景都还原动作朝向。自然眨眼与微动仍由角色页控制。");
   gazeIdle=General("动作视线","主界面待机注视",true,"主界面、仓库和角色预览的待机状态看向镜头。");
-  gazeMenu=General("动作视线","主界面舞蹈注视",true,"主界面及角色预览播放动作时看向镜头，受跳舞总开关控制。");
-  gazeRaid=General("动作视线","战局舞蹈注视",true,"战局中播放动作时看向主相机，不改变角色移动方向。");
   headGain=General("动作视线","头部跟随强度",1f,new ConfigDescription("设为零只移动眼睛。",new AcceptableValueRange<float>(0,1)));
   eyeGain=General("动作视线","眼球跟随强度",1f,new ConfigDescription("设为零只移动头部。",new AcceptableValueRange<float>(0,1)));
   gazeSpeed=General("动作视线","跟随速度",1f,new ConfigDescription("数值越小，跟随越慢。",new AcceptableValueRange<float>(.1f,5)));
-  gazeDance=General("动作视线","跳舞时看向摄像机",true,"主界面和战局跳舞时注视镜头的总开关。");
   turnThreshold=General("动作视线","开始转头的夹角（度）",15f,new ConfigDescription("优先用眼球覆盖的角度。眼球行程或强度不足时由头部提前补足，仍受最大转头角度限制。",new AcceptableValueRange<float>(0,45)));
   turnLimit=General("动作视线","最大转头角度（度）",48f,new ConfigDescription("相对当前动画的额外转头上限。设为 0 只动眼睛。",new AcceptableValueRange<float>(0,75)));
-  gazeAll=General("动作视线","所有场景看向摄像机",false,new ConfigDescription("包括仓库、菜单预览、战局和非舞蹈状态。开启后覆盖分场景开关，仍遵守注视总开关和转头上限。",null,new ConfigurationManagerAttributes{IsAdvanced=true}));
+  gazeAll=General("动作视线","所有场景看向摄像机",false,new ConfigDescription("包括仓库、菜单预览、战局和待机状态。开启后覆盖分场景开关，仍遵守注视总开关和转头上限。",null,new ConfigurationManagerAttributes{IsAdvanced=true}));
   occlusionMask=LayerMask.GetMask("HighPolyCollider","LowPolyCollider","Terrain","Default");
  }
- float Facing(Player actor,float cameraHeading){
-  if(facingMode.Value==CameraFacing)return cameraHeading;
-  foreach(var pair in layers)
-   if(!pair.Key.Preview&&pair.Value.actor==actor&&pair.Key.BodyHeading.HasValue)
-    return pair.Key.BodyHeading.Value;
-  return Mathf.Repeat(actor.Rotation.x,360);
- }
  bool WantsAim(Rig rig,Layer layer)=>CameraGaze.Selected(gazeEnabled.Value,gazeAll.Value,rig.Preview,
-    layer.view.ActionId!=0,gazeIdle.Value,gazeDance.Value,gazeMenu.Value,gazeRaid.Value);
+    layer.view.ActionId!=0,gazeIdle.Value,stage?.Gaze(rig.Preview)==true,true,true);
  void HoldView(Rig rig,Layer layer,bool beforeSkin){
   if(!WantsAim(rig,layer)||layer.gaze.Held||
      rig.Skin.shadowCastingMode==UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly)return;
@@ -60,11 +47,10 @@ public sealed partial class Plugin {
   if(cam.stereoEnabled)return;
   var main=CameraManager.Instance?.Camera;
   bool overlay=cam!=main&&(cam.clearFlags==CameraClearFlags.Depth||cam.clearFlags==CameraClearFlags.Nothing);
-  if(layers.Count==0&&!(hostPreview&&hostPose!=null))return;
+  if(layers.Count==0&&stage==null)return;
   var parent=cam.targetTexture?cam.GetComponentInParent<EFT.UI.PlayerModelView>(true):null;
   int rank=cam.targetTexture?2:1;
-  if(hostPreview&&hostPose!=null&&hostPose.Anchor&&(!parent||!poseView||parent==poseView))
-   hostLens.Observe(cam,hostPose.VisiblePart,hostPose.Anchor.position+Vector3.up*.55f,hostPose.Anchor.position,parent?4:rank);
+  stage?.Observe(cam,parent,rank);
   foreach(var pair in layers){
    var rig=pair.Key;var layer=pair.Value;
    if(!rig.Showing||!rig.Skin||!rig.Anchor)continue;
@@ -95,7 +81,7 @@ public sealed partial class Plugin {
   RestoreLift();
   RestoreWearables();
   foreach(var layer in layers.Values){layer.magazine.Restore();layer.itemOffset.Restore();layer.leftOffset.Restore();layer.gaze.Restore();}
-  orbit.Restore();pov.Restore();
+  stage?.RestoreOrbit();pov.Restore();
  }
  // Observe externally driven POV changes without hooking another mod, setting
  // player POV, or touching the gameplay transform outside the render callbacks.

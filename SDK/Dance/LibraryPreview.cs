@@ -3,7 +3,7 @@ using System.IO;
 using BepInEx.Configuration;
 using UnityEngine;
 namespace CharacterBridge {
-public sealed partial class Plugin {
+public sealed partial class DancePlugin {
  ConfigEntry<bool> hoverPreview,actionCards;
  AssetBundle cardBundle;
  Shader cardShader;

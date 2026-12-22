@@ -2,18 +2,18 @@ using System;
 using System.IO;
 using UnityEngine;
 namespace CharacterBridge {
-public sealed partial class Plugin {
+public sealed partial class DancePlugin {
  AssetBundle libraryAssets;
  LibraryBlur backdrop;
  bool blurFailed;
  int backdropFrame=-1;
- bool Editing=>wheel!=null&&wheel.open&&wheel.edit&&enabledSetting.Value&&painter!=null;
+ bool Editing=>wheel!=null&&wheel.open&&wheel.edit&&core.Enabled&&painter!=null;
  void Background(Camera cam,RenderTexture resolved=null){
   if(!Editing||blurFailed||!cam||cam.cameraType!=CameraType.Game||cam.stereoEnabled)return;
-  var main=SceneCamera;
+  var main=Plugin.SceneCamera;
   if(main&&main.isActiveAndEnabled){
    if(cam!=main)return;
-   if(!resolved&&scaledHook&&HasScaledOutput(cam)){backdrop?.Detach();return;}
+   if(!resolved&&core.ScaledHook&&Plugin.HasScaledOutput(cam)){backdrop?.Detach();return;}
   }else if(cam.targetTexture||cam.rect!=new Rect(0,0,1,1)||cam.clearFlags==CameraClearFlags.Depth||cam.clearFlags==CameraClearFlags.Nothing)return;
   try{
    if(backdrop==null){

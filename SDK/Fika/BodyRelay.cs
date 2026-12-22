@@ -24,7 +24,7 @@ public sealed partial class Relay {
  }
  void OnVote(BodyV1 p,NetPeer sender){
   if(!registeredBody||sender==null||!members.Contains(sender)||!sender.Player||
-     !votes.TryGetValue(p.actor,out var vote)||!vote.Ack(sender,p,ActionBus.Now))return;
+     !votes.TryGetValue(p.actor,out var vote)||!vote.Ack(sender,p,UnityEngine.Time.unscaledTimeAsDouble))return;
   if(p.kind==BodyV1.Reject)due=0;
  }
  void OnProposal(BodyV1 p){
@@ -41,7 +41,7 @@ public sealed partial class Relay {
  }
  void CancelVote(int id){
   var vote=votes[id];
-  var msg=vote.Next(false,ActionBus.Now);msg.kind=BodyV1.Cancel;
+  var msg=vote.Next(false,UnityEngine.Time.unscaledTimeAsDouble);msg.kind=BodyV1.Cancel;
   if(net.CoopHandler.Players.TryGetValue(id,out var actor))BodyLink.Revoke(actor);
   votes.Remove(id);
   if(peers.Count>0)net.SendData(ref msg,DeliveryMethod.ReliableOrdered,false);
@@ -53,14 +53,14 @@ public sealed partial class Relay {
   peers.Clear();transport.GetConnectedPeers(peers);
   if(!members.SetEquals(peers)||peers.Count!=transport.ConnectedPeersCount){
    foreach(var item in votes.Values){
-    var packet=item.Next(false,ActionBus.Now);packet.kind=BodyV1.Cancel;
+    var packet=item.Next(false,UnityEngine.Time.unscaledTimeAsDouble);packet.kind=BodyV1.Cancel;
     foreach(var peer in peers)if(members.Contains(peer))net.SendDataToPeer(ref packet,DeliveryMethod.ReliableOrdered,peer);
    }
    votes.Clear();members.Clear();BodyLink.Disconnect();due=0;
    if(peers.Count!=transport.ConnectedPeersCount)return;
    foreach(var peer in peers)members.Add(peer);
   }
-  double now=ActionBus.Now;
+  double now=UnityEngine.Time.unscaledTimeAsDouble;
   if(now<due)return;
   due=now+.32;
   var actors=net.CoopHandler.Players;

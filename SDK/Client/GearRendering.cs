@@ -177,7 +177,7 @@ public sealed partial class Plugin {
        rig.Skin.shadowCastingMode==UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly)continue;
     bool local=rig.Preview||layer.actor&&layer.actor.IsYourPlayer;
     if(local!=(order==0))continue;
-    if(!ExternalView(rig,layer)&&!((observing||returning)&&layer.actor&&layer.actor==dancer))continue;
+    if(!ExternalView(rig,layer)&&!(stage?.Showing(layer.actor)==true))continue;
     float distance=rig.Preview?0:Vector3.Distance(cam.transform.position,rig.Anchor.position);
     float max=gearDistance.Value;
     if(distance>=max||!gear.InView(rig.Skin))continue;

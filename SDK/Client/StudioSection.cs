@@ -37,7 +37,7 @@ internal readonly struct StudioSection {
      if(Has(k,"第一人称","枪模","手部","双脚"))return At("基础","体型",Has(k,"枪模","手部"));
      if(Has(k,"发丝","惯性","眨眼"))return At("动作","运动");
      return At("动作","舞蹈",false,k=="切换舞步"?3:0,"跳舞 转盘 舞步");
-    case "动作镜头":return At("动作","镜头",k.Contains("过渡"),0,"跳舞 摄像机");
+    case "动作镜头":return At("动作","镜头",k.Contains("过渡"),0,k.Contains("过渡")?"摄像机":"跳舞 摄像机");
     case "动作视线":return At("动作","注视",Has(k,"速度","角度","夹角","微动"),k=="启用镜头注视"?4:0,"眼神 视线");
     case "动作音频":return At("动作","音频",k.Contains("距离"),k.StartsWith("音量",StringComparison.Ordinal)?5:0,"音乐 跳舞");
     case "动作仓库":return At("动作","动作库");

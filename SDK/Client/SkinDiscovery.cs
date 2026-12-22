@@ -77,7 +77,7 @@ public sealed partial class Plugin {
  static void PreviewLoaded(PlayerModelView __instance){
   var self=Listening();
   if(!self||!__instance)return;
-  self.latestPreview=__instance;
+  self.stage?.Preview(__instance);
   self.pending.Add(__instance);
  }
  Camera loadingCamera;
