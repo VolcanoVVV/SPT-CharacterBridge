@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using Object=UnityEngine.Object;
-using Region=com.volcano.characterbridge.WearableFit.Region;
+using Region=CharacterBridge.WearableFit.Region;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // Temporarily transfer a rigid, stowed visual as a unit. Its descendants
 // (including LODs) inherit one root factor and keep authored local transforms.
 public sealed class CarriedVisual : IDisposable {

@@ -4,7 +4,7 @@ using System.Linq;
 using UnityEngine;
 using Object=UnityEngine.Object;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // A temporary display skeleton. No writes to player Transforms, controllers or shared meshes.
 public sealed partial class HostDance : IDisposable {
  readonly struct Basis {

@@ -2,11 +2,12 @@ using System;
 using System.Collections.Generic;
 using BepInEx.Configuration;
 using UnityEngine;
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Plugin {
  sealed class Layer {
   public readonly GearInventory gearItems=new GearInventory();
   public Talking talk;
+  public int extensionAction;
   public EyeDriver eyes;public EyeLight light;
   public readonly EyeEvents events=new EyeEvents();
   public EFT.PlayerBody wearBody;public Wardrobe wear;public float retryWear;public int lastWear=-1;
@@ -28,6 +29,7 @@ public sealed partial class Plugin {
   public uint reportedRun;
   public EFT.Player actor;public Presentation view;public bool sleeping;
   public readonly CharacterDetail detail=new CharacterDetail();
+  public WalkState walk;
   public float performanceTime;public CameraGaze gaze;public float lastSupport=-1;public float supportY;
   public WaterContact water;public Portrait portrait;public float sampled,nextProbe;
  }
@@ -73,7 +75,7 @@ public sealed partial class Plugin {
   ApplyDistance();
   SetupParty();SetupView();
   gunScale=General("动作","第三人称枪模缩放",1f,new ConfigDescription("第三人称和角色预览的手持与背负模型按同一比例缩小，双手间距同步调整。0 关闭，1 按臂展自动适配，2 为两倍缩小幅度。实际尺寸最低保留 50%。",new AcceptableValueRange<float>(0,ArmSize.MaxStrength)));
-  armScale=General("动作","第一人称手臂放大",1f,new ConfigDescription("仅影响第一人称显示。0 为原尺寸，1 自动适配，继续增大可加强效果。专属手部驱动可按掌心做等比缩放，通用驱动沿骨轴增粗。最大 160%，不修改第三人称模型。",new AcceptableValueRange<float>(0,ArmSize.MaxStrength)));
+  armScale=General("动作","第一人称手臂放大",1f,new ConfigDescription("仅影响第一人称显示。0 为原尺寸，1 自动适配，继续增大可加强效果。内置手部驱动和成功恢复原模的旧包以掌心为基准等比调整。0 可恢复原尺寸。无法恢复时通用驱动沿骨轴增粗。最大 160%，不修改第三人称模型。",new AcceptableValueRange<float>(0,ArmSize.MaxStrength)));
   handHeight=General("动作","手部高度适配",1f,new ConfigDescription("第三人称和预览按实时肩线、臂长和可达范围同步调整双手与手持物。1 自动，0 关闭。",new AcceptableValueRange<float>(0,1.5f)));
   collisionQuality=General("优化","角色碰撞精度","高",new ConfigDescription("支持分区碰撞的角色包生效。原有保留旧版。低优先主要挂件与身体，中增加裙摆和袖围，高增加骨链互撞，极高增加局部自碰撞与高速穿越检查。启用距离分级后，中距离最高使用中档。",new AcceptableValueList<string>("原有","低","中","高","极高")));
   distanceLod=General("优化","角色距离分级",true,"中距离降低发束和挂件的更新频率，远处暂停次级物理并逐渐过渡到基础渲染。预览保留完整效果。");
@@ -105,7 +107,15 @@ public sealed partial class Plugin {
   }else Portrait.SetSunZenith(sky&&sky.isActiveAndEnabled?sky.SunZenith:-1);
   var weather=EFT.Weather.WeatherController.Instance;
   var curve=weather?weather.WeatherCurve:null;
-  float target=curve!=null?Mathf.Clamp01(curve.Rain):0;
+  float target=curve!=null?Climate.Unit(curve.Rain):0;
+  var season=Seasons.Controller;
+  var precipState=weather&&weather.RainController?weather.RainController.State:null;
+  bool winter=precipState is RainController.AbstractStateWinter||
+   (precipState==null&&season!=null&&season.Season==ESeason.Winter);
+  Vector2 direction=curve!=null?curve.Wind:Vector2.zero;
+  Portrait.WeatherSample=Climate.Sample(curve!=null,season!=null,winter,target,curve?.Fog??0,
+   season?.SnowLevelOnTerrain??0,curve?.Temperature??10,direction.x,direction.y,
+   validSky?LightingRig.SolarWindow(sky.SunZenith):-1,weather?weather.GetInstanceID():0);
   // Use the same horizontal velocity and XZ mapping as ControlRain.
   var wind=curve!=null&&weather.WindController!=null?curve.Wind*weather.WindController.RainWindMultiplier:Vector2.zero;
   rainDrift=new Vector3(wind.x,0,wind.y);
@@ -115,13 +125,14 @@ public sealed partial class Plugin {
    int state=(target>.01f?1:0)|(power<.1f?2:0)|(LightingRig.SolarWindow(sky.SunZenith)<=0?4:0);
    if(state!=lastSkyState&&Time.unscaledTime>=nextSkyLog){
     nextSkyLog=Time.unscaledTime+2;lastSkyState=state;
-    PortraitLog($"sky rain={target:F3} zenith={sky.SunZenith:F1} sun={power:F3} unity={RenderSettings.ambientSkyColor.grayscale:F3} ambient={sky.AmbientColor.grayscale:F3} scatter={scatter.grayscale:F3}");
+    PortraitLog($"sky rain={Portrait.WeatherSample.Rain:F3} snow={Portrait.WeatherSample.Snow:F3} fog={Portrait.WeatherSample.Fog:F4} zenith={sky.SunZenith:F1} sun={power:F3} unity={RenderSettings.ambientSkyColor.grayscale:F3} ambient={sky.AmbientColor.grayscale:F3} scatter={scatter.grayscale:F3}");
    }
   }else lastSkyState=-1;
   float dt=Mathf.Clamp(Time.unscaledTime-previousWeather,0,.5f);previousWeather=Time.unscaledTime;
   foreach(var pack in packs){
-   pack.wet=weather?pack.p.art.Advance(pack.wet,target,dt):0;
-   pack.fx?.Weather(-1,pack.wet,target);
+   float rain=pack.receivesWeather?Portrait.WeatherSample.Rain:target;
+   pack.wet=weather?pack.p.art.Advance(pack.wet,rain,dt):0;
+   pack.fx?.Weather(-1,pack.wet,rain);
   }
  }
  static EFT.Player FindActor(Rig r){
@@ -140,8 +151,8 @@ public sealed partial class Plugin {
   layers.Add(r,layer);
   layer.portrait=pack.fx;r.GearPortrait=pack.fx;
   var data=r.P.art?.role?.performance;
-  if(!r.Preview)layer.talk=new Talking(r.Skin,data);
-  if(data!=null)layer.performance=new PmxPlayer(data,r.Skin,pack.fx);
+  if(!r.Preview)layer.talk=new Talking(r.Skin,data){extensionRig=r};
+  if(data!=null)layer.performance=new PmxPlayer(data,r.Skin,pack.fx){ExtensionRig=r};
   try{layer.eyes=new EyeDriver(r.P,r.Skin,pack.fx,layer.performance,pack.bindings.eyes);}catch(Exception ex){Note(ex);}
   layer.water=new WaterContact(r.Skin,r.P);
   if(!layer.water.Ready)Once("No two foot chains for water contact: "+r.P.id);
@@ -150,6 +161,7 @@ public sealed partial class Plugin {
  void ReleaseLayer(Rig r){
   RemoveBody(r);
   if(layers.TryGetValue(r,out var e)){
+   API.Foundation.Advance(r.ExtensionActor,ref e.extensionAction,0,0);
    StopSpeech(e);StopEyes(e);e.gaze.Restore();e.gaze.recoil?.Reset();ClearWear(e);e.performance?.Dispose();layers.Remove(r);e.magazine.Restore();e.itemOffset.Restore();e.leftOffset.Restore();e.remoteHeld.Restore();try{e.view.Dispose();}catch(Exception ex){Note(ex);}
   }
  }
@@ -198,6 +210,7 @@ public sealed partial class Plugin {
    layer.pack.bindings.ApplyIdle(layer.view);
    layer.pack.bindings.PrepareFace(layer.view,r.Preview&&panelCursor&&panel!=null&&panel.EditingRole(r.P.art.role?.label));
    layer.performanceTime=Math.Max(0,elapsed);
+   API.Foundation.Advance(r.ExtensionActor,ref layer.extensionAction,elapsed>=0?id:0,layer.performanceTime);
    if(layer.performance!=null)layer.view.BlinkGain=r.P.art.role.performance.Get("blink",1);
    layer.view.EyeMotionStrength=far?0:layer.pack.bindings.EyeMotion;
    PrepareEyes(r,layer,dt,visible&&!far);
@@ -219,7 +232,7 @@ public sealed partial class Plugin {
     if(actor.MovementContext.IsGrounded){layer.lastSupport=Time.time;layer.supportY=actor.Position.y;}
     else plant=Time.time-layer.lastSupport<.055f&&Mathf.Abs(actor.Position.y-layer.supportY)<.025f;
    }else layer.lastSupport=-1;
-   layer.view.PlantFeet(dt,terrainMask,plant?actor.Transform.Original:null,plant);
+   layer.view.PlantFeet(dt,terrainMask,plant?actor.Transform.Original:null,plant,plant&&actor.IsSprintEnabled);
    layer.view.Physics(dt,art.cloth,art.tissue,visible&&!far);
   }
   if(motion.TryGetValue(r,out var action)){

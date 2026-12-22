@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
  // Hold renderer identities, not snapshots of a partially loaded outfit.
  // Inactive pool entries are retained until destroyed. No timers or frame
  // deduplication: two cameras can see different outfits in the same frame.

@@ -4,7 +4,7 @@ using Dissonance;
 using HarmonyLib;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Plugin {
  ConfigEntry<bool> phrases,voipMouth;
  ConfigEntry<float> lipStrength,lipGain;
@@ -24,6 +24,7 @@ public sealed partial class Plugin {
 
  sealed class Talking {
   public readonly SpeechPose pose;
+  public Rig extensionRig;
   readonly SpeechSpectrum spectrum=new SpeechSpectrum();
   readonly float[] buffer=new float[AudioSettings.outputSampleRate>48000?2048:1024];
   float[] multichannel;
@@ -119,6 +120,10 @@ public sealed partial class Plugin {
     if(plugin.phrases.Value&&speechField?.GetValue(player) is BetterSource speech&&speech){
      var phrase=Source(speech.source1,gain);
      if(phrase.Sum>best.Sum)best=phrase;
+    }
+    if(extensionRig!=null){
+     var frame=new API.Vowels{A=best.a,I=best.i,U=best.u,E=best.e,O=best.o};
+     if(API.Foundation.Voice(extensionRig.ExtensionActor,ref frame))best=new SpeechSpectrum.Vowels{a=frame.A,i=frame.I,u=frame.U,e=frame.E,o=frame.O};
     }
     pose.Apply(best,dt,plugin.lipStrength.Value);
    }catch(Exception error){

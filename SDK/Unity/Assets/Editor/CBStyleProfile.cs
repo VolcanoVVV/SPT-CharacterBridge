@@ -12,6 +12,7 @@ public sealed class CBStyleProfile : ScriptableObject {
   public bool inkOverride;
   public Vector4 inkTint;
   public bool separateSclera;
+  public bool invertFaceField;
   public Layout layout;
   public CBEndfield.Region endfieldRegion;
   public Texture2D color,shade,normal,ink,packed,emission,ramp;
@@ -37,7 +38,9 @@ public sealed class CBStyleProfile : ScriptableObject {
   public float edge;
   public bool artInk;
   public CBGameShader.Generation generation;
-  public enum Technique { Standard, [InspectorName("原神")] Genshin, [InspectorName("异环")] NTE }
+  public bool faceShadow2,nte3;
+  public float faceContrast=.205f,faceSoftness=.027f;
+  public enum Technique { [UnityEngine.InspectorName("标准")] Standard, [InspectorName("原神")] Genshin, [InspectorName("异环")] NTE }
   [InspectorName("着色模型")] public Technique technique;
   public bool ef25,ef26,ef27,ef28,ef30,ef31,ef40,ef41,ef42,ef43;
   public bool efLegacyRain;

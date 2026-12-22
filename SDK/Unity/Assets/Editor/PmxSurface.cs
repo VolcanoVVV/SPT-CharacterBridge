@@ -11,7 +11,7 @@ public sealed class PmxSurface {
  public bool doubleSided,textureAlpha;
  public float opacity,cutoff;
  public int zenEye;
- enum Kind { Legacy,Opaque,Cutout,Transparent,TransparentPlastic,Glass,SheerFabric }
+ enum Kind { [UnityEngine.InspectorName("传统")] Legacy,[UnityEngine.InspectorName("不透明")] Opaque,[UnityEngine.InspectorName("镂空")] Cutout,[UnityEngine.InspectorName("半透明")] Transparent,[UnityEngine.InspectorName("透明塑料")] TransparentPlastic,[UnityEngine.InspectorName("玻璃")] Glass,[UnityEngine.InspectorName("薄纱")] SheerFabric }
  public static void RestorePreview(Material source,Material copy){
   if(!source.HasProperty("_CBMmd")||!source.HasProperty("_CBRainCull"))return;
   var bits=source.GetVector("_CBMmd");

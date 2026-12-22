@@ -4,17 +4,33 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using Object=UnityEngine.Object;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 
 
 // The normal Toon draw owns depth and is always available as the fallback.
 // Only the second draw is restricted by depth and composited after effects.
 public sealed partial class Portrait : IDisposable {
+ // 0: normal Toon outside a capture. 1: legacy or host. 2: verified float COLOR.
+ static readonly int RestMode=Shader.PropertyToID("_CBRestMode");
  static readonly int FaceX=Shader.PropertyToID("_CBFaceAxisX");
  static readonly int FaceY=Shader.PropertyToID("_CBFaceAxisY");
  static readonly int FaceEyes=Shader.PropertyToID("_CBFaceEyes");
  sealed class View : IDisposable {
   readonly Camera camera;
+  SceneMeter meter;
+  Surface metered;
+  float reading=-1;
+  void Meter(List<Surface> draws){
+   Surface nearest=null;
+   if(!early&&!CompareV2&&environmentMix>0&&lighting!=null&&lighting.screenMeter&&lighting.adaptive&&lighting.adaptation>0&&lighting.sceneResponse&&lighting.indirect>0)
+    foreach(var draw in draws)
+     if(!draw.preview&&draw.scene.CanMeter&&draw.distance<18&&(nearest==null||nearest.distance>draw.distance))nearest=draw;
+   if(nearest!=metered){meter?.Reset();metered=nearest;}
+   reading=-1;
+   if(nearest==null)return;
+   meter??=new SceneMeter();
+   reading=meter.Read(capture,camera,nearest.head?nearest.head.position:nearest.skin.bounds.center,Time.unscaledTime);
+  }
   readonly CommandBuffer capture=new CommandBuffer{name="CharacterBridge Visible"};
   readonly CommandBuffer glass=new CommandBuffer{name="CharacterBridge Glass"};
   static readonly int GlassId=Shader.PropertyToID("_CBPortraitGlass");
@@ -213,7 +229,7 @@ public sealed partial class Portrait : IDisposable {
    var desc=new RenderTextureDescriptor(64,64,RenderTextureFormat.RGHalf,0){msaaSamples=samples,sRGB=false};
    return SystemInfo.GetRenderTextureSupportedMSAASampleCount(desc)==samples;
   }
-  void ArtInk(Surface draw,float gain){
+  void ArtInk(Surface draw,float gain,Material general){
    if(gain<=0||LineStrength<=0||draw.distance>=28)return;
    int w=visible.width,h=visible.height;
    float fade=1-CharacterDetail.Fade(draw.distance,18,28);
@@ -230,15 +246,25 @@ public sealed partial class Portrait : IDisposable {
    capture.SetRenderTarget(new RenderTargetIdentifier(InkBuffer),BuiltinRenderTextureType.CameraTarget);
    capture.SetViewport(new Rect(0,0,w,h));
    capture.ClearRenderTarget(false,true,Color.clear);
+   if(general)GeneralBrush.Begin(capture,draw);
    for(int i=0;i<draw.paint.Length;i++){
     if(draw.glass!=null&&draw.glass[i])continue;
     // Negative IDs suppress both the eye and seams requested by its neighbours.
-    capture.SetGlobalFloat(InkIndex,draw.protectEyes[i]?-4096:i+1);
-    capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.artGuide);
+    float index=general?draw.brushes[i].GuideIndex(i):i+1;
+    capture.SetGlobalFloat(InkIndex,draw.protectEyes[i]?-4096:index);
+    if(general)draw.brushes[i].Draw(capture,draw,general,i,false);
+    else capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.artGuide);
    }
    BindVisible();
    capture.SetGlobalTexture(InkBuffer,new RenderTargetIdentifier(InkBuffer));
-   foreach(int i in draw.artSlots){
+   if(general){
+    for(int i=0;i<draw.paint.Length;i++){
+     if(draw.brushes[i].Protected||draw.glass!=null&&draw.glass[i])continue;
+     capture.SetGlobalFloat(InkIndex,draw.brushes[i].GuideIndex(i));
+     draw.brushes[i].Draw(capture,draw,general,i,true);
+    }
+    GeneralBrush.End(capture);
+   }else foreach(int i in draw.artSlots){
     if(draw.protectEyes[i])continue;
     capture.SetGlobalFloat(InkIndex,i+1);
     capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.artTrace);
@@ -269,31 +295,40 @@ public sealed partial class Portrait : IDisposable {
     else camera.RemoveCommandBuffer(CameraEvent.BeforeForwardAlpha,glass);
    }
    if(hasGlass)capture.SetGlobalFloat(GlassId,0);
+   bool weatherWritten=false;
+   if(!append)Meter(draws);
    BindVisible();
    if(!append)capture.ClearRenderTarget(false,true,Color.clear);
    ActorShadows.Reset(capture);
    foreach(var draw in draws){
-    draw.scene.Write(capture,draw,shadows,camera,early);
+    capture.SetGlobalFloat(RestMode,draw.stableRest?2:1);
+    draw.scene.Write(capture,draw,shadows,camera,early,draw==metered?reading:-1);
+    BindWeather(draw,camera,early);
+    if(draw.receivesWeather){draw.weather.Write(capture);weatherWritten=true;}
     draw.BindFace(capture);
     bool mapped=shadows.Record(capture,camera,draw.skin,draw.anchor,draw.preview,draw.paint,draw.eyeL,draw.eyeR,draw.head,draw.headUp,draw.headWidth,visible.height,draw.scene.ShadowWeight,draw.scene.Studio,draw.scene.SkyAxis);
     if(mapped){maps++;if(shadows.Detailed)detailMaps++;BindVisible();}
     float gain=inkCurve.y>0?InkFactor(camera,draw.head?draw.head.position:draw.skin.bounds.center):1;
     float width=gain*inkPixels*(1-CharacterDetail.Fade(draw.distance,18,28));
-    bool outline=inkPass>=0 && width>0 && draw.ink;
+    bool outline=draw.stroke==Stroke.Named && width>0;
     capture.SetGlobalFloat(FadeId,CharacterDetail.Fade(draw.distance,55,80));
     if(outline)Ink(draw,inkPass,width*style.outerScale,style.outerOpacity,style.referenceHeight);
     for(int i=0;i<draw.paint.Length;i++){
      if(draw.glass!=null&&draw.glass[i])continue;
      if(mapped&&shadows.Detailed)shadows.Select(capture,draw.headSlots[i]);
      if(draw.scene.Inline)capture.SetGlobalVector(Receiver,draw.regions[i]);
+     bool soften=draw.faceLight!=null&&draw.faceLight[i]&&draw.scene.SoftFace;
+     if(soften)draw.scene.FacePass(capture,true);
      capture.DrawRenderer(draw.skin,draw.paint[i],i,0);
+     if(soften)draw.scene.FacePass(capture,false);
      draw.lids?.Record(capture,draw.skin,draw.paint[i],i,draw.scene.optic,draw.distance,early);
     }
-    bool art=draw.artSlots!=null&&SupportsArt(visible.antiAliasing);
-    if(!art)Folds(capture,draw,folds,visible,outline?width:0);
+    bool general=draw.stroke==Stroke.General;
+    bool art=general||draw.stroke==Stroke.Art;
+    if(draw.stroke==Stroke.Screen||draw.stroke==Stroke.Tinted)Folds(capture,draw,folds,visible,0);
     bool masked=BeginFeatures(draw);
     if(draw.veils!=null)foreach(int i in draw.veils)capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.veilDepth);
-    if(!art&&draw.lines!=null && draw.distance<28 && !outline && LineStrength>0&&gain>0){
+    if(draw.stroke==Stroke.Tinted && draw.distance<28 && LineStrength>0&&gain>0){
      if(gain!=1)capture.SetGlobalVector(StyleId,new Vector4(1,Transmission,LineStrength*gain,0));
      foreach(int i in draw.lines)if(!draw.protectEyes[i])capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.linePass);
      if(gain!=1)capture.SetGlobalVector(StyleId,new Vector4(1,Transmission,LineStrength,0));
@@ -311,7 +346,7 @@ public sealed partial class Portrait : IDisposable {
      }
     }
     if(draw.scene.Relight)DrawResponse(capture,draw,0);
-    if(art)ArtInk(draw,gain);
+    if(art)ArtInk(draw,gain,general?folds:null);
     if(masked)EndFeatures();
     if(mapped)shadows.Release(capture);
     if(outline){
@@ -321,7 +356,9 @@ public sealed partial class Portrait : IDisposable {
    }
    if(hasGlass)foreach(var draw in draws){
     if(draw.glass==null)continue;
-    draw.scene.Write(capture,draw,shadows,camera,early);
+    capture.SetGlobalFloat(RestMode,draw.stableRest?2:1);
+    draw.scene.Write(capture,draw,shadows,camera,early,draw==metered?reading:-1);
+    if(draw.receivesWeather){draw.weather.Write(capture);weatherWritten=true;}
     draw.BindFace(capture);
     capture.SetGlobalFloat(FadeId,CharacterDetail.Fade(draw.distance,55,80));
     for(int i=0;i<draw.paint.Length;i++)
@@ -332,11 +369,14 @@ public sealed partial class Portrait : IDisposable {
       capture.DrawRenderer(draw.skin,draw.paint[i],i,draw.glassPass);
      }
    }
+   capture.SetGlobalFloat(RestMode,0);
    Surroundings.Clear(capture);
+   if(weatherWritten)default(WeatherVectors).Write(capture);
    capture.SetGlobalFloat(FadeId,0);
    capture.SetGlobalVector(FaceX,Vector4.zero);
    capture.SetGlobalVector(FaceY,Vector4.zero);
    capture.SetGlobalVector(FaceEyes,Vector4.zero);
+   FaceLighting.Clear(capture);
    ActorShadows.ClearKey(capture);
    capture.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
    if(external)capture.SetViewport(new Rect(0,0,visible.width,visible.height));
@@ -358,6 +398,7 @@ public sealed partial class Portrait : IDisposable {
   }
   public bool Fits(int w,int h,int samples)=>visible&&visible.IsCreated()&&visible.width==w&&visible.height==h&&visible.antiAliasing==samples;
   public void Dispose(){
+   meter?.Dispose();metered=null;
    if(camera){camera.RemoveCommandBuffer(CameraEvent.AfterForwardAlpha,capture);if(!external&&!early)camera.RemoveCommandBuffer(CameraEvent.AfterImageEffects,composite);}
    if(camera&&hasGlass)camera.RemoveCommandBuffer(CameraEvent.BeforeForwardAlpha,glass);
    if(camera)VeilMode(false);veil.Release();
@@ -391,7 +432,20 @@ public sealed partial class Portrait : IDisposable {
    return Quaternion.AngleAxis(-yaw,Vector3.up)*Vector3.ClampMagnitude(flow*.105f,.93f);
   }
  }
+ internal enum Stroke { Screen,Named,Art,Tinted,General }
+ // Choose by the actual mesh and available passes. A zero width is an
+ // intentional off state, not a reason to resurrect the global filter.
+ internal static Stroke ChooseStroke(bool named,bool art,bool tinted,bool compatible,bool supportsArt,bool hasBrush){
+  if(named)return Stroke.Named;
+  if(art&&supportsArt)return Stroke.Art;
+  if(tinted)return Stroke.Tinted;
+  return compatible&&supportsArt&&hasBrush?Stroke.General:Stroke.Screen;
+ }
  sealed class Surface {
+  public Stroke stroke;
+  public bool receivesWeather;
+  public SnowHistory history;
+  public WeatherVectors weather;
   public RainAir air;
   public Vector3 drift;
   public ActorRain rain;
@@ -407,6 +461,8 @@ public sealed partial class Portrait : IDisposable {
   }
   public SkinnedMeshRenderer skin;public Transform anchor,eyeL,eyeR,head;public Vector3 headUp,headRight;
   public Vector4 restEyes;
+  public bool[] faceLight;
+  public FaceLighting face;
   // Recover the animated face basis from bind pose. Do not infer left and right
   // from a deforming tangent, the camera, or a particular rig naming convention.
   public void BindFace(CommandBuffer buffer){
@@ -425,6 +481,7 @@ public sealed partial class Portrait : IDisposable {
   public Vector4 planes=new Vector4(WetFoot.Dry,WetFoot.Dry,-1,0);
   public Material[] paint;public Vector4[] regions;
   public Pen[] pens;public bool guided;
+  public GeneralBrush[] brushes;
   public bool[] protectEyes;
   public Vector4 socketBind;
   public Vector3 leftOrbit,rightOrbit;
@@ -487,7 +544,36 @@ public sealed partial class Portrait : IDisposable {
     headWidth=Mathf.Max(headWidth,Mathf.Max(.46f,2.35f*radius));
    }
   }
-  public void Release(){rain?.Dispose();foreach(var m in paint)Free(m);}
+  public bool stableRest;
+  // Portrait owners can overlap while preview cameras or equipment change.
+  // Only the final owner may restore the original renderer setting.
+  sealed class LegacyState {public int users;public bool original;}
+  static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SkinnedMeshRenderer,LegacyState> legacy=
+   new System.Runtime.CompilerServices.ConditionalWeakTable<SkinnedMeshRenderer,LegacyState>();
+  LegacyState lease;
+  void ReleaseMotion(){
+   if(lease==null)return;
+   if(--lease.users==0){
+    legacy.Remove(skin);
+    if(skin&&lease.original&&!skin.skinnedMotionVectors)skin.skinnedMotionVectors=true;
+   }
+   lease=null;
+  }
+  public void BindRest(bool stable){
+   stableRest=stable&&!host&&mesh&&mesh.HasVertexAttribute(VertexAttribute.Color)
+    &&mesh.GetVertexAttributeFormat(VertexAttribute.Color)==VertexAttributeFormat.Float32
+    &&mesh.GetVertexAttributeDimension(VertexAttribute.Color)==4;
+   if(stableRest||!mesh||!mesh.HasVertexAttribute(VertexAttribute.TexCoord4)){
+    ReleaseMotion();return;
+   }
+   if(lease==null){
+    lease=legacy.GetValue(skin,s=>new LegacyState{original=s.skinnedMotionVectors});
+    lease.users++;
+   }
+   if(skin.skinnedMotionVectors)skin.skinnedMotionVectors=false;
+  }
+  public void Release(){
+   ReleaseMotion();rain?.Dispose();foreach(var m in paint)Free(m);}
  }
  readonly Dictionary<SkinnedMeshRenderer,Surface> tracked=new Dictionary<SkinnedMeshRenderer,Surface>();
  readonly List<SkinnedMeshRenderer> removed=new List<SkinnedMeshRenderer>();
@@ -495,10 +581,11 @@ public sealed partial class Portrait : IDisposable {
  readonly Material screen;
  readonly ActorShadows shadows;
  readonly Profile environmentProfile;
- readonly bool nativeLights;
+ readonly bool nativeLights,legacyZenless,faceV1;
  readonly Profile sceneProfile;
  readonly PmxPerformance.Layer[] paintLayers;
  readonly string sceneVersion;
+ readonly bool lighting3,hasStableRest;
  readonly bool useDaySky;
  readonly string anchorName;
  readonly int inkPass;
@@ -581,9 +668,16 @@ public sealed partial class Portrait : IDisposable {
   // providers with extinction to zero opt into the host diffuse sky.
   var provider=screen.GetTag("CBLightModule",false,"");
   useDaySky=provider=="StyleV2"||provider=="SharedV2";
+  hasStableRest=screen.GetTag("CBRest",false,"")=="Color32F";
+  ReceivesWeather=screen.GetTag("CBWeather",false,"")=="1";
+  lighting3=sceneVersion=="2"&&screen.GetTag("CBLighting",false,"")=="3";
+  faceV1=sceneVersion=="2"&&screen.GetTag("CBFaceLighting",false,"")=="1";
+  legacyZenless=!faceV1&&sceneVersion=="2"&&screen.GetTag("CBZenlessShader",false,"")=="3.0"&&
+   screen.GetTag("CBGameShader",false,"")=="Zenless"&&screen.GetTag("CBVisibility",false,"")!="1";
   nativeLights=screen.GetTag("CBLightRig",false,"")=="1";
   if(screen.GetTag("CBEnvironment",false,"")=="1")environmentProfile=profile;
   anchorName=profile.root;shadows=new ActorShadows(screen);
+  Debug.Log($"CharacterBridge renderer {profile.id} shader={screen.shader.name} game={screen.GetTag("CBGameShader",false,"unspecified")} zenless={screen.GetTag("CBZenlessShader",false,"-")} scene={sceneVersion} faceLight={legacyZenless} faceV1={faceV1} lighting3={lighting3} stableRest={hasStableRest}");
   if(screen.FindPass("VisiblePortrait")!=0||screen.FindPass("CompositePortrait")!=1||!screen.HasProperty("_Fabric")){
    Dispose();throw new Exception("Portrait pass mismatch");
   }
@@ -595,7 +689,7 @@ public sealed partial class Portrait : IDisposable {
 #endif
  internal Material[] InstancePaint(SkinnedMeshRenderer skin)=>tracked.TryGetValue(skin,out var entry)?entry.paint:null;
  internal void UpdateInstanceMesh(SkinnedMeshRenderer skin){
-  if(tracked.TryGetValue(skin,out var entry))entry.mesh=skin.sharedMesh;
+  if(tracked.TryGetValue(skin,out var entry)){entry.mesh=skin.sharedMesh;entry.BindRest(hasStableRest);}
  }
  public void SetControl(RoleControl control,float value){
   foreach(var surface in tracked.Values)
@@ -605,12 +699,12 @@ public sealed partial class Portrait : IDisposable {
  public void Track(SkinnedMeshRenderer skin,Material[] templates){
   if(disposed||!skin||!skin.sharedMesh)return;
   if(tracked.TryGetValue(skin,out var prior)){
-   if(prior.mesh==skin.sharedMesh)return;
+   if(prior.mesh==skin.sharedMesh&&prior.host==(templates!=null)){prior.BindRest(hasStableRest);return;}
    prior.Release();tracked.Remove(skin);
   }
   var mats=skin.sharedMaterials;
   if(mats.Length!=skin.sharedMesh.subMeshCount||mats.Length==0)throw new Exception("Material slot count");
-  var surface=new Surface{host=templates!=null,preview=Rig.IsPreview(skin.transform),skin=skin,mesh=skin.sharedMesh,sourceSlots=new int[mats.Length],paint=new Material[mats.Length]};
+  var surface=new Surface{receivesWeather=ReceivesWeather,host=templates!=null,preview=Rig.IsPreview(skin.transform),skin=skin,mesh=skin.sharedMesh,sourceSlots=new int[mats.Length],paint=new Material[mats.Length]};
   try{
    for(int k=0;k<mats.Length;k++){
     surface.sourceSlots[k]=k;
@@ -677,6 +771,8 @@ public sealed partial class Portrait : IDisposable {
    }
    surface.gain=baseGain*lastGain;
    surface.regions=new Vector4[surface.paint.Length];
+   if(faceV1&&templates==null)surface.face=new FaceLighting();
+   if(legacyZenless&&templates==null)surface.faceLight=new bool[surface.paint.Length];
    surface.protectEyes=new bool[surface.paint.Length];
    var optics=sceneProfile.optics?.slots;
    for(int i=0;i<surface.regions.Length;i++){
@@ -684,10 +780,12 @@ public sealed partial class Portrait : IDisposable {
     if(paintLayers!=null)foreach(var layer in paintLayers)if(layer.slot==slot){kind=layer.kind;break;}
     var material=surface.paint[i];
     surface.regions[i]=RegionOf(material,kind);
+    if(surface.faceLight!=null)surface.faceLight[i]=surface.regions[i].x>.5f||
+     (material.HasProperty("_CBZenEye")&&material.GetFloat("_CBZenEye")>.5f);
     surface.protectEyes[i]=(optics!=null&&slot>=0&&slot<optics.Length&&optics[slot]!=EyePart.None)
      ||(material.HasProperty("_CBEye")&&material.GetVector("_CBEye").x>.5f);
    }
-   surface.scene=new Surroundings(sceneProfile,skin,surface.host,nativeLights,environmentProfile!=null,surface.paint.Length>0&&surface.paint[0].HasProperty("_EF30Light")){Inline=sceneVersion=="2",OptOut=sceneVersion=="0",DaySky=useDaySky,NativeVisibility=screen.GetTag("CBVisibility",false,"")=="1"};
+   surface.scene=new Surroundings(sceneProfile,skin,surface.host,nativeLights,environmentProfile!=null,surface.paint.Length>0&&surface.paint[0].HasProperty("_EF30Light")){V3=lighting3,Role=sceneProfile.id,Inline=sceneVersion=="2",OptOut=sceneVersion=="0",DaySky=useDaySky,NativeVisibility=screen.GetTag("CBVisibility",false,"")=="1"};
    if(surface.eyeL&&surface.eyeR){
     var inverse=skin.sharedMesh.bindposes;
     int l=Array.IndexOf(bones,surface.eyeL),r=Array.IndexOf(bones,surface.eyeR);
@@ -702,8 +800,11 @@ public sealed partial class Portrait : IDisposable {
    surface.pens=Array.ConvertAll(surface.paint,m=>Pen.Read(m,surface.guided));
    // A socket rim may be modelled into the face itself. Only use authored bind positions.
    surface.BindSockets(bones,optics);
+   if(GeneralBrush.Eligible(surface,screen,outlineStyle!=null))
+    surface.brushes=GeneralBrush.Create(surface,paintLayers);
    if(!surface.host&&surface.socketBind.w>.001f&&surface.mesh.HasVertexAttribute(VertexAttribute.TexCoord4))
     for(int i=0;i<surface.pens.Length;i++)surface.pens[i].face=surface.regions[i].x>.5f;
+   surface.BindRest(hasStableRest);
    tracked.Add(skin,surface);
   }catch{surface.Release();throw;}
  }
@@ -846,11 +947,29 @@ public sealed partial class Portrait : IDisposable {
   if(mode==Vision.Thermal)return RecordHeat(cam);
   ClearHeat(cam);
   bool early=mode==Vision.Night;
-  // The art pass includes both the silhouette and internal boundaries.
-  // Do not darken the same pixels a second time with the legacy screen filter.
-  bool artOnly=draws[0].artSlots!=null&&View.SupportsArt(samples);
-  if(artOnly)foreach(var draw in draws)if(draw.artSlots==null){artOnly=false;break;}
-  var paint=artOnly?screen:ResolvePaint();
+  // Screen-space resolve has no ownership mask. Never run it over a
+  // private silhouette. Mixed draws keep their own per-surface passes.
+  bool supportsArt=View.SupportsArt(samples);
+  bool needEdge=false;
+  foreach(var draw in draws)
+   if(!draw.ink&&(!supportsArt||draw.artSlots==null)){needEdge=true;break;}
+  var paint=needEdge?ResolvePaint():screen;
+  bool artOnly=false;
+#if UNITY_EDITOR
+  LastGeneralInk=false;
+#endif
+  foreach(var draw in draws){
+   draw.stroke=ChooseStroke(draw.ink,draw.artSlots!=null,draw.lines!=null,draw.brushes!=null,
+    supportsArt,needEdge&&edge&&edge.passCount>=4);
+   artOnly|=draw.stroke!=Stroke.Screen;
+#if UNITY_EDITOR
+   LastGeneralInk|=draw.stroke==Stroke.General;
+#endif
+  }
+  if(artOnly)paint=screen;
+#if UNITY_EDITOR
+  LastStroke=draws[0].stroke;
+#endif
   bool share=!early&&!artOnly&&batch!=null&&contract!=Composite.Private&&samples==1;
   if(share)foreach(var draw in draws)
    if(draw.glass!=null||draw.veils!=null||draw.distance>55){share=false;break;}
@@ -890,6 +1009,11 @@ public sealed partial class Portrait : IDisposable {
   if(disposed||!cam||!dst||!dst.IsCreated()||!views.TryGetValue(cam,out var v)||v.early||!v.external||v.lastFrame!=Time.frameCount||!v.Fits(w,h,1))return false;
   v.Resolve(dst);return true;
  }
+#if UNITY_EDITOR
+ public bool LastGeneralInk{get;private set;}
+ public string LastStrokeName=>LastStroke.ToString();
+ Stroke LastStroke;
+#endif
  public void Detach(Camera cam){ClearHeat(cam);ClearView(cam);}
  void ClearView(Camera cam){if(views.TryGetValue(cam,out var v)){v.Dispose();views.Remove(cam);}}
  void DetachAll(){stale.Clear();foreach(var k in thermal.Keys)stale.Add(k);foreach(var k in stale)ClearHeat(k);foreach(var v in views.Values)v.Dispose();views.Clear();}

@@ -6,7 +6,7 @@ using HarmonyLib;
 using UnityEngine;
 using Object=UnityEngine.Object;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Plugin {
  readonly SkinRoster roster=new SkinRoster();
  readonly HashSet<Component> pending=new HashSet<Component>();
@@ -104,27 +104,12 @@ public sealed partial class Plugin {
   var cam=__instance.targetCamera;
   if(!cam||!cam.enabled)return;
   var target=cam.targetTexture;
-  if(!target||target.name!="CameraImage _renderTexture"||target==RenderTexture.active||
+  if(!target||target.name!="CameraImage _renderTexture"||
      !CharacterDetail.LoadingTarget(cam.name,target.width,target.height))return;
-  // EFT allocates a fresh 2x UI target here. Keep its identity, depth,
-  // format and AA so CameraImage owns the exact same object until CleanUp.
-  int w=target.width,h=target.height;
-  var rect=__instance.transform as RectTransform;
-  if(!rect||2*(int)rect.rect.width!=w||2*(int)rect.rect.height!=h)return;
-  bool created=target.IsCreated();
-  try{
-   cam.targetTexture=null;
-   if(created)target.Release();
-   target.width=w/2;target.height=h/2;
-   if(created&&!target.Create())throw new InvalidOperationException("Loading preview target");
-   self.loadingCamera=cam;
-   self.PortraitLog($"loading preview {cam.name} {w}x{h} -> {target.width}x{target.height}");
-  }catch(Exception ex){
-   if(target.IsCreated())target.Release();
-   target.width=w;target.height=h;
-   if(created)target.Create();
-   self.Note(ex);
-  }finally{cam.targetTexture=target;}
+  // CameraImage owns the full supersampled target, including its lifetime.
+  // Bound preview time separately in PresentationDelta during streaming stalls.
+  self.loadingCamera=cam;
+  self.PortraitLog($"loading preview {cam.name} native={target.width}x{target.height}");
  }
  static void PreviewActivated(CameraImage __instance){
   var self=Listening();

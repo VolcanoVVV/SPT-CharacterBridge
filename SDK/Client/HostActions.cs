@@ -5,7 +5,7 @@ using EFT;
 using EFT.UI;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Plugin {
  ConfigEntry<bool> compatibleDances;
  readonly Pack hostActions=new Pack{p=HostDance.Catalog(),moves=System.Array.Empty<Emote>()};

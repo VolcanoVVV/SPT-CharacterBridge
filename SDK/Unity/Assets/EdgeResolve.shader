@@ -120,7 +120,8 @@ Shader "Hidden/CharacterBridge/EdgeResolve" {
    float4 _CBSelfOptions;
    float3 _CBSelfLight;
    sampler2D _CBStrokeAtlas;
-   struct Source {float4 pos:POSITION; float3 n:NORMAL; float4 tangent:TANGENT; float2 uv:TEXCOORD0; float3 rest:TEXCOORD4;float4 guide:TEXCOORD5;};
+   float _CBRestMode;
+   struct Source {float4 pos:POSITION; float3 n:NORMAL; float4 tangent:TANGENT; float2 uv:TEXCOORD0; float3 rest:TEXCOORD4;float4 fixedRest:COLOR;float4 guide:TEXCOORD5;};
    struct Stroke {float4 pos:SV_POSITION;float2 uv:TEXCOORD0;float strength:TEXCOORD1; float2 light:TEXCOORD2; float3 rest:TEXCOORD3;};
    Stroke vertexInk(Source s){
     Stroke o;
@@ -144,7 +145,7 @@ Shader "Hidden/CharacterBridge/EdgeResolve" {
     #else
      p.z+=.0000005*p.w;
     #endif
-    o.pos=p;o.rest=s.rest;o.uv=s.uv*_CBPenST.xy+_CBPenST.zw;
+    o.pos=p;o.rest=_CBRestMode==2?s.fixedRest.xyz:s.rest;o.uv=s.uv*_CBPenST.xy+_CBPenST.zw;
     o.strength=smoothstep(.09,.85,size);
     float3 N=normalize(viewN+float3(0,0,1e-6));
     float3 key=_CBSelfOptions.x>0?mul((float3x3)UNITY_MATRIX_V,_CBSelfLight):float3(-.38,.83,.41);
@@ -177,6 +178,30 @@ Shader "Hidden/CharacterBridge/EdgeResolve" {
     #endif
     return half4(lerp(strokeRGB,_CBStrokeColor.rgb,max(_Settings.z,1-_CBPen.z))*a*exposure,a);
    }
+   ENDCG
+  }
+  // The first two passes remain the compatibility path. These are drawn
+  // against the actor's depth only, never as a full-screen post effect.
+  Pass {
+   Name "GeneralInkGuide"
+   Cull Off ZTest Equal ZWrite Off
+   CGPROGRAM
+   #pragma target 3.5
+   #pragma vertex GeneralVertex
+   #pragma fragment InkGuide
+   #include "GeneralInk.cginc"
+   ENDCG
+  }
+  Pass {
+   Name "GeneralInkTrace"
+   Cull Off ZTest Equal ZWrite Off ColorMask RGB
+   Blend DstAlpha OneMinusSrcAlpha
+   CGPROGRAM
+   #pragma target 3.5
+   #pragma vertex GeneralVertex
+   #pragma fragment GeneralTrace
+   #define CB_INK_TRACE 1
+   #include "GeneralInk.cginc"
    ENDCG
   }
  }

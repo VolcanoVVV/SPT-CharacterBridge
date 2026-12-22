@@ -7,7 +7,7 @@ using Look=CBStyleProfile.Look;
 using Layout=CBStyleProfile.Layout;
 
 public static class EF50Studio {
- public enum Layer { Auto, Cloth, Metal, Silk, Coat, Fur, Liquid, Emission }
+ public enum Layer { [UnityEngine.InspectorName("自动")] Auto, [UnityEngine.InspectorName("布料")] Cloth, [UnityEngine.InspectorName("金属")] Metal, [UnityEngine.InspectorName("丝绸")] Silk, [UnityEngine.InspectorName("涂层")] Coat, [UnityEngine.InspectorName("绒毛")] Fur, [UnityEngine.InspectorName("液体")] Liquid, [UnityEngine.InspectorName("自发光")] Emission }
  public const string Properties=@"
   _EF50Mix (""明暗、发丝、表面、色彩"",Vector)=(1,1,1,1)
   [HideInInspector] _EF50Input (""分离法线、方向 SDF、遮罩、面部高光"",Vector)=(0,0,0,0)

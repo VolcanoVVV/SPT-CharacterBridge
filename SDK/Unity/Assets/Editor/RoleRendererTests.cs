@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using UnityEngine;
-using com.volcano.characterbridge;
+using CharacterBridge;
 using Object=UnityEngine.Object;
 
 public static class RoleRendererTests {

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // Slot -1 is a favorite. Different roles may use the same numeric idle ID.
 [Serializable] public sealed class IdlePin {
  public string role,clip;

@@ -72,9 +72,11 @@ internal sealed class Z30Studio : EditorWindow {
   if(!string.IsNullOrEmpty(message))EditorGUILayout.HelpBox(message,MessageType.Info);
   if(draft==null||string.IsNullOrEmpty(role)||role!=draft.role)return;
   if(draft.slots==null||draft.slots.Any(x=>x==null)){EditorGUILayout.HelpBox("配方缺少材质槽。",MessageType.Error);return;}
-  if(GUILayout.Button("保存启用 3.0"))Run(Save);
+  bool face4=Z30Compiler.FaceEnabled(role);
+  if(face4)EditorGUILayout.HelpBox("4.0 使用这套基础材质。要停用 3.0，请先在 4.0 面部遮罩窗口回退。",MessageType.Info);
+  if(GUILayout.Button(face4?"保存 4.0 的基础材质":"保存启用 3.0"))Run(Save);
   if(GUILayout.Button("导出最近一次生成的控制图"))Run(Export);
-  if(Z30Compiler.Enabled(role)&&GUILayout.Button("停用 3.0 并保留配方"))Run(()=>{
+  if(!face4&&Z30Compiler.Enabled(role)&&GUILayout.Button("停用 3.0 并保留配方"))Run(()=>{
    Names(role);
    if(!EditorUtility.DisplayDialog("绝区零 3.0","保留当前文件为禁用副本，下次重打包切回项目的原渲染器？","停用","取消"))return;
    var file=Z30Compiler.Recipe(role);

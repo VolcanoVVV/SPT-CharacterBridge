@@ -2,16 +2,16 @@
 function Get-CbNoticeFiles {
     $dir = Join-Path (Split-Path $PSScriptRoot -Parent) 'CharacterBridge-Licenses'
     $index = Join-Path $dir 'SHA256SUMS.txt'
-    $pin = 'F4AD07CFD7C1758D0651653D65C930F90D86C89F7D3B4E2686DD76F933DAE9CB'
+    $pin = '112ED77109B856C71471A966F7EFE46FC4F0396D83E7FFA59AE46EC34EEC1155'
     if ((Get-FileHash -LiteralPath $index -Algorithm SHA256 -ErrorAction Stop).Hash -ne $pin) {
-        throw "Unexpected license manifest $index"
+        throw "许可清单无效 $index"
     }
     $files = [ordered]@{'SHA256SUMS.txt'=$index}
     foreach ($row in [IO.File]::ReadAllLines($index)) {
         $name = $row.Substring(66)
         $path = Join-Path $dir $name
         if ((Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction Stop).Hash -ne $row.Substring(0,64)) {
-            throw "License mismatch $path"
+            throw "许可文件校验失败 $path"
         }
         $files[$name]=$path
     }
@@ -36,13 +36,13 @@ function Assert-CbNoticeArchive([string]$Path) {
             $key=$entry.FullName.Replace('\','/')
             if ($key -notlike 'CharacterBridge-Licenses/*' -or !$entry.Name) {continue}
             $name=$key.Substring('CharacterBridge-Licenses/'.Length)
-            if ($key -cne "CharacterBridge-Licenses/$name" -or $files.Keys -cnotcontains $name -or $seen.ContainsKey($name)) {throw "Invalid notice $key"}
+            if ($key -cne "CharacterBridge-Licenses/$name" -or $files.Keys -cnotcontains $name -or $seen.ContainsKey($name)) {throw "声明条目无效 $key"}
             $stream=$entry.Open()
             try {$actual=(Get-FileHash -InputStream $stream -Algorithm SHA256).Hash} finally {$stream.Dispose()}
-            if ($actual -ne (Get-FileHash -LiteralPath $files[$name] -Algorithm SHA256).Hash) {throw "Bad notice $key"}
+            if ($actual -ne (Get-FileHash -LiteralPath $files[$name] -Algorithm SHA256).Hash) {throw "声明校验失败 $key"}
             $seen[$name]=$true
         }
-        if ($seen.Count -ne $files.Count) {throw "Missing license in $Path"}
+        if ($seen.Count -ne $files.Count) {throw "缺少许可文件 $Path"}
     } finally {$archive.Dispose()}
 }
 

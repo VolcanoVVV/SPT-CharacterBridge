@@ -5,7 +5,7 @@
 1. 使用第二代「混合光照/明日方舟：终末地」。先校验贴图通道、原始法线方向、眼线锚点和材质分类。FirstLook 计划开启 generation 2、sceneLight、ef25、ef26、ef27。其他游戏和未开启 2.7 的配方保留各自渲染路径。
 2. 在 2.6 半写实材质下开启「2.7 环境与接触」。为真正遮住额头的 Hair 槽勾选「刘海投影源」。面具、透明层、口内、眼部、眉睫和特效要分槽，透明件可选 Transparent，独立绒毛可选 Fur。请勿把皮肤与发束合并为一个槽。
 3. 确认 PMX 导出保留 Performance.json。角色正式包通过 Repack 在绑定姿态烘焙。无 PMX 顶点数据的普通编辑器预览无法展示完整的接触和发梢结果。修改遮挡源或网格后需重新打包。更改模型源数据需要 Build。
-4. 通过 Verify 后，从 CharacterBridge → 终末地 2.7 成品回读打开 bundle。可同步本机 volcano.characterbridge.cfg，渲染工坊值和对应角色 Performance 设置。回读冻结自动眨眼、呼吸与微动，预览未包含战局后处理。重新走 FirstLook 需先 Preview 再 Publish，精修工程先保存手调的 RenderStyle.asset。
+4. 通过 Verify 后，从 CharacterBridge → 终末地 2.7 成品回读打开 bundle。可同步本机 com.volcano.characterbridge.cfg，渲染工坊值和对应角色 Performance 设置。回读冻结自动眨眼、呼吸与微动，预览未包含战局后处理。重新走 FirstLook 需先 Preview 再 Publish，精修工程先保存手调的 RenderStyle.asset。
 5. 检查同角度的棚拍、日光、斜逆光、暗室与湿润画面。分别关闭环境反射、近场遮蔽、发梢透光与皮肤层次检查贡献。最后检查 F11 的面具切换、表情混合及还原。成员变量 ef27Response 的 xyzw 对应这四项，默认 1，范围 0 至 1.5。它们在 SDK 调整。游戏沿用工坊的皮肤散射、发丝光泽、材质反射等现有控制，无额外配置迁移。
 
 ## 技术约定

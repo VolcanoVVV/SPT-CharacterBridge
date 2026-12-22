@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup>
+  <TargetFramework>net10.0</TargetFramework>
+  <OutputType>Exe</OutputType>
+  <NuGetAudit>false</NuGetAudit>
+ </PropertyGroup>
+ <ItemGroup>
+  <ProjectReference Include="../../API/CharacterBridge.API.csproj" />
+  <Compile Include="../../Client/ConfigMigration.cs" Link="ConfigMigration.cs" />
+  <Compile Include="../../Client/WorkshopMigration.cs" Link="WorkshopMigration.cs" />
+  <Compile Include="../../Client/RetryFiles.cs" Link="RetryFiles.cs" />
+  <Compile Include="../../Examples/FoundationExample.cs" Link="FoundationExample.cs" />
+  <Compile Include="../../Unity/Assets/Runtime/Climate.cs" Link="Climate.cs" />
+  <Compile Include="../../Examples/WeatherExample.cs" Link="WeatherExample.cs" />
+ </ItemGroup>
+</Project>

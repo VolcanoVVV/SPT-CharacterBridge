@@ -5,7 +5,7 @@
  */
 using UnityEngine;
 
-namespace com.volcano.characterbridge.Soft
+namespace CharacterBridge.Soft
 {
     [CreateAssetMenu(fileName = "SBMat", menuName = "EZSoftBone/SBMaterial", order = (int)EZAssetMenuOrder.SBMaterial)]
     public class EZSoftBoneMaterial : ScriptableObject

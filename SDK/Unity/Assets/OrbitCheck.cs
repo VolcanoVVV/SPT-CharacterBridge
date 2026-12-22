@@ -1,6 +1,6 @@
 using System;
 using UnityEngine;
-using com.volcano.characterbridge;
+using CharacterBridge;
 public static class OrbitCheck {
  static void Require(bool condition,string message){if(!condition)throw new Exception("Orbit "+message);}
  public static void Layout(Emote[] items){

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // Construct only once per role, on a private prepared mesh. Use the anatomical
 // frame in the bind pose so neither a turn nor a change of camera moves the mask.
 internal static class ResponseMesh {

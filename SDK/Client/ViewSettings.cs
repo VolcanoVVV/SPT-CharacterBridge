@@ -4,14 +4,16 @@ using EFT;
 using EFT.CameraControl;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Plugin {
  ConfigEntry<bool> gazeDance,gazeAll,gazeEnabled,gazeIdle,gazeMenu,gazeRaid;
  ConfigEntry<float> headGain,eyeGain,gazeSpeed;
  ConfigEntry<float> turnThreshold,turnLimit,transition;
  ConfigEntry<string> facingMode;
+ ConfigEntry<bool> nativeDanceView;
  const string CameraFacing="摄像机朝向",ModelFacing="模型朝向";
  void SetupView(){
+  nativeDanceView=General("动作镜头","第三人称舞蹈沿用游戏镜头",false,"仅从第三人称开舞时生效。启用后继续播放动作，暂停自动环绕、缩放和拖动，方便对照游戏原有机位。");
   transition=General("动作镜头","视角过渡时长（秒）",.42f,new ConfigDescription("进入、退出舞蹈及普通第一和第三人称切换。0 为立即切换。",new AcceptableValueRange<float>(0,1.2f)));
   facingMode=General("动作镜头","跳舞朝向",CameraFacing,new ConfigDescription("菜单和仓库朝向绘制本角色的预览镜头，战局沿用开舞时的视角。菜单中仍可拖动预览角色旋转。战局中开舞后锁定，环绕镜头不带动身体。",new AcceptableValueList<string>(CameraFacing,ModelFacing)));
   gazeEnabled=General("动作视线","启用镜头注视",true,"关闭后所有场景都还原动作朝向。自然眨眼与微动仍由角色页控制。");

@@ -63,7 +63,9 @@ Shader "Hidden/CharacterBridge/EyeFilm" {
    float4 _CBLidA,_CBLidB,_CBLidShape,_CBLidTone,_CBLidBlend,_CBLidEnv,_CBLidExtra,_CBLidRegion;
    sampler2D _CBLidAtlas;
    struct OutLid {float4 pos:SV_POSITION;float3 eye:TEXCOORD0;float2 uv:TEXCOORD1;float2 mask:TEXCOORD2;};
-   OutLid LidVert(float4 v:POSITION,float2 uv:TEXCOORD0,float4 rest:TEXCOORD4){
+   float _CBRestMode;
+   OutLid LidVert(float4 v:POSITION,float2 uv:TEXCOORD0,float4 rest:TEXCOORD4,float4 fixedRest:COLOR){
+    if(_CBRestMode==2)rest=fixedRest;
     OutLid o;
     o.pos=UnityObjectToClipPos(v);
     float3 b=mul(_CBLidToBind,mul(unity_ObjectToWorld,v)).xyz;

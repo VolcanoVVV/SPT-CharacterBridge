@@ -4,10 +4,10 @@ using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
-using com.volcano.characterbridge;
+using CharacterBridge;
 
 // Standalone build. Only Emotes.json, motion streams and explicitly bound audio
-// are needed. No character prefab, WTT template, scene or model recipe is loaded.
+// are needed. No character prefab, server template, scene or model recipe is loaded.
 public static class ActionBookBuilder {
  public static void Run(){
   string id=Environment.GetEnvironmentVariable("CB_BOOK");

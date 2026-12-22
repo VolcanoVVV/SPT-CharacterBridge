@@ -1,13 +1,13 @@
 using System;
 using System.Linq;
 using UnityEngine;
-using com.volcano.characterbridge;
+using CharacterBridge;
 
 // Executed with a fresh display instance. All changes are instance-local.
 public static class EyeSystemTests {
  static void Must(bool value,string label){if(!value)throw new Exception("Eye QA "+label);}
  public static void Signals(){
-  Must(new EyeSettings().mode==EyeShadowMode.Shader,"shader default");
+  Must(new EyeSettings().mode==EyeShadowMode.Automatic,"native-first default");
   Must(EyeLayout.Encode(new[]{"M018_目影","M008_目光2","发影","眉睫影","Face","睫","Sclera","Iris"})=="43060512","material roles");
   for(int i=0;i<=100;i++){
    float x=i/100f;
@@ -16,7 +16,10 @@ public static class EyeSystemTests {
    Must(LidShade.Fraction(EyeShadowMode.Automatic,true,true,x)==0,"automatic with a layer");
    Must(LidShade.Fraction(EyeShadowMode.Hybrid,false,true,x)==1,"hybrid fallback");
    Must(LidShade.Fraction(EyeShadowMode.Shader,true,false,x)==0,"unavailable receiver");
-   Must(LidShade.Fraction(EyeShadowMode.Shader,true,true,x)==1,"replace native");
+   foreach(EyeShadowMode mode in Enum.GetValues(typeof(EyeShadowMode))){
+    Must(LidShade.Fraction(mode,true,true,x)==0,"duplicate native "+mode);
+    Must(LidShade.Fraction(mode,false,false,x)==0,"no receiver "+mode);
+   }
    float fraction=LidShade.Fraction(EyeShadowMode.Hybrid,true,true,x);
    for(int j=0;j<=100;j++){
     float opacity=j/100f;
@@ -73,7 +76,8 @@ public static class EyeSystemTests {
      }
     }
    }
-   if(eyes.shade.Available){
+   if(layout.shadow>=0)Must(!eyes.shade.Available,"duplicate native receiver "+p.id);
+   if(eyes.shade.Available||layout.shadow>=0){
     foreach(var mode in new[]{EyeShadowMode.Native,EyeShadowMode.Shader,EyeShadowMode.Hybrid,EyeShadowMode.Automatic}){
      settings.mode=mode;settings.opacity=.43f;settings.hybrid=.42f;
      eyes.Prepare(.016f,pose,lighting);pmx?.Step(.016f);

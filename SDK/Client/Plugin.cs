@@ -7,8 +7,8 @@ using BepInEx.Configuration;
 using UnityEngine;
 using HarmonyLib;
 
-namespace com.volcano.characterbridge {
-[BepInPlugin("volcano.characterbridge","Character Bridge","0.8.68.18")]
+namespace CharacterBridge {
+[BepInPlugin("com.volcano.characterbridge","Volcano-CharacterBridge",BridgeRelease.Version)]
 [BepInDependency("com.SPT.custom","4.1.6")]
 [BepInProcess("EscapeFromTarkov.exe")]
 [DefaultExecutionOrder(16000)]
@@ -27,7 +27,7 @@ public sealed partial class Plugin : BaseUnityPlugin {
    get=>list;
    set{list=value;Array.Clear(byId,0,byId.Length);foreach(var move in value)if(move.id>0&&move.id<byId.Length)byId[move.id]=move;}
   }
-  public float wet; public Dictionary<string,ClipData> clips;public Portrait fx;public Material[] templates;public Profile p;public GameObject model;public Shader portrait;public Matcher match;public AssetBundle bundle;}
+  public bool receivesWeather;public float wet; public Dictionary<string,ClipData> clips;public Portrait fx;public Material[] templates;public Profile p;public GameObject model;public Shader portrait;public Matcher match;public AssetBundle bundle;}
  readonly List<Pack> packs=new List<Pack>();
  readonly List<Rig> rigs=new List<Rig>();
  readonly HashSet<string> notices=new HashSet<string>();
@@ -44,12 +44,16 @@ public sealed partial class Plugin : BaseUnityPlugin {
  Harmony hooks;
  float next;
  void Awake(){
-  PortraitLog("CharacterBridge 0.8.68.18 startup");
+  try{
+   if(ConfigMigration.CopyIfMissing(Config.ConfigFilePath))Config.Reload();
+  }catch(Exception ex){Logger.LogWarning("Cannot migrate the old configuration: "+ex.Message);}
+  PortraitLog("Volcano-CharacterBridge "+BridgeRelease.Version+" startup");
+  API.Workshop.Report=message=>Logger.LogWarning(message);
   SetupPanel();SetupBodies();
   SetupLayers();
   compatibleDances=General("动作","原版与兼容骨架",true,"允许本地玩家与角色预览使用动作库。支持标准人体骨架和兼容的独立蒙皮，停止时恢复原绑定。");
   SetupColorAndLighting();SetupGear();LoadEyes();
-  SetupDiagnostics();
+  SetupDiagnostics();SetupLightPanel();SetupCompatibility();SetupFoundation();
   portrait2=General("优化","Portrait 2.0",true,"相同合成方式的角色共用颜色缓冲区，兼容的预览镜片复用角色纹理。保留原始分辨率和材质。关闭恢复独立合成。");
   portrait2.SettingChanged+=(_,__)=>batchFault=false;
   SetupActionPreview();
@@ -63,7 +67,7 @@ public sealed partial class Plugin : BaseUnityPlugin {
   WaterSSR.WaterForSSRv3.OnRemove+=waterSource.Invalidate;
   refreshStyle?.Invoke();
   owner=this;Camera.onPreRender+=RememberView;Camera.onPreCull+=BeforeCamera;Camera.onPostRender+=AfterCamera;
-  hooks=new Harmony("volcano.characterbridge.preview");
+  hooks=new Harmony("com.volcano.characterbridge.preview");
   HookDiscovery();HookBodies();
   try{HookOutfits();}catch(Exception ex){Note(ex);}
   try{HookWheel();}catch(Exception ex){Note(ex);}
@@ -74,6 +78,11 @@ public sealed partial class Plugin : BaseUnityPlugin {
    hooks.Patch(AccessTools.DeclaredMethod(typeof(EFT.PlayerBody),"OnSlotViewChanged"),postfix:new HarmonyMethod(typeof(Plugin),nameof(EquipmentChanged)));
    hooks.Patch(AccessTools.DeclaredMethod(typeof(EFT.PlayerBody.SlotView),"DestroyCurrentModel"),prefix:new HarmonyMethod(typeof(Plugin),nameof(BeforeUndress)));
    PortraitLog("body hooks ready");
+  }catch(Exception ex){Note(ex);}
+  try{
+   var create=AccessTools.DeclaredMethod(typeof(EFT.UI.PlayerModelLoader),"CreateWeapon",
+    new[]{typeof(float),typeof(bool),typeof(EFT.InventoryLogic.Item),typeof(int)});
+   hooks.Patch(create,postfix:new HarmonyMethod(typeof(Plugin),nameof(PreviewWeaponCreated)));
   }catch(Exception ex){Note(ex);}
   HookCameraOutput();
  }
@@ -166,14 +175,14 @@ public sealed partial class Plugin : BaseUnityPlugin {
   TickPanel();
   TickOutfits();
   foreach(var pack in packs){pack.bindings.SaveFit();pack.bindings.SaveHands();}
-  DiagnosticTick();
+  DiagnosticTick();LightPanelTick();CompatibilityTick();FoundationTick();
   RecoverPreviewLenses();
   try{gear?.Recover();}catch(Exception ex){GearFault(ex);}
   RestoreView();
   try{ActionBus.Step(enabledSetting.Value);WheelTick();DanceTick();StepHost();}catch(Exception error){ReleaseWheel(true);EndDance();Note(error);}
-  try{EnvironmentStep();}catch(Exception e){Note(e);}
+  try{EnvironmentStep();}catch(Exception e){Portrait.WeatherSample=default;Note(e);}
   if(enabledSetting==null||!enabledSetting.Value){Restore();return;}
-  try{CheckManifest();}catch(Exception ex){Note(ex);}
+  try{CheckManifest();SyncControls();}catch(Exception ex){Note(ex);}
   UpdateArms();
   foreach(var pack in packs){pack.bindings.Sync(pack.templates,pack.fx);pack.fx?.Tick();}
   bool scan=Time.unscaledTime>=next;
@@ -193,7 +202,15 @@ public sealed partial class Plugin : BaseUnityPlugin {
      last.performance?.Restore();
     }
     r.SyncVisibility();
+    bool first=!r.Preview&&last!=null&&last.actor&&last.actor.IsYourPlayer&&last.actor.PlayerBody&&
+     last.actor.PlayerBody.PointOfView.Value==EFT.EPointOfView.FirstPerson&&Alive(last.actor);
+    var lower=r.UpdateLower(first);
+    if(lower&&last!=null){
+     last.pack.fx?.UpdateInstanceMesh(lower);
+     Once($"First person lower {r.P.id} dual={!r.Showing&&first}");
+    }
     if(!r.Showing){
+     if(last!=null&&last.extensionAction!=0)API.Foundation.Advance(r.ExtensionActor,ref last.extensionAction,0,0);
      r.ClearContacts();
      StopSpeech(last);
      last?.eyes?.ReleaseFilm();last?.events.Dispose();
@@ -202,7 +219,7 @@ public sealed partial class Plugin : BaseUnityPlugin {
      if(layers.TryGetValue(r,out var invisible))invisible.target.Reset();
      if(layers.TryGetValue(r,out var idle)&&idle.wear!=null)ClearWear(idle);
      if(layers.TryGetValue(r,out var hidden)&&!hidden.sleeping){
-      hidden.remoteHeld.Restore();hidden.sleeping=true;
+      hidden.walk=default;hidden.remoteHeld.Restore();hidden.sleeping=true;
       hidden.view.Physics(0.016f,0,0,false);
      }
      continue;
@@ -230,6 +247,8 @@ public sealed partial class Plugin : BaseUnityPlugin {
   try{DiscoverViews(null,scan);}catch(Exception ex){Note(ex);}
   rebuilding.Clear();
   try{PartyTick();}catch(Exception error){ClearParty();Note(error);}
+  // Run after host pose updates but before camera-dependent render preparation.
+  try{StageDanceView();}catch(Exception error){EndDance();Note(error);}
  }
  void Bind(List<SkinnedMeshRenderer> all){
   // Track host pieces even when hidden by the rig. Prepare only draws active visible ones.
@@ -316,7 +335,9 @@ public sealed partial class Plugin : BaseUnityPlugin {
   foreach(var r in rigs){ReleaseLayer(r);r.Dispose();}rigs.Clear();
  }
  void OnDisable(){
+  StopRenderedView();
   DetachOutfit();
+  Portrait.WeatherSample=default;weatherAt=previousWeather=0;
   Portrait.SetLighting(null);
   foreach(var pack in packs){pack.bindings.SaveFit(true);pack.bindings.SaveHands(true);}
   if(handLines)Destroy(handLines);
@@ -326,12 +347,12 @@ public sealed partial class Plugin : BaseUnityPlugin {
   WaterSSR.WaterForSSRv3.OnRemove-=waterSource.Invalidate;
   waterSource.Invalidate();
   Camera.onPreRender-=RememberView;lastView=null;Camera.onPreCull-=BeforeCamera;Camera.onPostRender-=AfterCamera;
-  RestoreView();EndDance();inputReady=false;
+  RestoreView();EndDance();inputReady=false;wheelPress=default;blockedClick=false;
   DisposePreviewLenses();DisposeActionPreview();DisposeBackground();ReleaseWheel(true);SaveLayout();painter?.Dispose();painter=null;
   if(owner==this)owner=null;
   ActionBus.Step(false);ActionBus.Reset();Restore();next=0;scaledHook=false;
   hooks?.UnpatchSelf();hooks=null;
  }
- void OnDestroy(){Restore();UnloadEyes();ReleaseColorAndLighting();foreach(var p in packs){if(p.preparedMesh)Destroy(p.preparedMesh);if(p.bundle)p.bundle.Unload(false);}packs.Clear();foreach(var book in books.Values)book.bundle.Unload(false);books.Clear();if(sharedRenderer)sharedRenderer.Unload(false);sharedRenderer=null;}
+ void OnDestroy(){ReleaseControls();API.Workshop.Clear();Portrait.ObserveLight=null;Portrait.CompareV2=false;lightSample=default;Restore();UnloadEyes();ReleaseColorAndLighting();foreach(var p in packs){if(p.preparedMesh)Destroy(p.preparedMesh);if(p.bundle)p.bundle.Unload(false);}packs.Clear();foreach(var book in books.Values)book.bundle.Unload(false);books.Clear();if(sharedRenderer)sharedRenderer.Unload(false);sharedRenderer=null;}
 }
 }

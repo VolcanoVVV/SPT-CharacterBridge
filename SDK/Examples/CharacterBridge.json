@@ -1,0 +1,15 @@
+{
+  "id": "Nova01",
+  "packageFormat": 1,
+  "version": "1.0.0",
+  "sdkVersion": "0.8.68.23",
+  "minimumClient": "0.8.68.23",
+  "renderApi": 2,
+  "rigApi": 1,
+  "workshopApi": 1,
+  "vertexLayout": "BindUV4",
+  "requiredFeatures": [
+    "Portrait"
+  ],
+  "optionalFeatures": []
+}

@@ -5,7 +5,7 @@ using EFT;
 using EFT.Customization;
 using EFT.UI.Screens;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 internal static class OutfitCatalog {
  // Explicit allowlist keeps matchmaking, results, profile creation and
  // raid overlays locked even while there is no live GameWorld.

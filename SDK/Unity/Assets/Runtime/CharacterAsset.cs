@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using UnityEngine;
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public static class CharacterAsset {
  public static string Key(string id)=>"characterbridge/"+id.ToLowerInvariant()+".bundle";
  public static bool IsKey(string key){
@@ -15,12 +15,20 @@ public static class CharacterAsset {
   if(!bundle||!IsKey(key))throw new InvalidDataException("Invalid character pack "+key);
   var data=bundle.LoadAllAssets<TextAsset>().Single(x=>x.name=="CharacterProfile");
   var p=JsonUtility.FromJson<Profile>(data.text);
-  p.Validate();
+  string json=null;
+  if(bundle.Contains(PackageContract.Address)){
+   var descriptor=bundle.LoadAsset<TextAsset>(PackageContract.Address);
+   if(!descriptor)throw new InvalidDataException("CB100 unreadable manifest");
+   json=descriptor.text;
+  }
+  var contract=PackageReader.Read(p,json);
+  p.package=contract;
+  if(contract.unavailable.Length!=0)Debug.LogWarning("CB113 "+p.id+" optional features unavailable "+string.Join(",",contract.unavailable));
   if(p.upperContact!=null){
    if(p.upperContact.version!=1)p.upperContact=null;
    else p.upperContact.pressure=p.upperContact.correction=p.upperContact.recovery=p.upperContact.response=1;
   }
-  if(p.renderApi!=2||p.art==null||p.outfit==null||Key(p.id)!=key)throw new InvalidDataException("Profile/key or API mismatch");
+  if(Key(p.id)!=key)throw new InvalidDataException("Profile/key or API mismatch");
   p.art.Validate();
   var file=RoleSettings.PathFor(p.id).ToLowerInvariant();
   if(bundle.Contains(file)){
@@ -75,6 +83,31 @@ public static class CharacterAsset {
   p.optics=new EyeLayout(p,skin);
   var probe=new Material(shader);
   try{
+   PackageReader.Verify(p,local,probe,skin);
+   string module=probe.GetTag("CBFoundation",false,"");
+   if(skin.sharedMaterials.Any(m=>m.GetTag("CBFoundation",false,"")!=module))
+    throw new InvalidDataException("CB502 角色与材质的渲染模块不一致");
+   string weather=probe.GetTag("CBWeather",false,"");
+   if((weather!=""&&weather!="1")||skin.sharedMaterials.Any(m=>m.GetTag("CBWeather",false,"")!=weather))
+    throw new InvalidDataException("CB503 环境接口版本无效或未配对");
+   var rest=probe.GetTag("CBRest",false,"");
+   if(skin.sharedMaterials.Any(m=>m.GetTag("CBRest",false,"")!=rest))
+    throw new InvalidDataException("Toon and Portrait bind stream mismatch");
+   if(rest.Length!=0){
+    var mesh=skin.sharedMesh;
+    var channel=UnityEngine.Rendering.VertexAttribute.Color;
+    if(rest!="Color32F"||!mesh||!mesh.HasVertexAttribute(channel)||mesh.GetVertexAttributeDimension(channel)!=4||
+       mesh.GetVertexAttributeFormat(channel)!=UnityEngine.Rendering.VertexAttributeFormat.Float32)
+     throw new InvalidDataException("Unsupported or missing bind stream "+rest);
+    // Reject ordinary vertex colours paired with a RestV2 shader during loading.
+    var uv=new System.Collections.Generic.List<Vector4>(mesh.vertexCount);
+    mesh.GetUVs(4,uv);
+    var data=mesh.colors;
+    if(uv.Count==0||uv.Count!=mesh.vertexCount||data.Length!=uv.Count)throw new InvalidDataException("Incomplete bind stream");
+    for(int j=0;j<uv.Count;j++)
+     if(!uv[j].Equals((Vector4)data[j])||float.IsInfinity(uv[j].sqrMagnitude)||float.IsNaN(uv[j].sqrMagnitude))
+      throw new InvalidDataException("Damaged bind stream at vertex "+j);
+   }
    var o=p.art.role?.outline;
    if(probe.FindPass("VisiblePortrait")!=0||probe.FindPass("CompositePortrait")!=1||!probe.HasProperty("_Fabric")||
      (o!=null&&probe.FindPass(o.pass)<3))throw new InvalidDataException("Renderer pass contract");

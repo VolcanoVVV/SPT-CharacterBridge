@@ -1,5 +1,8 @@
 # CharacterBridge 角色制作工作流 · 给执行任务的 AI
 
+> 0.8.68.23 起的打包、兼容性及安装步骤见 [Compatibility 1.0](Compatibility1.md)。历史路径仅用于维护旧包。
+
+
 鸣潮角色的可选新流程见 [鸣潮 Shader 2.5](鸣潮Shader2.5.md)，包含 FirstLook 计划、五区色带、刘海投影和成品回读。
 
 
@@ -38,7 +41,7 @@ $pmx = (Resolve-Path -LiteralPath 'D:\Models\Nova01\model.pmx').Path
 $required = @($env:CB_UNITY, $env:CB_BLENDER, 'Kit.ps1',
   "$env:CB_GAME\EscapeFromTarkov_Data\Managed\Assembly-CSharp.dll",
   "$env:CB_GAME\BepInEx\plugins\spt\spt-custom.dll",
-  "$env:CB_GAME\SPT_Runtime\user\mods\WTT-ServerCommonLib\WTT-ServerCommonLib.dll")
+  "$env:CB_GAME\SPT_Runtime\SPTarkov.Server.Core.dll")
 foreach ($path in $required) {
   if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "缺少 $path" }
 }

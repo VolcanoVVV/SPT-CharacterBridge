@@ -1,7 +1,7 @@
 // Copy this file and Client/GearVisibility.cs into an isolated Unity Assets/Editor/.
 using System;
 using System.Collections.Generic;
-using com.volcano.characterbridge;
+using CharacterBridge;
 using UnityEngine;
 using Object=UnityEngine.Object;
 

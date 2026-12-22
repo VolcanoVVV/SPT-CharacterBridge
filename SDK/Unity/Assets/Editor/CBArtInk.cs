@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEditor;
-using com.volcano.characterbridge;
+using CharacterBridge;
 
 public static class CBArtInk {
  public enum Zone {

@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // The outermost camera owns the temporary visual transform. The original
 // local scale may be non-uniform and the item pivot need not be at the hand.
 public sealed class RenderOffset {

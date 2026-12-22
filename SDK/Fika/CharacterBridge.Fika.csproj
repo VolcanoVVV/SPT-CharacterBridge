@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <RootNamespace>com.volcano.characterbridge.FikaSync</RootNamespace>
+    <RootNamespace>CharacterBridge.FikaSync</RootNamespace>
     <TargetFramework>netstandard2.1</TargetFramework>
     <LangVersion>latest</LangVersion>
     <GameDir Condition="'$(GameDir)'==''">$(CB_GAME)</GameDir>

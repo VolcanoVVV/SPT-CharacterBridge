@@ -1,4 +1,20 @@
-# CharacterBridge 开发套件 · 0.8.68.18
+# Volcano-CharacterBridge 开发套件 · 0.8.68.33 · Environment 1.0
+
+先从仓库根目录运行 `./Build.ps1` 生成资源与独立服务端。编译依赖、角色模型及玩家设置需自行准备。
+
+**当前版** [独立服务端、角色迁移与 Voice V1](Docs/Independent.md) · SPT 4.1.6。旧教程中的 WTT、每角色 DLL 和传统服务端参数仅适用于旧包。
+
+本副本含 [异环与通用方向脸影的室内光照升级](Docs/FaceScene.md)，支持 Lighting 3.0 和 FaceLighting V1。
+
+[通用描线与眼眶保护](Docs/分区描线.md)
+
+[环境接入与实测](Docs/Environment1.md) · [环境接口与维护复盘](Docs/EnvironmentMaintenance.md) · [着色器示例](Examples/WeatherStyle.cginc) · [插件示例](Examples/WeatherExample.cs)
+
+[基础框架使用指南](Docs/Foundation1.md) · [开发者与 AI 维护手册](Docs/FoundationMaintenance.md) · [可编译的扩展示例](Examples/FoundationExample.cs)
+
+[先读兼容协议、角色发布与回归指南](Docs/Compatibility1.md) · [API 示例](Examples/WorkshopExample.cs)
+
+[4.0 面部光照与遮罩制作](Docs/绝区零Shader4.0.md)
 
 > GitHub 源码版请先在仓库根目录运行 ./Build.ps1 -CoreOnly，再使用本目录的角色制作工具。编译资源、角色专用示例和素材不随源码分发。
 
@@ -72,7 +88,7 @@
 
 |路径|职责|
 |---|---|
-|Kit.ps1、TestRegistration.ps1|扫描、编译、生成客户端与服务端包、回读验证、隔离服注册|
+|Kit.ps1、TestRegistration.ps1|扫描、生成角色数据包、回读验证、隔离服注册，客户端另行构建|
 |Author|PMX 读取、映射、分件和展示数据导出。upper 与 hand 的标定表对应 EFT 40743|
 |Unity/Assets/Editor|Starter、StarterHost、BuildBridge、CharacterRecipe、PackExporter、材质与动作编辑工具|
 |Unity/Assets/Runtime|共享 C# SDK，Unity 和客户端编译同一份源码。Rig、Presentation、Portrait、地面适配、可穿戴、轮盘和表情等|
@@ -80,14 +96,14 @@
 |Unity/Assets/*.shader 及 *.cginc|Toon、Portrait、Host、查找表采样、雨水、局部材质及角色阴影|
 |Client|BepInEx 主插件。Plugin、ServerAssets、PresentationLayer、RoleBindings、WheelController、Wearables 等|
 |Fika|可选联机扩展源码，编译需要自己提供兼容的 Fika.Core.dll|
-|ServerTemplate|WTT 服务端模组源模板。Build 生成当前角色的 Server 与 ServerTemplates 文件夹|
+|ServerTemplate|角色数据模板。Build 只生成 ServerTemplates 下的数据|
 |Examples/RoleSettings.json|专属 F12 材质滑块样例。替换 label 和 slot 后使用|
 |Tests、Docs/Notes、Tools|历史测试入口、专题笔记、扩展工具源码。历史测试依赖各自的场景和包，不作为 Kit.ps1 的前置步骤|
 |Docs/Verification.md|0.8.28 的历史构建、回读与注册测试记录|
 
 ## 版本和内容界限
 
-历史验证记录以 CharacterBridge 0.8.28、SPT 4.1.6、EFT 40743、WTT-ServerCommonLib 3.0.8 为验证基线。服务端源码指本项目的 WTT 角色注册模组。游戏本体、SPT 服务端本体、WTT、Fika、Unity、Blender 和第三方角色原件需要使用者自行准备。历史笔记中的路径、旧指令、渲染方式与数值只适用于记录时的工程，首次构建请按新版实战教程操作。
+当前独立注册适配 SPT 4.1.6 与 EFT 40743。游戏、SPT、Unity、Blender 和第三方角色原件需自行准备，联机扩展另需 Fika。历史笔记中的路径、旧指令、渲染方式与数值只适用于记录时的工程，首次构建请按新版实战教程操作。
 
 保留第三方组件的说明和许可，详见 Unity/Assets/Runtime/EZ/LICENSE.txt、Unity/Assets/lilToon-LICENSE.txt、Unity/Assets/EndfieldRain-LICENSE.txt 及 Unity/Packages 下的依赖说明。源码打包不改变原作者对代码、角色、纹理、声音及其他资源的许可。分发前按各自许可核对。不要直接重新打包已构建过的整个工程。
 

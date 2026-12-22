@@ -6,7 +6,108 @@ using UnityEngine;
 internal static class CBLabels {
  static readonly Dictionary<string,string> labels=new Dictionary<string,string>();
  static CBLabels(){
-  foreach(var pair in @"selectors 分件匹配名称
+  foreach(var pair in @"artInk 分区描边
+invertFaceField 反相脸影灰度
+faceShadow2 二代脸部阴影
+nte3 异环 3.0
+faceContrast 脸影对比度
+faceSoftness 脸影柔和度
+ef25 终末地 2.5
+ef26 终末地 2.6
+ef26Light 2.6 光照
+ef27 终末地 2.7
+ef27Response 2.7 材质响应
+ef28 终末地 2.8
+ef28Skin 2.8 皮肤
+ef30 终末地 3.0
+ef30Light 3.0 光照
+ef30Material 3.0 材质
+ef31 终末地 3.1
+ef31Detail 3.1 细节
+ef40 终末地 4.0
+ef40Mix 4.0 混合
+ef41 终末地 4.1
+ef41Mix 4.1 混合
+ef42 终末地 4.2
+ef42Mix 4.2 混合
+ef43 终末地 4.3
+ef50 终末地 5.0
+ef50Highlight 5.0 高光图
+ef50Layer 5.0 材质层
+ef50Mask 5.0 遮罩图
+ef50Mix 5.0 混合
+ef50Sdf 5.0 面部距离场
+ef50Split 5.0 分区
+efBangs 刘海
+efCast 投影
+efChart 颜色图表
+efColor 材质颜色
+efControls 材质控制
+efFinish 表面处理
+efLegacyRain 旧版雨效
+efNose 鼻部
+efProjected 投射
+efSilk 丝绸
+efSkip 跳过处理
+endfield 终末地
+endfieldRegion 终末地区域
+generation 着色代际
+inkOverride 覆盖描边
+inkTint 描边颜色
+inkZone 描边分区
+lightModule 光照模块
+rainModule 雨效模块
+sceneLight 场景光照
+separateSclera 独立眼白
+technique 渲染方式
+wave25 鸣潮 2.5
+waveAnchor 面部锚点
+waveBangs 刘海
+waveControl 控制图
+waveDay 日间
+waveDetail 细节
+waveExclude 排除区域
+waveFace 面部
+waveLut 颜色查找表
+waveNight 夜间
+waveNose 鼻部
+waveRamp 明暗色带
+waveShadow 阴影
+waveSoftness 柔边
+action 动作
+actionId 动作编号
+ambient 环境动作
+audio 音频
+baseFabricSlot 基础面料槽
+blink 眨眼
+eyeDepth 眼部深度
+eyeFibers 虹膜纤维
+eyeGloss 眼部光泽
+eyeOptics 眼部光学
+finishType 表面类型
+glossMask 光泽遮罩
+hosiery 丝袜材质
+hosieryMask 丝袜遮罩
+hybrid 混合模式
+latex 乳胶
+layerMask 分层遮罩
+longStreaks 长条水痕
+preset 预设
+rainMask 雨效遮罩
+rig 骨架
+runoff 水流
+schema 数据格式
+size 大小
+slot 材质槽
+speed 速度
+stockings 丝袜
+surfaceID 表面编号
+surfaceMix 表面混合
+surfaces 表面材质
+useSourceRig 使用原始骨架
+wet 潮湿程度
+waterZones 水效区域
+selectors 分件匹配名称
 firstPerson 第一人称分件
 scale 整体比例
 rootLift 骨盆高度修正
@@ -168,7 +269,19 @@ shadow 阴影颜色".Split('\n')){
    int at=pair.IndexOf(' ');labels[pair.Substring(0,at)]=pair.Substring(at+1).Trim();
   }
  }
- internal static string Name(string key)=>labels.TryGetValue(key,out var name)?name:key;
+ internal static string Local(string key,string fallback){
+  if(string.IsNullOrEmpty(key))return fallback;
+  switch(key){
+   case "Multiply contour RGB and width px":return "轮廓颜色与像素宽度";
+   case "Fringe eye window X Y Z radius":return "刘海透眼中心与半径";
+   case "Sheer UV bounds":return "薄纱纹理坐标范围";
+   case "Hosiery contrast":return "丝袜对比度";
+   case "Preview gain":return "预览亮度";
+  }
+  if(labels.TryGetValue(key,out var name))return name;
+  return System.Text.RegularExpressions.Regex.IsMatch(key,@"[\u3400-\u9fff]")?key:fallback+"（"+key+"）";
+ }
+ internal static string Name(string key)=>Local(key,"自定义字段");
  internal static void Draw(SerializedProperty p,string label=null,bool children=true){
   var title=new GUIContent(label??Name(p.name),p.propertyPath+"  "+p.tooltip);
   if(!children||p.propertyType!=SerializedPropertyType.Generic||!p.hasVisibleChildren){

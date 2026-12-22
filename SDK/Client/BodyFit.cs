@@ -7,7 +7,7 @@ using EFT.CameraControl;
 using HarmonyLib;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Plugin {
  const string VisualMode="纯外观",ViewMode="视角跟随",BodyMode="完整身体";
  ConfigEntry<string> bodyMode;
@@ -20,10 +20,10 @@ public sealed partial class Plugin {
  Camera liftedCamera;
  bool Multiplayer=>Chainloader.PluginInfos.ContainsKey("com.fika.core");
  bool EquippedHidden(SkinnedMeshRenderer skin){
-  if(!skin||!FollowBody()||!skinOwners.TryGetValue(skin,out var body)||!body||!body.gameObject.activeInHierarchy)return false;
+  if(!skin||!skinOwners.TryGetValue(skin,out var body)||!body||!body.gameObject.activeInHierarchy)return false;
   var p=Local;
   if(!p||p.PlayerBody!=body)p=body.GetComponentInParent<Player>();
-  return Alive(p)&&p.PlayerBody==body;
+  return Alive(p)&&p.PlayerBody==body&&(FollowBody()||p.IsYourPlayer&&body.PointOfView.Value==EPointOfView.FirstPerson);
  }
  bool FollowBody()=>bodyMode!=null&&bodyMode.Value!=VisualMode;
  void SetupBodies(){

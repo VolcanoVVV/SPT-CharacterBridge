@@ -3,7 +3,7 @@ using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
-using com.volcano.characterbridge;
+using CharacterBridge;
 using Part=CBStyleProfile.Part;
 
 // Editor only. Synthesise a self-contained API 2 pair from the existing pass templates.
@@ -24,7 +24,7 @@ public static class CBStyleCompiler {
  public static string ShaderPath(string id,string file)=>Folder(id)+file+".shader";
  static string DraftFolder(CBStyleProfile.Look style){
   var key=CBGameShader.Key(style);
-  return Root+"Draft/"+(key==null?"":"Gen2/"+key+(style.ef50?"-5.0":"")+(style.sceneLight?"/":"-Unlit/"));
+  return Root+"Draft/"+(key==null?"":"Gen2/"+key+(style.ef50?"-5.0":style.nte3?"-3.0":style.faceShadow2?"-Face2":"")+(style.sceneLight?"/":"-Unlit/"));
  }
  static string Draft(string file,CBStyleProfile.Look style)=>DraftFolder(style)+file+".shader";
  public static string Settings(string id){
@@ -53,12 +53,14 @@ public static class CBStyleCompiler {
   _CBEmission (""自发光"",2D)=""black""{}
   _CBRamp (""横向明暗色带"",2D)=""white""{}
 ";
- internal static string ShaderSource(string file,string prefix,bool draft,CBStyleProfile.Look style){
+ internal static string ShaderSource(string file,string prefix,bool draft,CBStyleProfile.Look style,bool restV2=false){
    if(!draft&&style?.endfield==true&&CBGameShader.Key(style)!="Endfield")
     throw new InvalidDataException("旧终末地只供兼容预览。请用二代终末地 4.3 或 5.0 发布。");
    var modules=CBRenderModules.Resolve(style);
    var key=CBGameShader.Key(style);
-   var scope=key==null?null:new CBShaderIsolation(key,ef50:style.ef50);
+   if(key==null&&(style?.nte3==true||style?.faceShadow2==true))throw new InvalidDataException("方向脸影需使用独立二代着色器");
+   var scope=key==null?null:new CBShaderIsolation(key,ef50:style.ef50,restV2:restV2,face2:style.faceShadow2,nte3:style.nte3,
+    light3:file=="Portrait"&&CBFaceScene.Enabled(style));
    var text=scope==null?File.ReadAllText("Assets/"+file+".shader"):scope.Template(file);
    bool legacyDraft=draft&&CBGameShader.Key(style)==null;
    bool ef=legacyDraft||style?.endfield==true;
@@ -341,12 +343,17 @@ public static class CBStyleCompiler {
   if(!AssetDatabase.IsValidFolder(dir.TrimEnd('/'))){Directory.CreateDirectory(dir);AssetDatabase.Refresh();}
   foreach(var file in new[]{"Toon","Portrait"}){
    string prefix=draft?dir.Replace("Assets/CBGenerated/Draft/","CharacterBridge/Studio/"):"CharacterBridge/Role/"+id+"/";
-   string text=ShaderSource(file,prefix,draft,look);
+   string text=ShaderSource(file,prefix,draft,look,!draft&&CBRestStream.Enabled(id));
    string path=draft?Draft(file,look):ShaderPath(id,file);
    Write(path,text);
    var s=AssetDatabase.LoadAssetAtPath<Shader>(path);
    if(!s||!s.isSupported||s.name!=prefix+file||s.FindPropertyIndex("_CBLightShape")<0||ShaderUtil.ShaderHasError(s))
     throw new InvalidDataException(path+" "+(s?string.Join(" / ",ShaderUtil.GetShaderMessages(s).Select(x=>x.message)):"missing"));
+   if(file=="Portrait"&&look!=null&&(look.faceShadow2||look.nte3)){
+    var check=new Material(s);
+    try{CBFacePriority.Validate(check,look);CBFaceScene.Validate(CBFaceScene.Enabled(look),check);}
+    finally{UnityEngine.Object.DestroyImmediate(check);}
+   }
   }
   if(!draft&&look!=null)Write(dir+"RenderModules.json",CBRenderModules.ReceiptJson(look));
  }
@@ -395,7 +402,9 @@ public static class CBStyleCompiler {
   m.SetTexture("_CBRamp",Data(slot.ramp,true));
   m.SetFloat("_Face",face?1:0);
   if(m.HasProperty("_CBWaveShape")){
-   int wavePart=part==Part.Face?1:slot.part==Part.Eye&&slot.separateSclera?2:0;
+   // When enabled, the new face field owns skin. Keep the independent eye pass.
+   int wavePart=CBFacePriority.WavePart(CBGameShader.Key(v),part==Part.Face,
+    slot.part==Part.Eye&&slot.separateSclera,v.waveFace,v.faceShadow2||v.nte3);
    m.SetVector("_CBWaveShape",new Vector4(v.waveFace?wavePart:0,1,v.waveSoftness,v.waveNose));
    m.SetVector("_CBWaveAnchor",v.waveAnchor);
    m.SetVector("_CBWaveLobes",v.waveLobes);
@@ -427,7 +436,12 @@ public static class CBStyleCompiler {
   m.SetVector("_CBFinishShape",v.finish);
   m.SetVector("_CBChroma",v.chroma);
   m.SetVector("_CBShadowColor",v.shadow);
-  if(m.HasProperty("_CBPaintMode"))m.SetVector("_CBPaintMode",new Vector4((int)v.technique,part==Part.Eye?1:0,0,0));
+  bool directional=v.nte3||v.faceShadow2;
+  CBFacePriority.Validate(m,v);
+  if(directional&&(!(v.faceContrast>=0&&v.faceContrast<=.45f)||!(v.faceSoftness>=.008f&&v.faceSoftness<=.12f)))
+   throw new InvalidDataException("脸影参数越界");
+  if(m.HasProperty("_CBPaintMode"))m.SetVector("_CBPaintMode",new Vector4((int)v.technique,part==Part.Eye?1:0,
+   directional?v.faceContrast:0,directional?v.faceSoftness*(slot.invertFaceField?-1:1):0));
   m.SetVector("_CBPart",new Vector4(face?1:0,part==Part.Hair?1:0,part==Part.Metal?1:0,part==Part.Skin||face?1:0));
   if(v.artInk||(v.ef42&&EF25Studio.Active(v))){
    var inkZone=CBOutlineBake.ZoneFor(slot);

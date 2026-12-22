@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // Render-only change of native POV, relative to the moving actor.
 public sealed class ViewTransition {
  Camera tracked,saved;

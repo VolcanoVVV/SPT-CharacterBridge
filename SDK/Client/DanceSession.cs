@@ -5,7 +5,7 @@ using EFT.CameraControl;
 using EFT.InputSystem;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public static class DanceInput {
  public static bool Interrupt(List<ECommand> commands,float[] values,bool scrolling=false){
   // Preserve the public signature for input adapters built against 0.8.
@@ -156,7 +156,7 @@ public sealed partial class Plugin {
   if(observing||returning){
    observing=returning=false;progress=0;lastView=null;
    body=null;dancer=null;danceCamera=null;next=0;
-   try{orbit.Restore();}catch(Exception e){Note(e);}
+   try{StopRenderedView();}catch(Exception e){Note(e);}
    try{stowed.Restore();}catch(Exception e){Note(e);}
    try{
     visibility.Restore();
@@ -191,8 +191,13 @@ public sealed partial class Plugin {
   }
   if(!enabledSetting.Value||!ActionBus.Active){EndDance();return false;}
   if(ConfigShown||!Application.isFocused||focusGuard||focusFrame==Time.frameCount)return true;
-  if(WantsStop(commands)){EndDance(true);return false;}
-  if(lookFrame!=Time.frameCount&&input!=null){
+  if(WantsStop(commands)){
+   // No wheel owns this interrupt. Retire only the pending input, not the
+   // catalog or cursor, and allow a new hold during camera return.
+   wheelPress.Consume();
+   EndDance(true);return false;
+  }
+  if(!FollowNative&&lookFrame!=Time.frameCount&&input!=null){
    var delta=DanceInput.Look(input);
    if(delta.sqrMagnitude>0){
     if(Input.GetMouseButton(2))orbit.Pan(delta.x,delta.y);
@@ -231,7 +236,7 @@ public sealed partial class Plugin {
    EndDance();return;
   }
   if(body.PointOfView.Value!=previousView){previousView=body.PointOfView.Value;EndDance(previousView!=EPointOfView.FreeCamera);return;}
-  if(!ConfigShown&&!PanelBlocks&&!pressing&&blockFrame!=Time.frameCount&&Time.frameCount!=startFrame)
+  if(!FollowNative&&!ConfigShown&&!PanelBlocks&&!pressing&&blockFrame!=Time.frameCount&&Time.frameCount!=startFrame)
    orbit.Zoom(Input.mouseScrollDelta.y);
   stowed.Refresh(dancer.HandsController?.ControllerGameObject);
   if(hostPose==null&&Time.unscaledTime-startedDance>.65f){
@@ -239,10 +244,31 @@ public sealed partial class Plugin {
    Once("No local emote rig, releasing orbit");EndDance();
   }
  }
+ bool FollowNative=>previousView==EPointOfView.ThirdPerson&&nativeDanceView?.Value==true;
+ Coroutine orbitEnd;
+ System.Collections.IEnumerator ReleaseRenderedView(){
+  var wait=new WaitForEndOfFrame();
+  while(observing||returning){
+   yield return wait;
+   orbit.Restore();
+  }
+  orbitEnd=null;
+ }
+ void StopRenderedView(){
+  if(orbitEnd!=null){StopCoroutine(orbitEnd);orbitEnd=null;}
+  orbit.Restore();
+ }
+ void StageDanceView(){
+  if((!observing&&!returning)||!dancer||!danceCamera||FollowNative)return;
+  if(!danceCamera.isActiveAndEnabled||danceCamera!=CameraManager.Instance?.Camera)return;
+  float ratio=ViewRatio(dancer);
+  if(orbitEnd==null)orbitEnd=StartCoroutine(ReleaseRenderedView());
+  orbit.Stage(danceCamera,dancer.Position+Vector3.up*(.93f*ratio),occlusionMask,Time.unscaledDeltaTime,progress,ratio);
+ }
  void OrbitCamera(Camera cam){
   try{
    if(!observing&&!returning){RenderLift(cam);OrdinaryView(cam);return;}
-   if(dancer&&cam==danceCamera)orbit.Render(cam,dancer.Position+Vector3.up*(.93f*ViewRatio(dancer)),occlusionMask,Time.unscaledDeltaTime,progress,ViewRatio(dancer));
+   if(cam==danceCamera)StageDanceView();
   }
   catch(Exception e){EndDance();Note(e);}
  }

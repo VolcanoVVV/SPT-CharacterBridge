@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Portrait {
  public enum Vision { Visible, Night, Thermal }
  static Material receiver;
@@ -145,6 +145,44 @@ public sealed partial class Portrait {
    // additional cameras and glass passes. Light pose and power are live.
    refresh=now+(s.distance<12?.022f:.15f);
   }
+  // Older inline PMX receivers apply a second, high-contrast point light
+  // after the painted facial shadow. Integrate most of that energy on the
+  // head plane. Keep spots pixel-local so a flashlight can cross the face.
+  readonly Vector4[] facial=new Vector4[Count];
+  public Vector3 FaceIrradiance(Surface s,int count,float amount){
+   Vector3 origin=s.eyeL&&s.eyeR?(s.eyeL.position+s.eyeR.position)*.5f:s.head.position;
+   var front=s.head.TransformDirection(Vector3.Cross(s.headRight,s.headUp)).normalized;
+   Vector3 sum=Vector3.zero;
+   for(int i=0;i<count;i++){
+    facial[i]=rgb[i];
+    if(axis[i].w>=0)continue;
+    Vector3 ray=(Vector3)pos[i]-origin;
+    float q=ray.sqrMagnitude*pos[i].w;
+    if(q>=1)continue;
+    float wrap=Mathf.Clamp01(.55f+.45f*Vector3.Dot(front,ray.normalized));
+    float transfer=amount*.91f;
+    float power=rgb[i].w*(1-q)*(1-q)/(1+6*q);
+    sum+=(Vector3)rgb[i]*(power*transfer*(.055f+.20f*wrap));
+    facial[i].w*=1-transfer;
+   }
+   return sum;
+  }
+  // Same lights, occlusion, range and cone as the body. No extra scene scan.
+  public void MeasureFace(FaceLighting face,Vector3 at,int count,Vector3 sun,Vector3 solar,
+                          CommandBuffer cb,float dt,bool reset,float transition,bool night){
+   face.Begin(sun,solar);
+   for(int i=0;i<count;i++){
+    var ray=(Vector3)pos[i]-at;
+    float q=ray.sqrMagnitude*pos[i].w;
+    if(q>=1||ray.sqrMagnitude<1e-8f)continue;
+    var dir=ray.normalized;
+    float edge=axis[i].w;
+    float gate=edge<0?1:Mathf.SmoothStep(0,1,Mathf.InverseLerp(edge,Mathf.Lerp(edge,1,.6f),-Vector3.Dot(dir,(Vector3)axis[i])));
+    face.Add(dir,(Vector3)rgb[i]*(gate*rgb[i].w*(1-q)*(1-q)/(1+6*q)),edge<0);
+   }
+   face.Write(cb,dt,reset,transition,night);
+  }
+  public void BindFaceLight(CommandBuffer cb,bool face)=>cb.SetGlobalVectorArray(Colors,face?facial:rgb);
   public void EyeSource(Surface s,int count,ref Vector3 key,ref Color tint,ref float level,out float beam){
    beam=0;
    if(!s.head||count<=0)return;
@@ -165,6 +203,18 @@ public sealed partial class Portrait {
     level=Mathf.Clamp01(level+.36f*best);
     beam=Mathf.InverseLerp(.65f,3.35f,best);
    }
+  }
+  // Measure broad, visible light only. Narrow cones remain pixel-local.
+  public Color Bounce(int count,Vector3 at){
+   Color result=Color.black;
+   for(int i=0;i<count;i++){
+    if(axis[i].w>=0)continue;
+    float q=((Vector3)pos[i]-at).sqrMagnitude*pos[i].w;
+    if(q>=1)continue;
+    float power=rgb[i].w*(1-q)*(1-q)/(1+6*q);
+    result+=new Color(rgb[i].x,rgb[i].y,rgb[i].z)*power;
+   }
+   return result;
   }
   public int Write(CommandBuffer cb,Surface s,Vector3 center,int layer,float now,float gain){
    if(gain<=0||s.distance>=40){Reset();return 0;}

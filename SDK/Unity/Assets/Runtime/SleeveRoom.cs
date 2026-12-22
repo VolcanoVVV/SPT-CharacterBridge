@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // One shape per detected sleeve. Exclude the hand, wrist skin and unrelated
 // overlapping garments by dominant bone ancestry and rest-space radius.
 public static class SleeveRoom {

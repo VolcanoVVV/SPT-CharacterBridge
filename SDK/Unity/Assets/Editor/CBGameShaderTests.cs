@@ -47,11 +47,12 @@ public static class CBGameShaderTests {
  public static void Matrix(){MatrixImpl(false);}
  public static void RainMatrix(){CBRenderModuleTests.Run();MatrixImpl(true);}
  public static void ActorRainMatrix(){CBRenderModuleTests.Run();MatrixImpl(true,true);}
- static void MatrixImpl(bool rain,bool actor=false){
+ public static void RestMatrix(){MatrixImpl(false,false,true);}
+ static void MatrixImpl(bool rain,bool actor=false,bool stable=false){
   CBStyleTests.CheckStudio();CheckMaps();
   var games=new HashSet<string>();
   int pairs=0;
-  string folder=actor?"Assets/CBGenerated/ActorRainMatrix/":rain?"Assets/CBGenerated/RainMatrix/":"Assets/CBGenerated/Matrix/";
+  string folder=stable?"Assets/CBGenerated/RestMatrix/":actor?"Assets/CBGenerated/ActorRainMatrix/":rain?"Assets/CBGenerated/RainMatrix/":"Assets/CBGenerated/Matrix/";
   Directory.CreateDirectory(folder);AssetDatabase.Refresh();
   foreach(var original in CBStyleProfile.Presets){
    Require(CBGameShader.Key(original)==null,"mutated legacy "+original.name);
@@ -66,7 +67,7 @@ public static class CBGameShaderTests {
      var name=key+file+(scene?"":"NoScene");
      var path=folder+name+".shader";
      var prefix="Hidden/CBMatrix/"+name+"/";
-     string src=CBStyleCompiler.ShaderSource(file,prefix,false,v);
+     string src=CBStyleCompiler.ShaderSource(file,prefix,false,v,stable);
      Require(src.Contains("#define CB_GAME_"+key+" 1"),"missing specialization "+key);
      // Retired Endfield can still be inspected through the legacy draft.
      Require(!CBStyleCompiler.ShaderSource(file,prefix,original.endfield,original).Contains("CB_GENERATION_TWO"),"legacy leak");
@@ -80,6 +81,7 @@ public static class CBGameShaderTests {
      Require(passCount==legacy.passCount+(shell?1:0),"pass count changed: "+name);
      var check=new Material(shader);
      int extra=check.FindPass("FibreShell");
+     Require((check.GetTag("CBRest",false)=="Color32F")==stable,"Rest tag "+name);
      Object.DestroyImmediate(check);
      Require(shell==(extra>=0),"shell pass: "+name);
      for(int i=0;i<legacy.passCount;i++){
@@ -91,6 +93,7 @@ public static class CBGameShaderTests {
     pairs++;
    }
   }
-  Debug.Log("CB2 MATRIX PASS games="+games.Count+" scene_pairs="+pairs);
+  Require(games.Count==7&&pairs==14,"Incomplete shader matrix");
+  Debug.Log("CB2 MATRIX PASS games="+games.Count+" scene_pairs="+pairs+" stable="+stable);
  }
 }

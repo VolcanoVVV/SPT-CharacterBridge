@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // Paint-space gains are neutral at one. All angles are in degrees.
 // A null rig keeps the original capture path, including old editor previews.
 [Serializable]
@@ -10,6 +10,8 @@ public sealed class LightingRig {
  public float transition=.38f,roof=.92f;
  public float studioGain=1.19f,fill=.105f,key=.085f,rim=.065f,azimuth=-28,elevation=29,shadow=.72f;
  public float dayGain=1.06f,sky=1,sun=1,dayEdge=.038f;
+ public bool adaptive=true,screenMeter=true;
+ public float indirect=1,adaptation=1;
  public float minimumVisibility=.115f;
  public float shadeGain=.96f,bounce=.045f,lights=1;
  public Vector3 StudioAxis(Camera camera){

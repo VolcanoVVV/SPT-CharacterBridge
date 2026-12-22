@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using Fika.Core.Networking.LiteNetLib.Utils;
 
-namespace com.volcano.characterbridge.FikaSync {
+namespace CharacterBridge.FikaSync {
 // ReliableOrdered. Each host epoch belongs to one actor + rig + room membership.
 // A peer may acknowledge or veto a host proposal, never propose a size.
 public struct BodyV1:INetSerializable {

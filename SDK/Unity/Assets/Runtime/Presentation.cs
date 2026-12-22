@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using com.volcano.characterbridge.Soft;
-namespace com.volcano.characterbridge {
+using CharacterBridge.Soft;
+namespace CharacterBridge {
 [Serializable] public sealed class ClipRule {
  public string clip;
  public float minDelay=4,maxDelay=10;
@@ -235,6 +235,9 @@ public sealed class Presentation : IDisposable {
  }
  public void PlantFeet(float dt,int mask,Transform actor,bool grounded){
   grounding.Plant(dt,mask,actor,grounded);
+ }
+ public void PlantFeet(float dt,int mask,Transform actor,bool grounded,bool sprint){
+  grounding.Plant(dt,mask,actor,grounded,sprint,rig.WalkWeight);
  }
  public float GearDamping {get=>rig.GearDamping;set=>rig.GearDamping=Mathf.Clamp01(value);}
  public void Physics(float dt,float cloth,float soft,bool visible){

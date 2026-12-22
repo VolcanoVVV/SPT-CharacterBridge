@@ -3,7 +3,7 @@ using UnityEngine;
 using System;
 using System.IO;
 using System.Linq;
-using com.volcano.characterbridge;
+using CharacterBridge;
 
 public static class RoleControlEditor {
  const string menu="CharacterBridge/F12/";

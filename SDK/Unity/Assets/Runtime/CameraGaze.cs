@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // Snapshot the view while the rendering camera still has its temporary orbit.
 // In Unity view space the camera looks along -Z, so +Z points back to the lens.
 public readonly struct RenderLens {

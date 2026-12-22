@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 [Serializable] public class MotionNode { public string bone,group;public float[] tip;public string guide;public float follow; }
 
 // One instance per displayed outfit. Input is the final animated body, never the game skeleton.
@@ -16,6 +16,7 @@ public sealed class SecondaryMotion {
  }
  readonly BoundBall[] balls=Array.Empty<BoundBall>();
  sealed class JointState {
+  public string name;
   public PmxPerformance.Spring pmx;
   public Transform bone,guide,frame;
   public JointState parentHair;
@@ -97,6 +98,10 @@ public sealed class SecondaryMotion {
  public float Blink {get;private set;}
  public float Twitch {get;private set;}
  public int Count=>joints.Length;
+ public bool LastReset{get;private set;}
+ public float LastSeconds{get;private set;}
+ public float LastFrequencyScale{get;private set;}=1;
+ public float LastDampingScale{get;private set;}=1;
  public SecondaryMotion(Rig r,int seed){
   rig=r;
   var p=r.P;
@@ -126,7 +131,7 @@ public sealed class SecondaryMotion {
    if(p.outfit!=null&&(row.group=="Ear" || (row.group=="Skirt" && p.outfit.skirtRoots?.Length>2)))continue;
    if(!reserved.Add(row.bone)||!Get(row.bone)||row.tip.Length!=3||row.tip.Any(v=>float.IsNaN(v)||float.IsInfinity(v)))throw new Exception("Invalid motion node "+row.bone);
    var t=Get(row.bone);
-   var j=new JointState{bone=t,rest=t.localRotation,group=(Group)Enum.Parse(typeof(Group),row.group),tip=new Vector3(row.tip[0],row.tip[1],row.tip[2])*r.VisualScale};
+   var j=new JointState{name=row.bone,bone=t,rest=t.localRotation,group=(Group)Enum.Parse(typeof(Group),row.group),tip=new Vector3(row.tip[0],row.tip[1],row.tip[2])*r.VisualScale};
    // Attenuate only fabric or straps within the chest envelope.
    if((j.group==Group.Strap||j.group==Group.Coat)&&fit.halfSpan>.045f){
     var pos=(Vector3)gearBinds[Array.IndexOf(bones,t)].inverse.GetColumn(3)*p.scale;
@@ -247,6 +252,18 @@ public sealed class SecondaryMotion {
   var travel=center-lastRoot;
   bool jump=reset||dt>.12f||(center-lastRoot).sqrMagnitude>.36f;
   lastRoot=center;reset=false;
+  float frequencyScale=1,dampingScale=1;
+#if CB_CLIENT
+  bool customSpring=API.Foundation.HasSpring(rig.P.id);
+  if(API.Foundation.HasPhysics(rig.P.id)){
+   var step=new API.Dynamics(dt,jump,joints.Length,hair,cloth,ornaments);
+   if(API.Foundation.Simulate(rig.ExtensionActor,ref step)){
+    hair=step.Hair;cloth=step.Cloth;ornaments=step.Accessories;
+    frequencyScale=step.FrequencyScale;dampingScale=step.DampingScale;
+   }
+  }
+#endif
+  LastReset=jump;LastSeconds=dt;LastFrequencyScale=frequencyScale;LastDampingScale=dampingScale;
   if(jump)body.Clear();
   body.Tick(dt,BodyGain*(rig.P.art?.tissue??0),rig.GearDamping,FitClothing?rig.contact?.Compression??0:0);
   // Filter air velocity in world space. This moves the equilibrium of the
@@ -317,7 +334,8 @@ public sealed class SecondaryMotion {
     j.velocity=Vector3.zero;j.offset=target;t.rotation=bind;continue;
    }
    // Solve a damped tip spring analytically, preserving length and limiting local bend.
-   float k=j.omega,d=k*j.drag,w=Mathf.Sqrt(k*k-d*d);
+   float k=j.omega*frequencyScale;
+   float d=k*(dampingScale==1?j.drag:Mathf.Clamp(j.drag*dampingScale,.01f,.999f)),w=Mathf.Sqrt(k*k-d*d);
    float decay=Mathf.Exp(-d*dt),c=Mathf.Cos(w*dt),s=Mathf.Sin(w*dt)/w;
    // Most root translation follows the actor. Rapid turns still move the chain pivots.
    // Remove the root component only when airflow models it. Counting
@@ -334,6 +352,17 @@ public sealed class SecondaryMotion {
    var delta=decay*((c+d*s)*err+s*j.velocity);
    j.velocity=decay*((c-d*s)*j.velocity-k*k*s*err);
    var point=origin+target+drag+delta;
+#if CB_CLIENT
+   if(customSpring){
+    var tip=target+drag+delta;
+    var edit=new API.SpringTip(j.name,dt,j.tip.magnitude,target.x,target.y,target.z,
+     tip.x,tip.y,tip.z,j.velocity.x,j.velocity.y,j.velocity.z);
+    if(API.Foundation.SolveSpring(rig.ExtensionActor,ref edit)){
+     point=origin+new Vector3(edit.X,edit.Y,edit.Z);
+     j.velocity=new Vector3(edit.Vx,edit.Vy,edit.Vz);
+    }
+   }
+#endif
    if(locks&&skull.radius>0)skull.Push(ref point);
    if(j.group==Group.Hair||j.group==Group.Side)chest.Push(ref point);
    if(j.group==Group.Tail||j.group==Group.Ribbon||j.group==Group.Skirt||j.group==Group.Strap||j.group==Group.Coat){legL.Push(ref point);legR.Push(ref point);}

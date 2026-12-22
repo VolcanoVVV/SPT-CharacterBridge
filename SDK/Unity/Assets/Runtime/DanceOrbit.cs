@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // Orbit applies only while rendering the local gameplay camera. Never reparent it.
 public sealed class DanceOrbit {
  public float yaw {get;private set;}
@@ -24,6 +24,32 @@ public sealed class DanceOrbit {
  Camera saved;
  Vector3 position;
  Quaternion rotation;
+ // A staged orbit spans the whole render frame, including camera effects
+ // which sample before our pre-cull hook or after Camera.onPostRender.
+ bool staged;
+ Transform parent;
+ Vector3 appliedPosition;
+ Quaternion appliedRotation;
+ internal bool Stage(Camera cam,Vector3 pivot,int mask,float dt,float weight,float stature){
+  if(!cam)return false;
+  if(staged&&saved==cam){
+   // A later camera controller may have supplied a newer native pose.
+   // Reuse the orbit without stepping zoom or collision recovery twice.
+   var tr=cam.transform;
+   if(tr.parent!=parent){Restore();return false;}
+   bool moved=tr.localPosition!=appliedPosition;
+   bool turned=tr.localRotation!=appliedRotation;
+   if(moved)position=tr.localPosition;
+   if(turned)rotation=tr.localRotation;
+   if(moved||turned)tr.SetLocalPositionAndRotation(appliedPosition,appliedRotation);
+   return true;
+  }
+  Render(cam,pivot,mask,dt,weight,stature);
+  parent=cam.transform.parent;
+  appliedPosition=cam.transform.localPosition;appliedRotation=cam.transform.localRotation;
+  staged=true;
+  return true;
+ }
  // Ignore pitch/roll. At a vertical view the projected right vector is stable.
  public static float Heading(Quaternion view){
   var forward=view*Vector3.forward;
@@ -92,10 +118,17 @@ public sealed class DanceOrbit {
   }
   Blend(camera,pivot,tr.position,tr.rotation,pivot+back*distance,rot,weight,mask,yawSpan);
  }
- public void After(Camera cam){if(cam==saved)Restore();}
+ public void After(Camera cam){if(!staged&&cam==saved)Restore();}
  public void Restore(){
   var cam=saved;saved=null;
-  if(cam){cam.transform.localPosition=position;cam.transform.localRotation=rotation;}
+  var originalParent=parent;parent=null;
+  bool owned=staged;staged=false;
+  if(!cam)return;
+  var tr=cam.transform;
+  if(owned&&tr.parent!=originalParent)return;
+  // An unrelated camera owner may have taken over after rendering.
+  if(!owned||tr.localPosition==appliedPosition)tr.localPosition=position;
+  if(!owned||tr.localRotation==appliedRotation)tr.localRotation=rotation;
  }
 }
 

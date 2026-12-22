@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // A magazine may remain a child of the firearm while its slot is animated
 // towards the rig. Only follow that single attached child in a confirmed phase.
 public sealed class MagazineVisual {

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public enum EyeShadowMode { Automatic, Native, Shader, Hybrid }
 
 // Calibrate in the authored head's bind frame. The original skinned renderer
@@ -104,7 +104,7 @@ public sealed class LidShade:IDisposable {
   Atlas=Shader.PropertyToID("_CBLidAtlas");
  internal LidShade(EyeLayout layout,SkinnedMeshRenderer skin,EyeSettings values,bool attached){
   map=layout.lids;settings=values;native=layout.shadow>=0;
-  if(!attached||map==null||!map.Ready||!EyeDriver.Filter||EyeDriver.Filter.passCount<2)return;
+  if(native||!attached||map==null||!map.Ready||!EyeDriver.Filter||EyeDriver.Filter.passCount<2)return;
   var bones=skin.bones;
   if(map.head>=bones.Length||!bones[map.head])return;
   anchor=bones[map.head];
@@ -116,13 +116,13 @@ public sealed class LidShade:IDisposable {
   pass.SetInt("_CBLidDepth",(int)(map.Mixed?CompareFunction.LessEqual:CompareFunction.Equal));
  }
  public static float Fraction(EyeShadowMode mode,bool native,bool ready,float mix){
-  if(!ready||mode==EyeShadowMode.Native)return 0;
-  if(!native||mode==EyeShadowMode.Shader)return 1;
-  return mode==EyeShadowMode.Hybrid?Mathf.Clamp01(mix):0;
+  // Keep the legacy mode values and API. A native slot owns the full opacity budget.
+  return native||!ready||mode==EyeShadowMode.Native?0:1;
  }
  public void Begin(SkinnedMeshRenderer skin){
   float share=Fraction(settings.mode,native,Available,settings.hybrid);
   NativeWeight=1-share;
+  if(share==0){strength=0;return;}
   strength=share*(settings.opacity<0?.32f:Mathf.Clamp01(settings.opacity));
   float Read(int index)=>index<0?0:Mathf.Clamp01(skin.GetBlendShapeWeight(index)*.01f);
   left=Read(leftId);right=Read(rightId);

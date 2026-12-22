@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using Object=UnityEngine.Object;
-using Region=com.volcano.characterbridge.WearableFit.Region;
+using Region=CharacterBridge.WearableFit.Region;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // Coverage in a frontal bind-space grid. Erode the silhouette before permitting
 // a triangle to disappear. Sparse straps and open fronts must remain open.
 public sealed class ClothCoverage {

@@ -4,9 +4,11 @@ using BepInEx.Configuration;
 using EFT;
 using EFT.InventoryLogic;
 using UnityEngine;
-using Region=com.volcano.characterbridge.WearableFit.Region;
+using Mount=CharacterBridge.PreviewWeapons.Mount;
+using Key=CharacterBridge.PreviewWeapons.Key;
+using Region=CharacterBridge.WearableFit.Region;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Plugin {
  ConfigEntry<bool> hideCarried,fitWearables,looseWearables,layerWearables;
  ConfigEntry<float> wearWidth,wearHeight,wearDepth,surfaceFit;
@@ -43,7 +45,6 @@ public sealed partial class Plugin {
   for(int j=0;j<outfits.names.Length;j++)outfits.slots[j]=General(display,"隐藏"+outfits.names[j],false,"仅隐藏装备模型，不改变物品、属性和第一人称。");
   const string section="装备适配";
   outfits.worn=General(section,"装备幻化",false,"在角色预览和自己角色的第三人称视角隐藏穿戴装备，保留武器显示。仅影响本机外观。");
-  outfits.nativeHead=General("角色切换","使用 ImprovedCustomizationUI 服务端换头",false,"仅当服务端支持 Head 自定义提交时开启。默认使用 WTT 换头组件。");
   hideCarried=General(section,"跳舞时隐藏枪械装备",false,"仅在身体动作播放及淡出时隐藏两个背负槽和腰侧收纳槽。关闭时随展示骨架移动，保留背包、护甲和动作自带道具。");
   fitWearables=General(section,"自动适配穿戴装备",true,"在角色预览及第三人称下让可穿戴装备跟随展示骨架。关闭恢复原绑定。");
   looseWearables=General(section,"识别独立腰腿挂件",true,"额外识别直接挂在骨盆和腿骨附近的小型独立网格。若与其他外观模组冲突，可单独关闭。");
@@ -66,6 +67,17 @@ public sealed partial class Plugin {
   if(self.poseBody==__instance)self.hostChanged=true;
   foreach(var layer in self.layers.Values){if(layer.wear?.body==__instance)layer.wear.next=0;if(layer.gearItems.owner==__instance)layer.gearItems.next=0;}
  }
+ static Key PreviewKey(Item item){
+  if(item==null)return default;
+  var source=item.CurrentAddress?.Container?.ID switch {
+   nameof(EquipmentSlot.FirstPrimaryWeapon)=>Mount.Sling,
+   nameof(EquipmentSlot.SecondPrimaryWeapon)=>Mount.Back,
+   nameof(EquipmentSlot.Holster)=>Mount.Holster,
+   _=>Mount.None
+  };
+  return new Key(item.Id,item.TemplateId.ToString(),source,item is Weapon&&!(item is Pistol));
+ }
+ static readonly System.Reflection.FieldInfo previewHandField=HarmonyLib.AccessTools.Field(typeof(PlayerBody),"_itemInHands");
  sealed class Wardrobe:IDisposable {
   public PlayerBody body;
   public float next;
@@ -127,25 +139,78 @@ public sealed partial class Plugin {
   }
   public readonly List<CarriedVisual> carried=new List<CarriedVisual>();
   public CarriedVisual sideSlot;
+  public int previewState=-1;
+  public readonly Dictionary<CarriedVisual,(Mount mount,Key model)> mounts=new Dictionary<CarriedVisual,(Mount,Key)>();
+  public PreviewWeapons.Loadout loadout;
+  public int detached,seen,extras;
+  readonly List<WeaponPrefab> previewRoots=new List<WeaponPrefab>();
+  void InspectExtras(Transform held){
+   if(!held||!loadout.complete||loadout.Primaries!=1||!held.TryGetComponent<WeaponPrefab>(out var hand)||!hand._weaponObject)return;
+   rig.Anchor.GetComponentsInChildren<WeaponPrefab>(false,previewRoots);
+   foreach(var candidate in previewRoots){
+    if(!candidate)continue;
+    var item=candidate.transform;
+    if(roots.Contains(item)||Excluded(item)||fit.Owns(item)||
+       !PreviewWeapons.ExtraRoot(rig.Anchor,held,item,hand._weaponObject,candidate._weaponObject))continue;
+    // Hide only while a matching primary is in hand. Do not scale or move
+    // an unowned transform, even when the hand is stowed.
+    if(item.GetComponentInParent<PlayerBody>() is PlayerBody other&&other!=body)continue;
+    var visual=new CarriedVisual(item,null,null);
+    carried.Add(visual);mounts.Add(visual,(Mount.Extra,default));roots.Add(item);excluded.Add(item);extras++;
+   }
+   previewRoots.Clear();
+  }
+  public Key bodyHand;
+  void ReadLoadout(PlayerBody owner){
+   var equipment=owner.Equipment;
+   var a=equipment?.GetSlot(EquipmentSlot.FirstPrimaryWeapon);
+   var b=equipment?.GetSlot(EquipmentSlot.SecondPrimaryWeapon);
+   var h=equipment?.GetSlot(EquipmentSlot.Holster);
+   loadout=new PreviewWeapons.Loadout{sling=PreviewKey(a?.ContainedItem),back=PreviewKey(b?.ContainedItem),
+    holster=PreviewKey(h?.ContainedItem),complete=a!=null&&b!=null};
+   // Live preview replacements can bypass PlayerModelLoader.CreateWeapon.
+   if(previewHandField?.GetValue(owner) is Diz.Binding.BindableState<Item> current)
+    bodyHand=PreviewKey(current.Value);
+  }
   public bool dancing,ordinary,scaling,looseMode,stackMode;
   public Transform heldRoot;
   readonly HashSet<Transform> roots=new HashSet<Transform>();
   void ResetCarried(){
    foreach(var visual in carried)visual.Dispose();
-   carried.Clear();roots.Clear();sideSlot=null;
+   carried.Clear();mounts.Clear();roots.Clear();sideSlot=null;
+   loadout=default;bodyHand=default;seen=detached=extras=0;
   }
   void Carry(PlayerBody.SlotView view,Transform held,bool dance,bool follow){
    var slot=view.EquipmentSlot;
    if(slot!=EquipmentSlot.FirstPrimaryWeapon&&slot!=EquipmentSlot.SecondPrimaryWeapon&&slot!=EquipmentSlot.Holster)return;
-   if(!dance&&slot==EquipmentSlot.Holster)return;
-   var item=view.Model.transform;
+   if(!dance&&slot==EquipmentSlot.Holster&&!rig.Preview)return;
+   var mount=slot==EquipmentSlot.Holster?Mount.Holster:slot==EquipmentSlot.FirstPrimaryWeapon?Mount.Sling:Mount.Back;
+   AddCarry(view.Model.transform,view._bone,mount,held,follow,rig.Preview?PreviewKey(view._item??view._slot?.ContainedItem):default);
+  }
+  // SlotView can be between bindings while a pooled model remains on a
+  // primary bone. Only inspect direct weapon roots on this body's four mounts.
+  void Inspect(Transform bone,Mount mount,Transform held,bool follow){
+   if(!bone||!bone.IsChildOf(rig.Anchor))return;
+   for(int i=0;i<bone.childCount;i++){
+    var item=bone.GetChild(i);
+    if(!item.gameObject.activeInHierarchy||roots.Contains(item)||excluded.Contains(item)||!item.TryGetComponent<WeaponPrefab>(out _))continue;
+    if((mask&PartBit(mount==Mount.Sling?EquipmentSlot.FirstPrimaryWeapon:EquipmentSlot.SecondPrimaryWeapon))!=0){
+     SkipRoot(item,held);continue;
+    }
+    int count=carried.Count;
+    AddCarry(item,bone,mount,held,follow,default);
+    if(carried.Count!=count){excluded.Add(item);detached++;}
+   }
+  }
+  void AddCarry(Transform item,Transform bone,Mount mount,Transform held,bool follow,Key model){
    if(item==rig.Anchor||rig.Anchor.IsChildOf(item)||fit.Owns(item)||fit.AnchorFor(item)==item||
       held&&(item==held||held.IsChildOf(item)||item.IsChildOf(held))||!roots.Add(item))return;
-   var driver=fit.AnchorFor(item.parent)??fit.AnchorFor(view._bone);
-   var region=slot==EquipmentSlot.Holster?Region.Auto:Region.Torso;
+   var driver=fit.AnchorFor(item.parent)??fit.AnchorFor(bone);
+   var region=mount==Mount.Holster?Region.Auto:Region.Torso;
    var visual=new CarriedVisual(item,driver,follow?fit.Socket(driver,region):null);
    carried.Add(visual);
-   if(slot==EquipmentSlot.Holster)sideSlot=visual;
+   if(rig.Preview){mounts.Add(visual,(mount,model));seen|=1<<(int)mount;}
+   if(mount==Mount.Holster)sideSlot=visual;
   }
   public int mask;
   public bool hide=>OutfitPolicy.AllWorn(mask);
@@ -187,7 +252,7 @@ public sealed partial class Plugin {
       continue;
      }
      if(!Wearable(view.EquipmentSlot)){
-      if(view.Model){excluded.Add(view.Model.transform);if(dance||resize||dress&&!rig.Preview)Carry(view,held,dance,dance||dress&&!rig.Preview);}
+      if(view.Model){excluded.Add(view.Model.transform);if(dance||resize||dress||rig.Preview)Carry(view,held,dance,dance||dress);}
       continue;
      }
      if(!collect)continue;
@@ -203,6 +268,17 @@ public sealed partial class Plugin {
      if(view.Model)IncludeRoot(view.Model.transform,hint,region);
      if(view.Dresses!=null)foreach(var d in view.Dresses)if(d)IncludeRoot(d.transform,hint,region);
     }
+   }
+   if(rig.Preview&&owner){
+    ReadLoadout(owner);
+    var bones=owner.PlayerBones;
+    if(bones){
+     Inspect(bones.HolsterPrimary,Mount.Sling,held,dance||dress);
+     Inspect(bones.HolsterPrimaryAlternative,Mount.Sling,held,dance||dress);
+     Inspect(bones.HolsterSecondary,Mount.Back,held,dance||dress);
+     Inspect(bones.HolsterSecondaryAlternative,Mount.Back,held,dance||dress);
+    }
+    InspectExtras(held);
    }
    // Dress components parented directly under the skeleton can exist without
    // an inventory slot. Never sweep arbitrary actor renderers or UI props.
@@ -288,7 +364,7 @@ public sealed partial class Plugin {
   bool visible=ExternalView(rig,layer)||((observing||returning)&&layer.actor&&layer.actor==dancer);
   bool resize=gunScale.Value>0&&rig.ArmRatio<1&&rig.P.ik>0;
   int mask=(rig.Preview||layer.actor&&layer.actor.IsYourPlayer)?PartMask():0;
-  if(!visible||(!dress&&!dance&&!resize&&mask==0)){
+  if(!visible||(!rig.Preview&&!dress&&!dance&&!resize&&mask==0)){
    if(layer.wear!=null)ClearWear(layer);
    return;
   }
@@ -302,8 +378,8 @@ public sealed partial class Plugin {
    if(w==null||w.hide!=OutfitPolicy.AllWorn(mask)||w.fit.Adjustment!=adjustment||w.strength!=surfaceFit.Value||(w.fit.Revision!=settings.Revision&&Time.unscaledTime>=settings.RebuildAt)||w.fit.Detail!=detail){
     ClearWear(layer);layer.wear=w=new Wardrobe(rig,adjustment,surfaceFit.Value,settings,detail);
    }
-   if(!w.fit.Ready&&!dance&&!resize&&mask==0){ClearWear(layer);return;}
-   var held=(mask!=0||resize||dance||dress&&!rig.Preview)?CurrentVisual(rig,layer):null;
+   if(!rig.Preview&&!w.fit.Ready&&!dance&&!resize&&mask==0){ClearWear(layer);return;}
+   var held=(rig.Preview||mask!=0||resize||dance||dress)?CurrentVisual(rig,layer):null;
    var wearer=layer.wearBody;
    if(!rig.Preview&&layer.actor)wearer=layer.actor.PlayerBody;
    if(!wearer)wearer=w.body&&Time.unscaledTime<w.next?w.body:Wearer(rig,layer);
@@ -335,12 +411,34 @@ public sealed partial class Plugin {
       rig.Skin.shadowCastingMode!=UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly&&
       (rig.Preview||pair.Value.actor&&pair.Value.actor.IsYourPlayer&&ExternalView(rig,pair.Value)))
     w.Suppress(cam,CurrentVisual(rig,pair.Value));
-   if(w.carried.Count!=0&&rig.Skin&&rig.Skin.shadowCastingMode!=UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly&&
+   if((rig.Preview||w.carried.Count!=0)&&rig.Skin&&rig.Skin.shadowCastingMode!=UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly&&
       (cam.cullingMask&(1<<rig.Skin.gameObject.layer))!=0&&
       (ExternalView(rig,pair.Value)||((observing||returning)&&pair.Value.actor&&pair.Value.actor==dancer))){
     var held=CurrentVisual(rig,pair.Value);
     float scale=ArmSize.DisplayFactor(rig.ArmRatio,gunScale.Value,rig.P.ik);
-    foreach(var visual in w.carried)visual.Apply(cam,w.dancing&&hideCarried.Value,w.dancing||w.ordinary&&!rig.Preview,visual==w.sideSlot?1:scale,held);
+    var hand=rig.Preview?previewWeapons.InHand(held):default;
+    var match=PreviewWeapons.Match.None;
+    bool active=rig.Preview&&held&&held.gameObject.activeInHierarchy&&held==w.heldRoot;
+    if(active&&!hand.Known)hand=w.bodyHand;
+    var selected=active?w.loadout.Resolve(hand,!hand.Known&&PreviewWeaponType(pair.Value)==EFT.UI.PlayerModelLoader.TWO_HANDED_FIREARM,out match):Mount.None;
+    bool stowed=rig.Preview&&pair.Value.previewDance&&ActionBus.Active;
+    int duplicateCount=0;
+    foreach(var visual in w.carried){
+     w.mounts.TryGetValue(visual,out var slot);
+     bool duplicate=active&&w.loadout.Hide(slot.mount,slot.model,hand,selected,stowed);
+     if(slot.mount==Mount.Extra&&!duplicate)continue;
+     if(duplicate)duplicateCount++;
+     bool hide=duplicate||w.dancing&&hideCarried.Value;
+     visual.Apply(cam,hide,w.dancing||w.ordinary&&visual!=w.sideSlot,visual==w.sideSlot?1:scale,held);
+    }
+    if(rig.Preview){
+     int state=(hand.Known?1:0)|(stowed?2:0)|(w.carried.Count<<2)|(duplicateCount<<6)|(w.seen<<10)|
+      ((int)match<<14)|((int)selected<<17)|(w.loadout.Primaries<<19)|(w.detached<<21)|(active?1<<27:0)|(w.extras<<28);
+     if(state!=w.previewState){
+      w.previewState=state;
+      PortraitLog($"preview equipment role={rig.P.id} heldKnown={hand.Known} active={active} primary={w.loadout.Primaries} selected={selected} via={match} sling={(w.seen&2)!=0} back={(w.seen&4)!=0} holster={(w.seen&8)!=0} detached={w.detached} extras={w.extras} slots={w.carried.Count} duplicates={duplicateCount} stowed={stowed} factor={scale:F3}");
+     }
+    }
    }
    foreach(var binding in w.bound.Values)if(!binding.Skinned)binding.Apply(cam);
   }

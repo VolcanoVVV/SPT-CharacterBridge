@@ -42,6 +42,7 @@ public static class CBGameShader {
   var copy=look.Copy();
   copy.generation=generation;
   if(generation==Generation.Legacy){
+   copy.faceShadow2=copy.nte3=false;
    copy.ef50=false;
    copy.rainModule=CBRenderModules.Rain.Recipe;
    copy.lightModule=CBRenderModules.Light.StyleV2;

@@ -27,9 +27,10 @@ param(
  [Alias('游戏目录')][string]$GameDir=$env:CB_GAME,
  [Alias('编辑器')][string]$Editor=$env:CB_UNITY,
  [Alias('建模工具')][string]$Blender=$env:CB_BLENDER,
- [string]$FikaDll
+ [Alias('联机组件')][string]$FikaDll
 )
 $ErrorActionPreference='Stop'
+& "$PSScriptRoot/Tools/CheckVersion.ps1"
 $steps=@{'扫描'='Scan';'构建'='Build';'重打包'='Repack';'验证'='Verify';'客户端'='Client'}
 if($steps.ContainsKey($Step)){$Step=$steps[$Step]}
 $labels=@{Scan='扫描模型';Build='构建角色';Repack='重新打包';Verify='回读验证';Client='编译客户端'}
@@ -64,61 +65,41 @@ try{
   if(!(Select-String -Path Logs/convert.log -Pattern 'KIT PREP PASS' -Quiet)){throw '转换未完成，请检查贴图路径、映射和 Logs/convert.log。'}
  }
  $stage='Stage/BepInEx/plugins/CharacterBridge'
- if($Step -in 'Client','Build','Repack'){
+ if($Step -eq 'Client'){
   Require-File GameDir "$GameDir/EscapeFromTarkov_Data/Managed/Assembly-CSharp.dll"
   Require-File SPT "$GameDir/BepInEx/plugins/spt/spt-custom.dll"
+  Invoke-KitBuild 'SharedServer/CharacterBridge.Server.csproj' @("-p:SptRoot=$GameDir/SPT_Runtime")
+  $server='Stage/SPT_Runtime/user/mods/CharacterBridge.Server'
+  New-Item -ItemType Directory -Path $server -Force | Out-Null
+  Copy-Item SharedServer/bin/Release/net10.0/CharacterBridge.Server.dll $server -Force
   Invoke-KitBuild 'Client/CharacterBridge.csproj' @()
   New-Item -ItemType Directory -Path $stage -Force | Out-Null
   Copy-Item Client/bin/Release/netstandard2.1/CharacterBridge.dll $stage -Force
-  Copy-CbNotices (Join-Path $root $stage)
+  Copy-Item Client/bin/Release/netstandard2.1/CharacterBridge.API.dll $stage -Force
+  Copy-CbNotices (Join-Path $root 'Stage')
   if($FikaDll){
    Invoke-KitBuild 'Fika/CharacterBridge.Fika.csproj' @("-p:FikaDll=$FikaDll")
    Copy-Item Fika/bin/Release/netstandard2.1/CharacterBridge.Fika.dll Build/ -Force
    Copy-CbNotices (Join-Path $root 'Build')
   }
   if($Step -eq 'Client'){Write-Host "客户端编译完成，文件位于 $stage";return}
-  Require-File WTT "$GameDir/SPT_Runtime/user/mods/WTT-ServerCommonLib/WTT-ServerCommonLib.dll"
-  Require-File Role "Profiles/$Role.json"
-  Invoke-KitBuild "Server/Volcano$Role.csproj" @("-p:SptRoot=$GameDir/SPT_Runtime")
-  Copy-Item "Server/bin/Release/net10.0/Volcano$Role.dll" "ServerTemplates/$Role/Volcano-$Role/" -Force
  }
+ if($Step -in 'Build','Repack'){
+  Require-File Role "Profiles/$Role.json"
+ }
+ $env:CB_SERVER_MODE='shared'
  Require-File Editor $Editor
  $method=if($Step -eq 'Verify'){'Starter.Validate'}else{'Starter.Build'}
  $log="$root/Logs/$method.log"
  $proc=Start-Process -FilePath $Editor -WindowStyle Hidden -PassThru -Wait -ArgumentList @('-batchmode','-force-d3d11','-quit','-projectPath',('"'+$root+'\Unity"'),'-executeMethod',$method,'-logFile',('"'+$log+'"'))
- Select-String -LiteralPath $log -Pattern '^PF |^KIT |error CS|Exception:|Shader error' | Select-Object -Last 22 -ExpandProperty Line
+ Select-String -LiteralPath $log -Pattern '^PF |^KIT |error CS|Exception:|Shader error' | Select-Object -Last 22 -ExpandProperty Line | ForEach-Object {Write-Verbose $_}
  if(Select-String -LiteralPath $log -Pattern '^Shader error' -Quiet){throw "Unity 报告着色器编译错误，请检查 $log"}
  if($proc.ExitCode -or !(Select-String -LiteralPath $log -Pattern "^KIT VALIDATION PASS $Role$" -Quiet)){throw "Unity 未通过验证，请检查角色编号、Unity 是否占用该项目及日志 $log"}
  if($Step -eq 'Verify'){Write-Host "回读验证通过，详情见 $log";return}
- function Write-KitZip([string]$file,[string[]]$names){
-  $dest=Join-Path $root "Build/$file"
-  $tmp="$dest.partial-$([guid]::NewGuid())"
-  $zip=[IO.Compression.ZipFile]::Open($tmp,'Create')
-  try{
-   try{
-    foreach($n in $names){
-     Require-File $n "$stage/$n"
-     [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $root "$stage/$n"),"BepInEx/plugins/CharacterBridge/$n")
-    }
-   }finally{$zip.Dispose()}
-   Add-CbNoticesToZip $tmp
-   [IO.File]::Move($tmp,$dest,$true)
-  }finally{
-   # The unique temporary archive was created by this invocation only.
-   if($env:CB_KEEP_WORKSPACE -ne '1' -and [IO.File]::Exists($tmp)){
-    try{
-     . (Join-Path $root "Tools/WorkspaceCleanup.ps1")
-     Assert-CbIdle $root
-     Assert-CbPlainPath $tmp
-     Remove-Item -LiteralPath $tmp -ErrorAction Stop
-    }catch{Write-Warning "保留构建临时包 $tmp"}
-   }
-  }
- }
- Assert-CbNoticeArchive (Join-Path $root "Build/$Role-Server.zip")
- $files=@('CharacterBridge.dll','characterbridge-render.bundle','characterbridge-library.bundle')
- Write-KitZip 'CharacterBridge-Client.zip' $files
- Get-FileHash -LiteralPath "Build/$Role-Server.zip","Build/CharacterBridge-Client.zip" | ForEach-Object {"$($_.Hash)  $([IO.Path]::GetFileName($_.Path))"} | Set-Content Build/SHA256.txt -Encoding utf8
- Write-Host '构建与回读完成，压缩包和校验值位于 Build 目录。'
- Get-Content Build/SHA256.txt
+ $zip=Join-Path $root "Build/$Role-Server.zip"
+ Assert-CbNoticeArchive $zip
+ & "$root/Tools/TestRoleZip.ps1" -Archive $zip -Id $Role
+ $hash=(Get-FileHash -LiteralPath $zip).Hash
+ "$hash  $Role-Server.zip" | Set-Content "Build/$Role-SHA256.txt" -Encoding utf8NoBOM
+ Write-Host "角色独立包 $zip。请勿随附客户端、共享服务端或旧版核心。"
 }finally{Pop-Location}

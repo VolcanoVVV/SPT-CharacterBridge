@@ -5,7 +5,7 @@ using EFT;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Plugin {
  ConfigEntry<float> volume,fullDistance,silentDistance,joinDistance;
  ConfigEntry<KeyboardShortcut> joinKey;

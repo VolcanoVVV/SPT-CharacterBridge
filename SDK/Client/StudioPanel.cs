@@ -6,7 +6,7 @@ using BepInEx.Configuration;
 using UnityEngine;
 using Object=UnityEngine.Object;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // One live view of the original config entries. JSON and local modules can
 // register after startup. Neither the UI nor the input layer owns their values.
 internal sealed class StudioPanel:IDisposable {
@@ -26,11 +26,17 @@ internal sealed class StudioPanel:IDisposable {
     new Plugin.ConfigurationManagerAttributes{Browsable=true,Category="角色工坊",DispName="工坊快捷键",Order=100}));
  }
  const string Common="通用设置", All="全部";
- static readonly string[] CommonOrder={"基础","界面","身体适配","动作","动作镜头","动作视线","动作仓库","动作音频","语音口型","联机跟跳","渲染","外轮廓","环境光照","场景切换","预览摄影棚","日间室外","室内与夜间","装备适配","装备显示","装备渲染","优化","诊断"};
+ readonly List<Row> scoped=new List<Row>();
+ readonly List<string> topics=new List<string>();
+ string topic=All,tip="";
+ bool advanced,returnAdvanced;
+ string returnGroup,returnTopic;
+ int advancedCount,advancedChanged;
  sealed class Row {
   public Action clearFace;
   public ConfigEntryBase entry;
-  public string scope,group,title,help,haystack;
+  public string scope,original,title,help,haystack,path;
+  public StudioSection place;
   public int order;
   public bool percent;
   public string[] choices;
@@ -51,11 +57,10 @@ internal sealed class StudioPanel:IDisposable {
  readonly ConfigEntry<KeyboardShortcut> shortcut;
  readonly List<Row> rows=new List<Row>(),shown=new List<Row>();
  readonly List<string> pages=new List<string>(),groups=new List<string>();
- readonly Stack<int> tabHistory=new Stack<int>();
  readonly Dictionary<string,int> counts=new Dictionary<string,int>();
  readonly Dictionary<Row,float> switches=new Dictionary<Row,float>();
  string page=Common,group=All,search="",active,help,number="";
- int known=-1,dragChannel=-1,tabStart;
+ int knownControls=-1,known=-1,dragChannel=-1;
  Rect numberArea;
  Row editing,binding,sliding;
  bool closing,dirty,onlyChanged,dragWindow,dragBar,dragSide,focusNumber,clearFocus,alphaDrag;
@@ -94,50 +99,113 @@ internal sealed class StudioPanel:IDisposable {
   SelectPage(pages.Contains(current)?current:Common);
  }
  void Refresh(){
-  if(known==cfg.Count)return;
-  CommitNumber();CancelInput();tabStart=0;tabHistory.Clear();
+  if(known==cfg.Count&&knownControls==Plugin.ControlVersion)return;
+  knownControls=Plugin.ControlVersion;
+  CommitNumber();CancelInput();
   known=cfg.Count;rows.Clear();pages.Clear();counts.Clear();switches.Clear();pages.Add(Common);
   foreach(var pair in (IEnumerable<KeyValuePair<ConfigDefinition,ConfigEntryBase>>)cfg){
    var e=pair.Value;
    if(e==alpha||e==zoom||e==anchorX||e==anchorY||e==background)continue;
    var attr=e.Description.Tags.OfType<Plugin.ConfigurationManagerAttributes>().FirstOrDefault();
+   if(attr?.retired==true)continue;
    string scope=e==shortcut?Common:attr?.Category??Common;
    string name=attr?.DispName??e.Definition.Key;
    var split=name.IndexOf('●');
-   var item=new Row{entry=e,clearFace=attr?.ClearFace,scope=scope,group=split<0?e.Definition.Section:name.Substring(0,split),
+   var item=new Row{entry=e,clearFace=attr?.ClearFace,scope=scope,original=split<0?e.Definition.Section:name.Substring(0,split),
      title=split<0?name:name.Substring(split+1),help=e.Description.Description??"",
      order=attr?.Order??0,percent=attr?.ShowRangeAsPercent==true,
      choices=(e.Description.AcceptableValues as AcceptableValueList<string>)?.AcceptableValues};
-   item.haystack=item.group+" "+item.title+" "+e.Definition.Key+" "+item.help;
+   var place=StudioSection.Map(scope==Common,e.Definition.Section,e.Definition.Key,item.original,item.title,attr?.IsAdvanced==true);
+   item.place=place;
+   item.path=place.tab+"  /  "+place.topic;
+   if((place.tab=="专属"||place.topic=="其他"||e.Definition.Section.StartsWith("Role.",StringComparison.Ordinal))&&
+      item.original!=place.topic&&item.original!=place.tab)item.path+="  /  "+item.original;
+   item.haystack=item.path+" "+place.aliases+" "+item.original+" "+item.title+" "+e.Definition.Key+" "+item.help+(place.advanced?" 进阶 高级":"");
    if(!counts.ContainsKey(scope)){counts[scope]=0;if(scope!=Common)pages.Add(scope);}
    counts[scope]++;rows.Add(item);
   }
-  rows.Sort((a,b)=>b.order.CompareTo(a.order)!=0?b.order.CompareTo(a.order):string.CompareOrdinal(a.title,b.title));
   pages.Sort((a,b)=>a==b?0:a==Common?-1:b==Common?1:a==active?-1:b==active?1:string.CompareOrdinal(a,b));
   if(!pages.Contains(page))page=Common;
   Rebuild();
  }
  void SelectPage(string name){
+  CommitNumber();
   if(page!=name){CanSwitch=false;SwitchText=SwitchHelp=null;}
-  page=name;group=All;tabStart=0;tabHistory.Clear();if(!keepSearch.Value)search="";onlyChanged=false;clearFocus=true;CancelInput();Rebuild();
+  returnGroup=null;page=name;group=StudioSection.Quick;topic=All;advanced=false;
+  if(!keepSearch.Value)search="";
+  if(search.Trim().Length!=0)group=All;
+  onlyChanged=false;CancelInput();Rebuild();
+ }
+ static int Compare(Row a,Row b){
+  int n=a.place.order.CompareTo(b.place.order);
+  if(n==0)n=string.CompareOrdinal(a.path,b.path);
+  if(n==0)n=a.place.advanced.CompareTo(b.place.advanced);
+  if(n==0)n=string.CompareOrdinal(a.original,b.original);
+  if(n==0)n=b.order.CompareTo(a.order);
+  if(n==0)n=string.CompareOrdinal(a.title,b.title);
+  if(n==0)n=string.CompareOrdinal(a.entry.Definition.Key,b.entry.Definition.Key);
+  return n;
  }
  void Rebuild(){
-  groups.Clear();groups.Add(All);
-  if(page==Common)foreach(string section in CommonOrder)
-   if(rows.Any(row=>row.scope==Common&&row.group==section))groups.Add(section);
-  foreach(var row in rows)if(row.scope==page&&!groups.Contains(row.group))groups.Add(row.group);
-  if(tabStart>=groups.Count)tabStart=0;
-  if(!groups.Contains(group))group=All;
+  scoped.Clear();groups.Clear();
+  foreach(var r in rows)if(r.scope==page)scoped.Add(r);
+  scoped.Sort(Compare);
+  if(scoped.Any(r=>r.place.quick>0))groups.Add(StudioSection.Quick);
+  foreach(var r in scoped)if(!groups.Contains(r.place.tab))groups.Add(r.place.tab);
+  groups.Add(All);
+  if(!groups.Contains(group))group=groups[0];
+  Sections();
+ }
+ void Sections(){
+  topics.Clear();topics.Add(All);
+  foreach(var r in scoped)if(r.place.tab==group&&!topics.Contains(r.place.topic))topics.Add(r.place.topic);
+  if(!topics.Contains(topic))topic=All;
   Filter();
  }
- void Filter(){
-  string term=search.Trim();
-  shown.Clear();
-  foreach(string g in groups){
-   if(g==All||group!=All&&g!=group)continue;
-   foreach(var row in rows)if(row.scope==page&&row.group==g&&(!onlyChanged||row.Changed)&&
-    (term.Length==0||row.haystack.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0))shown.Add(row);
+ void ChooseTab(string tab){
+  CommitNumber();CancelInput();group=tab;topic=All;advanced=false;Sections();
+ }
+ void Results(){
+  if(onlyChanged||search.Trim().Length>0){
+   if(returnGroup==null){returnGroup=group;returnTopic=topic;returnAdvanced=advanced;}
+   group=All;topic=All;advanced=false;
+  }else if(returnGroup!=null){
+   group=groups.Contains(returnGroup)?returnGroup:groups[0];topic=returnTopic;
+   advanced=returnAdvanced;returnGroup=null;
   }
+  Sections();
+ }
+ void Filter(){
+  string[] terms=search.Split(new[]{' ','　','\t'},StringSplitOptions.RemoveEmptyEntries);
+  bool full=group==All||onlyChanged||terms.Length>0;
+  bool quick=group==StudioSection.Quick;
+  shown.Clear();advancedCount=advancedChanged=0;
+  foreach(var row in scoped){
+   var place=row.place;
+   if(quick?place.quick==0:group!=All&&place.tab!=group)continue;
+   if(topic!=All&&place.topic!=topic||onlyChanged&&!row.Changed)continue;
+   bool hit=true;
+   foreach(string word in terms)if(row.haystack.IndexOf(word,StringComparison.OrdinalIgnoreCase)<0){hit=false;break;}
+   if(!hit)continue;
+   if(!quick&&!full&&place.advanced){
+    advancedCount++;
+    if(row.Changed)advancedChanged++;
+    if(!advanced)continue;
+   }
+   shown.Add(row);
+  }
+  // A specialised subpage with only advanced controls must still be usable.
+  if(shown.Count==0&&advancedCount>0&&!advanced){advanced=true;Filter();return;}
+  if(advanced&&shown.Count==advancedCount)advancedCount=0;
+  if(quick)shown.Sort((a,b)=>a.place.quick.CompareTo(b.place.quick));
+  int visible=shown.Count;
+  tip=quick?"常用设置是其他分组的快捷入口，调整后同步生效。":
+      onlyChanged?"显示已更改的设置，包含进阶项。点击重置可恢复单项默认值。":
+      terms.Length>0?"搜索包含进阶项，可用空格组合关键词。按 Esc 清空。":
+      group==All?"已列出当前页面的所有设置，包含进阶项。":
+      advancedCount>0&&!advanced?"另有 "+advancedCount+" 项进阶设置"+(advancedChanged>0?"，其中 "+advancedChanged+" 项已更改":"")+"。":
+      "点击数值可直接输入，橙线表示已更改。";
+  tip="显示 "+visible+" / "+scoped.Count+" 项     ·     "+tip;
   goal=scroll=0;slide=1;
  }
  public void Step(float dt){
@@ -172,8 +240,11 @@ internal sealed class StudioPanel:IDisposable {
    Debug.LogWarning("CharacterBridge 保存设置失败，稍后重试。"+ex.Message);
   }
  }
+ internal void EndPointerDrag(){
+  dragWindow=dragBar=dragSide=alphaDrag=zoomDrag=resize=false;sliding=null;dragChannel=-1;
+ }
  public void CancelInput(){
-  dragWindow=dragBar=dragSide=alphaDrag=zoomDrag=resize=find=searchFocused=focusNumber=false;editing=sliding=binding=null;dragChannel=-1;
+  EndPointerDrag();find=searchFocused=focusNumber=false;editing=binding=null;
   clearFocus=true;
  }
  public void Close(){CommitNumber();CancelInput();closing=true;}
@@ -301,12 +372,19 @@ internal sealed class StudioPanel:IDisposable {
   float height=tint?132:50;
   var rect=R(2,y,w-9,height);
   var over=Over(rect);
-  if(over)help=row.help;
+  if(over)help=row.path+"   ·   "+row.help;
   Box(rect,over?Hover:Card,7);
   if(row.Changed)Box(R(3,y+12,3,height-24),Amber,2,true);
   float start=Mathf.Min(252,w*.4f);
   var control=R(start,y+11,w-start-82,28);
-  Text(R(17,y,start-24,50),row.title,White,Measure(row.title)>start-24?12:14);
+  bool quick=group==StudioSection.Quick;
+  float width=start-24-(row.place.advanced&&!quick?41:0);
+  Text(R(17,y+(quick?2:0),width,quick?27:50),row.title,White,Measure(row.title)>width?12:14);
+  if(quick)Text(R(17,y+26,width,19),row.path,Soft,11);
+  else if(row.place.advanced){
+   Box(R(start-47,y+15,37,20),Track,4);
+   Text(R(start-47,y+15,37,20),"进阶",Soft,11,TextAnchor.MiddleCenter);
+  }
   var reset=R(w-61,y+11,44,28);
   if(Button(reset,"重置")){
    Set(e,e.DefaultValue);CancelInput();
@@ -376,7 +454,10 @@ internal sealed class StudioPanel:IDisposable {
   public readonly List<Entry> rows=new List<Entry>();
   public Action refresh;
   public Action<string> apply;
-  public ConfigEntry<bool> all,worn,nativeHead;
+  public ConfigEntry<bool> all,worn;
+  public readonly List<Entry> sounds=new List<Entry>();
+  public Action<string> voices;
+  public string voiceMessage;
   public ConfigEntry<bool>[] slots;
   public string[] names;
   public string message;
@@ -394,34 +475,42 @@ internal sealed class StudioPanel:IDisposable {
   active=label;
   if(choosing&&pages.Contains(label))SelectPage(label);
  }
+ bool voiceTab;
  void ShowCloset(float x,float width){
   const int perPage=6;
   help="只影响本机外观。装备仍在原槽位，手持武器、第一人称和其他玩家不受影响。";
-  Text(R(x,15,width-180,36),"切换角色 / 显示装备",White,22,TextAnchor.MiddleLeft,true);
+  Text(R(x,15,width-275,36),voiceTab?"切换语音":"切换角色 / 显示装备",White,22,TextAnchor.MiddleLeft,true);
+  if(Button(R(x+width-246,16,95,33),voiceTab?"切换角色":"切换语音")&&!closet.busy){
+   voiceTab=!voiceTab;outfitPage=0;
+   if(voiceTab)closet.voices?.Invoke(null);else closet.refresh?.Invoke();
+  }
+  var rows=voiceTab?closet.sounds:closet.rows;
   if(Button(R(x+width-142,16,94,33),"返回设置")){choosing=false;CancelInput();}
   if(Button(R(x+width-38,16,38,33),"×"))Close();
-  Text(R(x,54,width-114,28),closet.message??"",Mint,14);
-  if(Button(R(x+width-103,54,103,28),"刷新列表")&&!closet.busy)closet.refresh?.Invoke();
-  Text(R(x,88,width,23),"整套替换头部、上衣、手套和下装，保留语音与装备。",Soft,13);
-  int count=closet.rows.Count,last=Math.Max(0,(count-1)/perPage);
+  Text(R(x,54,width-114,28),(voiceTab?closet.voiceMessage:closet.message)??"",Mint,14);
+  if(Button(R(x+width-103,54,103,28),"刷新列表")&&!closet.busy){if(voiceTab)closet.voices?.Invoke(null);else closet.refresh?.Invoke();}
+  Text(R(x,88,width,23),voiceTab?"只修改当前 PMC 的声音，切换角色时会保留。":"整套替换头部、上衣、手套和下装，保留语音与装备。",Soft,13);
+  int count=rows.Count,last=Math.Max(0,(count-1)/perPage);
   outfitPage=Mathf.Clamp(outfitPage,0,last);
   if(ev.type==EventType.ScrollWheel&&Over(R(x,112,width,296))){
    outfitPage=Mathf.Clamp(outfitPage+Math.Sign(ev.delta.y),0,last);ev.Use();
   }
   for(int j=0;j<perPage&&outfitPage*perPage+j<count;j++){
-   var item=closet.rows[outfitPage*perPage+j];float y=119+j*47;
+   var item=rows[outfitPage*perPage+j];float y=119+j*47;
    bool ok=!closet.busy&&string.IsNullOrEmpty(item.reason);
    var row=R(x,y,width,41);
    Box(row,item.current?Active:Over(row)&&ok?Hover:Card,7);
    bool showId=item.id!=item.label;
    Text(R(x+15,y,width-231,showId?23:41),item.label,item.current?Mint:White,15,TextAnchor.MiddleLeft,true);
    if(showId)Text(R(x+15,y+21,width-231,17),item.id,Soft,12);
-   if(item.current&&!closet.busy)Text(R(x+width-213,y,88,41),"当前角色",Mint,13,TextAnchor.MiddleRight);
+   if(item.current&&!closet.busy)Text(R(x+width-213,y,88,41),voiceTab?"当前语音":"当前角色",Mint,13,TextAnchor.MiddleRight);
    if(!ok)Text(R(x+width-196,y,181,41),closet.busy?"请稍候":item.reason,Soft,13,TextAnchor.MiddleRight);
-   else if(Button(R(x+width-106,y+5,98,31),item.current?"刷新预览":"整套换上",!item.current))closet.apply?.Invoke(item.id);
+   else if(voiceTab){
+    if(!item.current&&Button(R(x+width-106,y+5,98,31),"使用语音",true))closet.voices?.Invoke(item.id);
+   }else if(Button(R(x+width-106,y+5,98,31),item.current?"刷新预览":"整套换上",!item.current))closet.apply?.Invoke(item.id);
   }
-  if(count==0)Text(R(x,159,width,42),"尚未载入角色包",Soft,15,TextAnchor.MiddleCenter);
-  Text(R(x,404,260,31),"共 "+count+" 套     ·     第 "+(outfitPage+1)+" / "+(last+1)+" 页",Soft,13);
+  if(count==0)Text(R(x,159,width,42),voiceTab?"暂无可用语音":"尚未载入角色包",Soft,15,TextAnchor.MiddleCenter);
+  Text(R(x,404,260,31),"共 "+count+(voiceTab?" 种":" 套")+"     ·     第 "+(outfitPage+1)+" / "+(last+1)+" 页",Soft,13);
   if(last>0){
    if(Button(R(x+width-174,403,82,31),"上一页")&&outfitPage>0)outfitPage--;
    if(Button(R(x+width-82,403,82,31),"下一页")&&outfitPage<last)outfitPage++;
@@ -532,31 +621,47 @@ internal sealed class StudioPanel:IDisposable {
   if(search.Length==0&&GUI.GetNameOfFocusedControl()!="CB.Studio.Search")
    Text(R(searchBox.x+10,21,138,34),"搜索    Ctrl+F",Soft,14);
   if(search.Length!=0&&Button(R(searchBox.xMax-29,25,25,26),"×"))q="";
-  if(q!=search){search=q;group=All;tabStart=0;tabHistory.Clear();Filter();}
-  if(Button(R(x+w-141,21,91,34),"只看已改",onlyChanged)){onlyChanged=!onlyChanged;Filter();}
+  if(q!=search){search=q;Results();}
+  if(Button(R(x+w-141,21,91,34),"只看已改",onlyChanged)){onlyChanged=!onlyChanged;Results();}
   if(Button(R(x+w-38,21,38,34),"×"))Close();
-  float y=73,at=x;
-  // Keep space for the controls even with many author-defined JSON groups.
-  float available=w-69;
-  int next=tabStart;
-  for(;next<groups.Count;next++){
-   string name=groups[next];
-   float tw=Mathf.Min(available,Mathf.Ceil(Measure(name))+21);
-   if(at+tw>x+available){
-    if(y>=145)break;
-    at=x;y+=36;
-   }
-   if(Button(R(at,y,tw,29),name,group==name)){group=name;Filter();}
-   at+=tw+7;
+  float tw=(w-6*(groups.Count-1))/groups.Count;
+  for(int i=0;i<groups.Count;i++){
+   string name=groups[i];
+   var r=R(x+(tw+6)*i,69,tw,34);
+   bool selected=group==name;
+   if(Button(r,name,selected))ChooseTab(name);
+   if(selected)Box(R(r.x+tw*.25f,r.yMax-2,tw*.5f,2),Mint,1,true);
+   if(Over(r)&&name==All)help="查看当前页全部项目，包含所有进阶设置。";
   }
-  if(tabHistory.Count>0&&Button(R(x+w-64,73,29,29),"‹"))tabStart=tabHistory.Pop();
-  if(next<groups.Count&&Button(R(x+w-30,73,29,29),"›")){tabHistory.Push(tabStart);tabStart=next;}
-  return y+44;
+  if(group==All||group==StudioSection.Quick)return 115;
+  float y=112,at=x;
+  float limit=x+w-132;
+  string pick=null;
+  foreach(var sub in topics){
+   string caption=sub==All?"概览":sub;
+   float width=Mathf.Max(56,Mathf.Ceil(Measure(caption))+23);
+   if(at+width>limit){at=x;y+=32;}
+   var r=R(at,y,width,27);
+   if(sub==topic||Over(r))Box(r,sub==topic?Track:Hover,6);
+   Text(r,caption,sub==topic?White:Soft,14,TextAnchor.MiddleCenter,sub==topic);
+   if(Hit(r))pick=sub;
+   at+=width+5;
+  }
+  if(pick!=null){CommitNumber();CancelInput();topic=pick;advanced=false;Filter();}
+  if(advancedCount>0){
+   var r=R(x+w-122,111,122,29);
+   if(Button(r,(advanced?"收起进阶":"进阶选项")+"  "+advancedCount,advanced)){
+    CommitNumber();CancelInput();advanced=!advanced;Filter();
+   }
+   if(!advanced&&advancedChanged>0)Box(R(r.x+6,r.y+12,5,5),Amber,3,true);
+   if(Over(r))help="展开或收起当前分类的精细调整。收起不会重置数值。";
+  }
+  return y+40;
  }
  void Rows(Rect viewport){
   float size=0;string last=null;
   foreach(var row in shown){
-   if(last!=row.group){last=row.group;size+=31;}
+   if(group!=StudioSection.Quick&&last!=row.path){last=row.path;size+=31;}
    size+=row.entry is ConfigEntry<Color>?139:57;
   }
   ScrollBar(viewport,size,false);
@@ -566,8 +671,8 @@ internal sealed class StudioPanel:IDisposable {
    if(shown.Count==0)Text(R(0,20,viewport.width,60),"没有符合条件的设置",Soft,15,TextAnchor.MiddleCenter);
    last=null;
    foreach(var row in shown){
-    if(last!=row.group){
-     last=row.group;
+    if(group!=StudioSection.Quick&&last!=row.path){
+     last=row.path;
      if(y+31>=0&&y<viewport.height)Text(R(4,y,viewport.width,29),last,Mint,13,TextAnchor.MiddleLeft,true);
      y+=31;
     }
@@ -596,14 +701,12 @@ internal sealed class StudioPanel:IDisposable {
   Init();ev=Event.current;
   var matrix=GUI.matrix;var prior=GUI.color;int depth=GUI.depth;
   var pointer=ev.mousePosition;
+  if(ev.rawType==EventType.MouseUp&&ev.button==0)EndPointerDrag();
   if(passPointer&&(ev.isMouse||ev.type==EventType.ScrollWheel)){
    if(ev.type==EventType.MouseDown){CommitNumber();binding=null;searchFocused=false;GUI.FocusControl(null);}
    return;
   }
   if(zoomDrag&&Moving)DragZoom(zoomMatrix.inverse.MultiplyPoint3x4(pointer).x);
-  if(ev.rawType==EventType.MouseUp&&ev.button==0){
-   dragWindow=dragBar=dragSide=alphaDrag=zoomDrag=resize=false;sliding=null;dragChannel=-1;
-  }
   const float w=StudioLayout.Width,h=PanelHeight;
   var layout=Layout(screenWidth,screenHeight);
   if(resize&&Moving){
@@ -622,7 +725,7 @@ internal sealed class StudioPanel:IDisposable {
   if(ev.type==EventType.KeyDown&&ev.keyCode==KeyCode.Escape){
    if(editing!=null){editing=null;clearFocus=true;}
    else if(choosing)choosing=false;
-   else if(search.Length>0){search="";Filter();clearFocus=true;}
+   else if(search.Length>0){search="";Results();clearFocus=true;}
    else Close();
    ev.Use();
   }
@@ -673,7 +776,7 @@ internal sealed class StudioPanel:IDisposable {
    for(int i=0;i<2;i++)Box(R(w-12-i*5,h-17,3,3),Over(corner)||resize?Mint:Soft,1,true);
    Box(R(w-12,h-22,3,3),Over(corner)||resize?Mint:Soft,1,true);
    label.wordWrap=true;
-   Text(R(x+2,h-54,width-28,52),help??("共 "+shown.Count+" 项     ·     拖标题栏移动     ·     拖右下角缩放     ·     Esc 关闭"),Soft,13);
+   Text(R(x+2,h-54,width-28,52),help??tip,Soft,13);
    label.wordWrap=false;
    if(zoomDrag){
     GUI.matrix=zoomMatrix;

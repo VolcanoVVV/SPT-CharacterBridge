@@ -5,7 +5,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
-using com.volcano.characterbridge;
+using CharacterBridge;
 using Object=UnityEngine.Object;
 
 public sealed class CBWave25PackPreview:EditorWindow {
@@ -30,7 +30,7 @@ public sealed class CBWave25PackPreview:EditorWindow {
   }
   EditorGUILayout.LabelField("当前文件",Path.GetFileName(source));
   using(new EditorGUILayout.HorizontalScope()){
-   if(GUILayout.Button("同步工坊配置"))config=EditorUtility.OpenFilePanel("选择 volcano.characterbridge.cfg",Environment.GetEnvironmentVariable("CB_GAME")??"","cfg");
+   if(GUILayout.Button("同步工坊配置"))config=EditorUtility.OpenFilePanel("选择 com.volcano.characterbridge.cfg",Environment.GetEnvironmentVariable("CB_GAME")??"","cfg");
    if(GUILayout.Button("使用包内默认值"))config="";
   }
   EditorGUILayout.LabelField("参数",config.Length>0?Path.GetFileName(config):"包内默认值");

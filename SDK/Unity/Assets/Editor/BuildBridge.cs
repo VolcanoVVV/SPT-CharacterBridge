@@ -5,7 +5,7 @@ using System.Linq;
 using UnityEngine;
 using UnityEditor;
 using Unity.Collections;
-using com.volcano.characterbridge;
+using CharacterBridge;
 using Object=UnityEngine.Object;
 #pragma warning disable 0649
 public static class BuildBridge {
@@ -14,11 +14,11 @@ public static class BuildBridge {
  [Serializable] class Source {public Bone[] bones;public Surface[] materials;public string[] shapes;public float[] lobes;public int triangles,points,fabricSlot;}
  [Serializable] class RenderChoice { public bool embedded; }
  static bool Private(string id){
-  if(CBStyleCompiler.Active(id))return true;
+  if(FoundationShader.Active(id)||CBStyleCompiler.Active(id))return true;
   var path="../Input/"+id+"/renderer.json";
   return File.Exists(path)&&JsonUtility.FromJson<RenderChoice>(File.ReadAllText(path)).embedded;
  }
- static string ShaderFile(string id,string file)=>Z30Compiler.Enabled(id)?Z30Compiler.PathFor(id,file):
+ static string ShaderFile(string id,string file)=>FoundationShader.Active(id)?FoundationShader.PathFor(id,file):Z30Compiler.Enabled(id)?Z30Compiler.PathFor(id,file):
   CBStyleCompiler.Active(id)?CBStyleCompiler.ShaderPath(id,file):(Private(id)?"Assets/Recipes/"+id+"/Private/":"Assets/")+file+".shader";
  public const string Stage="../Stage/BepInEx/plugins/CharacterBridge/";
  static void Require(bool ok,string msg){if(!ok)throw new Exception(msg);}
@@ -115,7 +115,8 @@ public static class BuildBridge {
    string folder="Assets/Output/"+p.id;
    if(!AssetDatabase.IsValidFolder(folder))AssetDatabase.CreateFolder("Assets/Output",p.id);
    bool refreshAvatar=AssetDatabase.IsMainAssetAtPathLoaded(folder+"/Avatar.prefab")||File.Exists(CBStyleCompiler.ProfilePath(p.id));
-   if(Z30Compiler.Enabled(p.id)){
+   if(FoundationShader.Active(p.id))FoundationShader.Prepare(p.id);
+   else if(Z30Compiler.Enabled(p.id)){
     if(!Private(p.id))throw new InvalidDataException("Zenless 3.0 需要 embedded 私有 Shader");
     Z30Compiler.Prepare(p.id);
    }else if(CBStyleCompiler.Active(p.id)){
@@ -202,6 +203,7 @@ public static class BuildBridge {
    if(CBRenderModules.Resolve(rainStyle).Anchors)
     RainSurfaceAnchors.Bake(sm.sharedMesh,sm.sharedMaterials,folder,CBRenderModules.Resolve(rainStyle).Dynamic,CBRenderModules.Resolve(rainStyle).Actor);
    string prefab=folder+"/Avatar.prefab";
+   if(CBRestStream.Enabled(p.id)){sm.sharedMesh=CBRestStream.RenderCopy(folder,sm.sharedMesh);CBRestStream.CheckPair(sm,portrait);}
    go.SetActive(false);PrefabUtility.SaveAsPrefabAsset(go,prefab);Object.DestroyImmediate(go);AssetDatabase.SaveAssets();
    // A preview may have loaded this prefab before CreateAsset replaced the
    // mesh and materials. Reimport their references before packing in this case.
@@ -268,6 +270,11 @@ public static class BuildBridge {
    }
    config=CBArtInk.Settings(p.id,config,folder,inkSkin.sharedMaterials,portrait);
    config=CBEndfield.Settings(p.id,config,folder,inkSkin.sharedMaterials);
+   if(FoundationShader.Active(p.id)&&!File.Exists(config)){
+    config=folder+"/RoleSettings.json";
+    File.WriteAllText(config,"{\"version\":1,\"label\":\""+p.id+"\",\"controls\":[]}");
+    AssetDatabase.ImportAsset(config,ImportAssetOptions.ForceSynchronousImport);
+   }
    if(File.Exists(config)){
     var role=RoleSettings.Parse(File.ReadAllText(config));
     if(!Private(p.id)&&role.outline!=null)throw new InvalidDataException("An outline requires an embedded renderer");
@@ -275,13 +282,15 @@ public static class BuildBridge {
     role.ValidateSkin(skin);RoleControl.ValidateShaders(role,skin.sharedMaterials,portrait);
     roleAssets.Add(config);
    }
+   var descriptor=CBPackageWriter.Write(folder,p.id,Private(p.id),roleAssets.Contains(config),roleAssets.Contains(stage),portrait);
+   roleAssets.Add(descriptor);
    roleAssets.AddRange(animations);
    if(Private(p.id)){
     Require(File.Exists(config),"找不到角色专属 RoleSettings.json");
     roleAssets.Add(ShaderFile(p.id,"Toon"));roleAssets.Add(ShaderFile(p.id,"Portrait"));
    }
    builds.Add(new AssetBundleBuild{assetBundleName=p.id.ToLowerInvariant()+".bundle",assetNames=roleAssets.ToArray(),
-    addressableNames=roleAssets.Select(s=>s==handFile?"assets/cbhands.json":s==gearFile?"assets/cbequipment.json":s==stage?"assets/cbperformance.json":s==config?RoleSettings.PathFor(p.id).ToLowerInvariant():s.EndsWith(".shader")?"assets/"+Path.GetFileName(s).ToLowerInvariant():s.ToLowerInvariant()).ToArray()});
+    addressableNames=roleAssets.Select(s=>s==descriptor?PackageContract.Address:s==handFile?"assets/cbhands.json":s==gearFile?"assets/cbequipment.json":s==stage?"assets/cbperformance.json":s==config?RoleSettings.PathFor(p.id).ToLowerInvariant():s.EndsWith(".shader")?"assets/"+Path.GetFileName(s).ToLowerInvariant():s.ToLowerInvariant()).ToArray()});
   }
   const string output="../Build/SDK/";
   Directory.CreateDirectory(output);

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // Exact SDK channels take priority. On simpler MMD meshes fold symmetric
 // channels into the available whole-face key without adding the two sides.
 internal sealed class ExpressionMap {

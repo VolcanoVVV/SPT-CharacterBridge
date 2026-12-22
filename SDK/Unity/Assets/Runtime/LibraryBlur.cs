@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 using UnityEngine.Rendering;
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed class LibraryBlur:IDisposable {
  readonly Material shader;
  Camera owner;

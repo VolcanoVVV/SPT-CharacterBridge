@@ -5,7 +5,7 @@ using UnityEngine.EventSystems;
 using BepInEx;
 using HarmonyLib;
 using EFT.InputSystem;
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Plugin {
  WheelPainter painter;
  WheelState wheel;
@@ -86,23 +86,65 @@ public sealed partial class Plugin {
    hooks.Patch(AccessTools.DeclaredMethod(typeof(StandaloneInputModule),"Process"),prefix:new HarmonyMethod(typeof(Plugin),nameof(AllowUI)));
    hooks.Patch(AccessTools.DeclaredMethod(typeof(EventSystem),nameof(EventSystem.IsPointerOverGameObject),new[]{typeof(int)}),
     postfix:new HarmonyMethod(typeof(Plugin),nameof(PanelHover)));
-   Logger.LogInfo("Wheel input ready");
+   Logger.LogInfo("Wheel input ready / hold recovery 1");
   }catch(Exception e){Note(e);}
  }
- bool Block(){
-  if(PanelBlocks)return true;
-  if(ConfigShown||!enabledSetting.Value||!Application.isFocused)return false;
-  if(pressing||blockFrame==Time.frameCount||blockedClick)return true;
-  if(JoinPressed())return true;
-  if(!Input.GetKeyDown(danceKey.Value.MainKey)||!danceKey.Value.IsDown())return false;
+ WheelPress wheelPress;
+ static bool WheelTyping(){
   var obj=EventSystem.current?EventSystem.current.currentSelectedGameObject:null;
-  if(obj&&(obj.GetComponent("TMP_InputField")||obj.GetComponent("InputField")))return false;
+  if(!obj||!obj.activeInHierarchy)return false;
+  var tmp=obj.GetComponent<TMPro.TMP_InputField>();
+  if(tmp&&tmp.isActiveAndEnabled&&tmp.isFocused)return true;
+  var input=obj.GetComponent<UnityEngine.UI.InputField>();
+  return input&&input.isActiveAndEnabled&&input.isFocused;
+ }
+ static bool WheelModifier(KeyCode key){
+  bool Extra(KeyCode k)=>key!=k&&Input.GetKey(k);
+  return Extra(KeyCode.LeftShift)||Extra(KeyCode.RightShift)||Extra(KeyCode.LeftControl)||Extra(KeyCode.RightControl)
+    ||Extra(KeyCode.LeftAlt)||Extra(KeyCode.RightAlt)||Extra(KeyCode.LeftWindows)||Extra(KeyCode.RightWindows)
+    ||Extra(KeyCode.LeftCommand)||Extra(KeyCode.RightCommand)||Extra(KeyCode.AltGr);
+ }
+ bool Block(){
+  var shortcut=danceKey.Value;
+  var key=shortcut.MainKey;
+  bool held=key!=KeyCode.None&&Input.GetKey(key);
+  int frame=Time.frameCount;
+  bool fresh=wheelPress.Sample((int)key,held,held&&Input.GetKeyDown(key),frame);
+  if(PanelBlocks||ConfigShown||!enabledSetting.Value||!Application.isFocused){
+   if(fresh&&Application.isFocused&&!PanelBlocks&&!WheelTyping())Logger.LogInfo("Wheel ignored: settings or disabled");
+   wheelPress.Consume();
+   return PanelBlocks;
+  }
+  if(pressing)return true;
+  bool suppressed=blockFrame==frame||blockedClick;
+  if(!suppressed&&JoinPressed()){wheelPress.Consume();return true;}
+  if(fresh){
+   // IsDown rejects unrelated stance and movement keys, including on the
+   // frame after interrupt. Preserve exact matching for configured chords.
+   bool chord=System.Linq.Enumerable.Any(shortcut.Modifiers);
+   bool typing=WheelTyping();
+   if(!WheelPress.Allowed(chord,chord&&shortcut.IsPressed(),!chord&&WheelModifier(key),typing)){
+    if(!typing)Logger.LogInfo("Wheel ignored: shortcut modifiers");
+    return suppressed;
+   }
+   wheelPress.Begin(Time.unscaledTime);
+  }
+  if(suppressed)return true;
+  if(!wheelPress.Pending)return false;
+  if(!wheelPress.CanWait(Time.unscaledTime)||(!fresh&&WheelTyping())){
+   wheelPress.Consume();Logger.LogInfo("Wheel cancelled: context unavailable");return false;
+  }
   var pack=LocalPack(out wheelPreview);
   if(ActionBus.Active&&(pack==null||pack.moves.Length==0))pack=selectedPack;
-  if(pack==null||(!ActionBus.Active&&pack.moves.Length==0))return false;
-  if(!SelectPack(pack))return false;
-  pressing=true;heldKey=danceKey.Value.MainKey;keyLabel=heldKey.ToString();
-  downAt=Time.unscaledTime;return true;
+  if(pack==null||(!ActionBus.Active&&pack.moves.Length==0)){
+   if(fresh)Logger.LogInfo($"Wheel waiting for local rig returning={returning} preview={wheelPreview} layers={layers.Count}");
+   return false;
+  }
+  wheelPress.Consume();
+  if(!SelectPack(pack)){Logger.LogInfo("Wheel ignored: catalog unavailable");return false;}
+  Logger.LogInfo($"Wheel hold role={pack.p.id} preview={wheelPreview} returning={returning}");
+  pressing=true;heldKey=key;keyLabel=heldKey.ToString();
+  downAt=wheelPress.Began;return true;
  }
  static bool AllowUI(){
   if(!owner)return true;
@@ -131,6 +173,7 @@ public sealed partial class Plugin {
   if(owner&&(owner.ownsCursor||owner.PanelBlocks))____shouldLockCursor=ECursorResult.ShowCursor;
  }
  void ReleaseWheel(bool cancel){
+  wheelPress.Consume();
   bool wasOpen=wheel!=null&&wheel.open;
   pressing=false;
   if(ownsCursor){
@@ -147,8 +190,12 @@ public sealed partial class Plugin {
  void WheelTick(){
   if(lastTick==Time.frameCount)return;lastTick=Time.frameCount;
   if(blockedClick&&!Input.GetMouseButton(0)&&!Input.GetMouseButton(1)){blockedClick=false;blockFrame=Time.frameCount;}
-  if(PanelBlocks)return;
-  if(!enabledSetting.Value||!Application.isFocused){ReleaseWheel(true);if(actionPreview!=null)DropPreviewCache();blockedClick=false;return;}
+  if(PanelBlocks||ConfigShown||!enabledSetting.Value||!Application.isFocused){
+   var code=danceKey.Value.MainKey;
+   wheelPress.Quarantine((int)code,code!=KeyCode.None&&Input.GetKey(code),Time.frameCount);
+   if(PanelBlocks)return;
+   ReleaseWheel(true);if(actionPreview!=null)DropPreviewCache();blockedClick=false;return;
+  }
   if(actionPreview!=null&&(!wheel.open||!wheel.edit)&&Time.unscaledTime>=expirePreview)DropPreviewCache();
   Block();if(!pressing)return;
   float t=Time.unscaledTime;
@@ -156,10 +203,11 @@ public sealed partial class Plugin {
   bool up=!Input.GetKey(heldKey);
   if(!wheel.open){
    if(up){pressing=false;blockFrame=Time.frameCount;return;}
-   if(t-downAt<.18f&&!Input.GetKeyDown(KeyCode.R))return;
+   if(!WheelPress.Show(t-downAt,Input.GetKeyDown(KeyCode.R)))return;
    if(painter==null)painter=new WheelPainter();
    oldLock=Cursor.lockState;oldVisible=Cursor.visible;ownsCursor=true;
    wheel.Show(t);startPoint=Input.mousePosition;moved=false;
+   Logger.LogInfo($"Wheel opened role={selectedPack?.p.id} preview={wheelPreview} returning={returning}");
   }
   Cursor.lockState=CursorLockMode.None;Cursor.visible=true;
   if(Input.GetKeyDown(KeyCode.R)&&!wheel.searching){if(wheel.pinned){ReleaseWheel(true);return;}wheel.ToggleEdit(t);moved=true;if(!wheel.edit){HideActionPreview();ClearBackground();}}
@@ -184,7 +232,7 @@ public sealed partial class Plugin {
  }
  void OnGUI(){
   if(DrawPanel())return;
-  DiagnosticOverlay();
+  DiagnosticOverlay();LightPanelGUI();CompatibilityGUI();FoundationGUI();
   Hint();
   if(painter==null||wheel==null)return;
   if(backdropFrame!=Time.frameCount)painter.Backdrop=null;

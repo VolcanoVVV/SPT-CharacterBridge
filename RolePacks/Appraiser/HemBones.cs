@@ -1,0 +1,22 @@
+namespace LocalRoles { internal static class HemBones { public static readonly string[][] Columns={
+new string[]{"pmx_b296","pmx_b316","pmx_b336","pmx_b356","pmx_b376","pmx_b396","pmx_b416","pmx_b436","pmx_b456","pmx_b476"},
+new string[]{"pmx_b297","pmx_b317","pmx_b337","pmx_b357","pmx_b377","pmx_b397","pmx_b417","pmx_b437","pmx_b457","pmx_b477"},
+new string[]{"pmx_b298","pmx_b318","pmx_b338","pmx_b358","pmx_b378","pmx_b398","pmx_b418","pmx_b438","pmx_b458","pmx_b478"},
+new string[]{"pmx_b299","pmx_b319","pmx_b339","pmx_b359","pmx_b379","pmx_b399","pmx_b419","pmx_b439","pmx_b459","pmx_b479"},
+new string[]{"pmx_b300","pmx_b320","pmx_b340","pmx_b360","pmx_b380","pmx_b400","pmx_b420","pmx_b440","pmx_b460","pmx_b480"},
+new string[]{"pmx_b301","pmx_b321","pmx_b341","pmx_b361","pmx_b381","pmx_b401","pmx_b421","pmx_b441","pmx_b461","pmx_b481"},
+new string[]{"pmx_b302","pmx_b322","pmx_b342","pmx_b362","pmx_b382","pmx_b402","pmx_b422","pmx_b442","pmx_b462","pmx_b482"},
+new string[]{"pmx_b303","pmx_b323","pmx_b343","pmx_b363","pmx_b383","pmx_b403","pmx_b423","pmx_b443","pmx_b463","pmx_b483"},
+new string[]{"pmx_b304","pmx_b324","pmx_b344","pmx_b364","pmx_b384","pmx_b404","pmx_b424","pmx_b444","pmx_b464","pmx_b484"},
+new string[]{"pmx_b305","pmx_b325","pmx_b345","pmx_b365","pmx_b385","pmx_b405","pmx_b425","pmx_b445","pmx_b465","pmx_b485"},
+new string[]{"pmx_b306","pmx_b326","pmx_b346","pmx_b366","pmx_b386","pmx_b406","pmx_b426","pmx_b446","pmx_b466","pmx_b486"},
+new string[]{"pmx_b307","pmx_b327","pmx_b347","pmx_b367","pmx_b387","pmx_b407","pmx_b427","pmx_b447","pmx_b467","pmx_b487"},
+new string[]{"pmx_b308","pmx_b328","pmx_b348","pmx_b368","pmx_b388","pmx_b408","pmx_b428","pmx_b448","pmx_b468","pmx_b488"},
+new string[]{"pmx_b309","pmx_b329","pmx_b349","pmx_b369","pmx_b389","pmx_b409","pmx_b429","pmx_b449","pmx_b469","pmx_b489"},
+new string[]{"pmx_b310","pmx_b330","pmx_b350","pmx_b370","pmx_b390","pmx_b410","pmx_b430","pmx_b450","pmx_b470","pmx_b490"},
+new string[]{"pmx_b311","pmx_b331","pmx_b351","pmx_b371","pmx_b391","pmx_b411","pmx_b431","pmx_b451","pmx_b471","pmx_b491"},
+new string[]{"pmx_b312","pmx_b332","pmx_b352","pmx_b372","pmx_b392","pmx_b412","pmx_b432","pmx_b452","pmx_b472","pmx_b492"},
+new string[]{"pmx_b313","pmx_b333","pmx_b353","pmx_b373","pmx_b393","pmx_b413","pmx_b433","pmx_b453","pmx_b473","pmx_b493"},
+new string[]{"pmx_b314","pmx_b334","pmx_b354","pmx_b374","pmx_b394","pmx_b414","pmx_b434","pmx_b454","pmx_b474","pmx_b494"},
+new string[]{"pmx_b315","pmx_b335","pmx_b355","pmx_b375","pmx_b395","pmx_b415","pmx_b435","pmx_b455","pmx_b475","pmx_b495"}
+}; } }

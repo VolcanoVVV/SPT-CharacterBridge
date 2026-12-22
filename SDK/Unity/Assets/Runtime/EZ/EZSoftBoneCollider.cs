@@ -5,7 +5,7 @@
  */
 using UnityEngine;
 
-namespace com.volcano.characterbridge.Soft
+namespace CharacterBridge.Soft
 {
     [RequireComponent(typeof(Collider))]
     public class EZSoftBoneCollider : EZSoftBoneColliderBase

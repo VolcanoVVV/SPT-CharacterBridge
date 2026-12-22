@@ -4,11 +4,12 @@ using System.Linq;
 using UnityEngine;
 using Object=UnityEngine.Object;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 [Serializable] public class Palm {public string wrist,forward,left,right;public string[] fingers;}
 [Serializable] public class Joint {public string source,driver;}
 [Serializable] public class Limb {public string start,mid,end;public float tipLift;}
 [Serializable] public class Profile {
+ [NonSerialized] public PackageContract package;
  [NonSerialized] public HandProfile hands;
  public bool bakedContour;
  public UpperContactProfile upperContact;
@@ -48,6 +49,7 @@ public sealed partial class Rig : IDisposable {
  public readonly SkinnedMeshRenderer[] Drivers;
  public readonly Transform Anchor;
  public float MaxContactError {get;private set;}
+ internal float WalkWeight;
  public float MaxUnreachable {get;private set;}
  public readonly Profile P;
  readonly Vector3 localUp;
@@ -76,6 +78,7 @@ public sealed partial class Rig : IDisposable {
  }
  public void SetPreview(bool state)=>Preview=state;
  sealed class Link {
+  public string extensionBone;
   public Transform src,dst;
   public Quaternion offset;
   public Vector3 bind,pad,padLocal;
@@ -170,6 +173,9 @@ public sealed partial class Rig : IDisposable {
  bool active,disposed;
  float inactiveAt=-1;
  public bool Showing=>active;
+#if CB_CLIENT
+ internal API.Actor ExtensionActor=>new API.Actor(P.id,Skin?Skin.GetInstanceID():0,Preview);
+#endif
  static int Depth(Transform t){int i=0;while(t.parent){i++;t=t.parent;}return i;}
  public Rig(Profile p,GameObject prefab,SkinnedMeshRenderer[] parts):this(p,prefab,parts,1f){}
  public Rig(Profile p,GameObject prefab,SkinnedMeshRenderer[] parts,float size){
@@ -203,7 +209,7 @@ public sealed partial class Rig : IDisposable {
    var byName=new Dictionary<string,Link>();
    foreach(var j in p.joints){
     if(!refs.TryGetValue(j.driver,out var d)||!map.TryGetValue(j.source,out var target))throw new Exception("Unmapped joint "+j.source+" / "+j.driver);
-    var link=new Link{src=d.Item1,dst=target,offset=Quaternion.Inverse(d.Item2.rotation)*target.rotation,bind=d.Item2.GetColumn(3)};
+    var link=new Link{extensionBone=j.source,src=d.Item1,dst=target,offset=Quaternion.Inverse(d.Item2.rotation)*target.rotation,bind=d.Item2.GetColumn(3)};
     byName.Add(j.source,link);
    }
    links=byName.Values.OrderBy(x=>Depth(x.dst)).ToArray();
@@ -319,6 +325,18 @@ public sealed partial class Rig : IDisposable {
   // Transfer both segment directions into the avatar's own shoulder frame.
   // This preserves elbow flexion even when both wrists fit the host targets.
   Vector3 pole=t.b.src.position+offset*.5f-start;
+  // Map the driver's stride by bone directions. A host ankle in world
+  // space can be beyond a shorter leg's reach even with a bent host knee.
+  // Apply extension edits below, after retargeting and before the IK solve.
+  if(!t.arm&&WalkWeight>0&&(t==leftLeg||t==rightLeg)){
+   var thigh=t.b.src.position-t.a.src.position;
+   var shin=t.c.src.position-t.b.src.position;
+   if(thigh.sqrMagnitude>1e-8f&&shin.sqrMagnitude>1e-8f){
+    var mid=thigh.normalized*t.upper;
+    goal=Vector3.Lerp(goal,start+mid+shin.normalized*t.lower,WalkWeight);
+    pole=Vector3.Lerp(pole,mid,WalkWeight);
+   }
+  }
   if(t.arm&&freeArms>0){
    var upper=t.b.src.position-t.a.src.position;
    var lower=t.c.src.position-t.b.src.position;
@@ -344,6 +362,15 @@ public sealed partial class Rig : IDisposable {
     goal=Vector3.Lerp(goal,start+Vector3.ClampMagnitude(local,lengthArm*.987f),follow);
    }
   }
+#if CB_CLIENT
+  if(API.Foundation.HasIK(P.id)){
+   var edit=new API.LimbGoal(t.c.extensionBone,t.arm,ik);
+   if(API.Foundation.IK(ExtensionActor,ref edit)){
+    goal+=Anchor.rotation*new Vector3(edit.X,edit.Y,edit.Z);
+    ik=edit.Weight;if(ik<=0)return;
+   }
+  }
+#endif
   if(t==firstArm&&WorldReach&&(goal-start).sqrMagnitude>(t.upper+t.lower)*(t.upper+t.lower)){
    ReachShoulder(a,goal,t.upper+t.lower-1e-5f);
    start=a.position;
@@ -392,6 +419,15 @@ public sealed partial class Rig : IDisposable {
   bool resetRoll=BeginHold(mode,visual,treatment,reaching);
   contact?.Clear();hem?.Restore();motion?.BeforePose();
   foreach(var t in links)t.Rotate();
+#if CB_CLIENT
+  if(API.Foundation.HasBones(P.id)){
+   var actor=ExtensionActor;
+   foreach(var t in links){
+    var edit=new API.BonePose(t.extensionBone);
+    if(API.Foundation.Pose(actor,ref edit))t.dst.localRotation*=Quaternion.Euler(edit.X,edit.Y,edit.Z);
+   }
+  }
+#endif
   // Snapshot the host-aligned pelvis before any emote can turn the clone.
   var facing=root.dst.rotation*bindForward;
   if(facing.x*facing.x+facing.z*facing.z>.05f)
@@ -502,6 +538,7 @@ public sealed partial class Rig : IDisposable {
   disposed=true;
   contact?.Reset();contact=null;motion?.Restore();motion=null;WearShape.Release(this);
   if(active)ReleaseDrivers();
+  lowerPose?.Dispose();
   DestroyClone();
  }
 }

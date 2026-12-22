@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // A short-time spectral envelope, not speech recognition. Buffers are private
 // to a speaker. Neither the analysis nor the morph mixer allocates per frame.
 public sealed class SpeechSpectrum {

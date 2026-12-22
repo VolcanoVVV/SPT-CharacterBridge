@@ -4,7 +4,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using Object=UnityEngine.Object;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // One small mesh per configured emitter. The shader expands the quads per camera.
 // Nothing is instantiated, allocated or uploaded when an inactive action is sampled.
 internal sealed class PmxParticles : IDisposable {

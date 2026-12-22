@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using EFT;
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public struct DanceState {
  public int actor,leader,id;
  public uint run,key;

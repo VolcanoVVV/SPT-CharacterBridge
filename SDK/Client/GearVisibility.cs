@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // A transient camera override. Never claim the pre-hidden state of another
 // component. A missed post-render callback must not outlive its frame.
 internal sealed class GearVisibility {

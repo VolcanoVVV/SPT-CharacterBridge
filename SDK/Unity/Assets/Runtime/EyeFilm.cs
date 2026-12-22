@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 using Object=UnityEngine.Object;
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // Filter only a dedicated material instance, never an atlas shared by the face.
 // UV windows come from the actual indexed iris geometry, independently per side.
 internal sealed class EyeFilm : IDisposable {

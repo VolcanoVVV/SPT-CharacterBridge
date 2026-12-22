@@ -1,0 +1,3 @@
+  [HideInInspector] _Z40Shape ("Feather, shade, pitch, exposure",Vector)=(.028,.94,.085,1.035)
+  [HideInInspector] _Z40Detail ("Cheek, tip, bangs, rim",Vector)=(1,.78,.53,.9)
+  [HideInInspector] _Z40Region ("PMX region",Float)=0

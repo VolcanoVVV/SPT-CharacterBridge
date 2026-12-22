@@ -30,7 +30,7 @@ public static class CBStyleTests {
     var toon=new Material(CBStyleCompiler.LoadDraft("Toon"));
     var portrait=new Material(CBStyleCompiler.LoadDraft("Portrait"));
     try{
-     var trial=new com.volcano.characterbridge.LightingRig();
+     var trial=new CharacterBridge.LightingRig();
      for(int mode=4;mode<=7;mode++){
       ToonPreview.Trial(toon,mode,trial,Vector3.up);
       portrait.CopyPropertiesFromMaterial(toon);

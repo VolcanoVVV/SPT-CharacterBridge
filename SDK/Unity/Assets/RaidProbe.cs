@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using UnityEngine;
 using UnityEngine.Rendering;
-using com.volcano.characterbridge;
+using CharacterBridge;
 public static class RaidProbe {
  static int Difference(Color32[] a,Color32[] b,int threshold){
   int count=0;
@@ -88,8 +88,8 @@ public static class RaidProbe {
       return Pixels(null);
      }
      var no=Host(0,0);var hard=Host(.7f,0);var feather=Host(.7f,1);
-     Debug.Log("PF RAID WTT host="+host.sharedMesh.name+" maps="+fx.LastMaps+" strength="+Difference(no,hard,10)+" softness="+Difference(hard,feather,2));
-     if(fx.LastMaps!=1||Difference(no,hard,10)<200||Difference(hard,feather,2)<200)throw new Exception("no WTT self-shadow");
+     Debug.Log("PF RAID host="+host.sharedMesh.name+" maps="+fx.LastMaps+" strength="+Difference(no,hard,10)+" softness="+Difference(hard,feather,2));
+     if(fx.LastMaps!=1||Difference(no,hard,10)<200||Difference(hard,feather,2)<200)throw new Exception("no host self-shadow");
     }
    }finally{rig.Skin.enabled=enabled;host.forceRenderingOff=off;}
    }

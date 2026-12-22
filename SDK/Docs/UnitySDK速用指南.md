@@ -1,12 +1,15 @@
 # Unity SDK 速用指南
 
+> 0.8.68.23 起的打包、兼容性及安装步骤见 [Compatibility 1.0](Compatibility1.md)。历史路径仅用于维护旧包。
+
+
 **CharacterBridge 0.8.68.18 · Windows D3D11 · SPT 4.1.6 / EFT 40743**
 
 玩现成角色只需客户端、对应角色包及其依赖。制作新角色才需要 SDK。用 AI 制作时，把同包的《AI 角色制作工作流》、解压后的 SDK、PMX 和参考图一起交给能读写本机文件的 AI。
 
 ## 1　准备
 
-- 安装 PowerShell 7、.NET 10 SDK、已激活的 Unity 2022.3.43f1（Windows 构建支持）、Blender 5.3。游戏应已有 BepInEx、SPT 和 WTT-ServerCommonLib。
+- 安装 PowerShell 7、.NET 10 SDK、已激活的 Unity 2022.3.43f1（Windows 构建支持）、Blender 5.3。游戏应已有 BepInEx、SPT 4.1.6 和独立服务端。
 - 每个角色单独解压一份完整 SDK 到短路径，例如 `D:\CB\Nova01`。保留 PMX 原始贴图目录。双击 `开始制作.html` 可以生成命令。
 - 以下命令在 **含 Kit.ps1 的目录** 用同一个 PowerShell 7 窗口执行。改好五个值。编号用 2～30 位英文字母或数字，首位为字母，建好后保持一致。
 
@@ -47,6 +50,6 @@ $pmx = 'D:\Models\Nova01\model.pmx'
 
 ## 5　安装
 
-退出游戏和服务端。将 **完整客户端 Core.zip** 和 `Build/<ID>-Server.zip` 分别解压到含 `EscapeFromTarkov.exe` 的游戏根目录。检查顶层分别是 `BepInEx`、`SPT_Runtime`。所有角色共用一份核心，保留完整客户端，跳过工程自动生成的简版 `CharacterBridge-Client.zip`。有独立角色扩展时按该包说明另装。
+退出游戏与服务端。合并完整构建产生的 SDK/Stage 和角色包 Build/<ID>-Server.zip 到游戏根目录。核对 BepInEx 与 SPT_Runtime 两个目录，角色共用同一份核心。
 
 启动后用 **左 Ctrl + F11** 打开角色工坊，也可从 F12 进入。先用默认值看菜单和战局，再调角色页。首发前按 AI 工作流做隔离服注册测试。人物发粉、丢贴图或面部发白时，先核对风格保存、材质分区和独立回读结果。

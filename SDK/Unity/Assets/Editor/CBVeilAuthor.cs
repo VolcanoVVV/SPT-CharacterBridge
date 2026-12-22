@@ -4,7 +4,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEngine;
-using com.volcano.characterbridge;
+using CharacterBridge;
 
 [Serializable] public sealed class VeilSetup {
  [Serializable] public class Slot { public string name; public int kind; }

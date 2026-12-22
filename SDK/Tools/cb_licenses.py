@@ -54,7 +54,7 @@ def entries(root=SDK, *, sync=False):
     if not all(files.values()):
         raise ValueError("Empty notice")
     files[MANIFEST] = "".join(f"{sha(v)}  {k}\n" for k, v in sorted(files.items())).encode("ascii")
-    if sha(files[MANIFEST]).upper() != "F4AD07CFD7C1758D0651653D65C930F90D86C89F7D3B4E2686DD76F933DAE9CB":
+    if sha(files[MANIFEST]).upper() != "112ED77109B856C71471A966F7EFE46FC4F0396D83E7FFA59AE46EC34EEC1155":
         raise ValueError("License inventory changed. Review the original terms and update all pinned manifests.")
     copies = [(folder / name, data) for name, data in files.items()]
     for path, data in copies:

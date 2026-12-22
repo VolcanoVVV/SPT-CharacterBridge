@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // A binocular fixation on the role-defined gaze shapes. No random
 // draws per frame, camera dependencies, bone changes or shared mesh writes.
 internal sealed class EyeMicromotion {

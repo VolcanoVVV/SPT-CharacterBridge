@@ -3,7 +3,7 @@ using System.IO;
 using UnityEditor;
 using UnityEngine;
 
-namespace com.volcano.characterbridge.EditorTools
+namespace CharacterBridge.EditorTools
 {
     public static class ClientResources
     {
@@ -12,7 +12,7 @@ namespace com.volcano.characterbridge.EditorTools
             return new AssetBundleBuild {assetBundleName = "characterbridge-" + name + ".bundle", assetNames = paths};
         }
 
-        [MenuItem("CharacterBridge/Build Client Resources")]
+        [MenuItem("CharacterBridge/构建客户端资源")]
         public static void Build()
         {
             var jobs = new[] {

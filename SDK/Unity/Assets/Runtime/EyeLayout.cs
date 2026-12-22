@@ -4,7 +4,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // Serialized enum values are part of the portable profile. Append only.
 public enum EyePart { None,White,Iris,Light,Shadow,Lash,BrowShade }
 public sealed class EyeLayout {

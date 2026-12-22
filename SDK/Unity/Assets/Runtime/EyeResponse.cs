@@ -1,5 +1,5 @@
 using UnityEngine;
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public struct EyeLight {
  public float level,beam;
  public Vector2 direction,view;
@@ -13,7 +13,7 @@ public struct EyeSignals {
 }
 public sealed class EyeSettings {
  public bool enabled=true;
- public EyeShadowMode mode=EyeShadowMode.Shader;
+  public EyeShadowMode mode=EyeShadowMode.Automatic;
  public Color shadowColor=new Color(.32f,.23f,.36f,1);
  public float coverage=.35f,softness=.25f,curve=.19f,offset,hybrid=.4f;
  public float irisShadow=1,whiteShadow=.8f,highlightGuard=.92f;

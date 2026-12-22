@@ -2,7 +2,7 @@ using UnityEngine;
 using WaterSSR;
 using System.Collections.Generic;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 internal sealed class WaterSource {
  readonly int water=LayerMask.GetMask("Water");
  readonly int ground=LayerMask.GetMask("HighPolyCollider","Terrain","LowPolyCollider","Default");

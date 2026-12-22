@@ -4,7 +4,7 @@ using System.Linq;
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
-using com.volcano.characterbridge;
+using CharacterBridge;
 using Object=UnityEngine.Object;
 
 public static class Starter {
@@ -55,6 +55,7 @@ public static class Starter {
   var shared=AssetBundle.LoadFromFile(Path.GetFullPath(BuildBridge.Stage+"characterbridge-render.bundle"));
   var pack=AssetBundle.LoadFromFile(Path.GetFullPath(PackExporter.AssetPath(id)));
   var p=CharacterAsset.Read(pack,CharacterAsset.Key(id));
+  Debug.Log("KIT CONTRACT "+id+" format="+p.package.packageFormat+" renderer="+p.renderApi);
   var prefab=pack.LoadAllAssets<GameObject>().Single();
   var paths=File.ReadAllLines("../Author/upper.paths");
   var root=new GameObject("test");
@@ -78,6 +79,7 @@ public static class Starter {
   using(var rig=new Rig(p,prefab,matcher.Groups(parts).Single())){
    rig.Show();rig.UpdatePose();var skin=rig.Skin;
    var shader=CharacterAsset.ResolveRenderer(p,pack,shared,skin);
+   if(CBRestStream.Enabled(p.id))CBRestStream.CheckPair(skin,shader);
    ValidateMaterials(skin,shader,id);
    var veilNames=JsonUtility.FromJson<VeilSource>(File.ReadAllText("../Input/"+id+"/source.json")).materials.Select(m=>m.name).ToArray();
    VeilSetup.Verify(id,veilNames,skin.sharedMaterials,shader,p.art.role);
@@ -92,8 +94,21 @@ public static class Starter {
       throw new InvalidDataException("包内 Toon 与 Portrait 渲染版本不符合配方，请重打包 "+id);
      if(wanted.Length>0){
       if(profile.slots.Length!=mats.Length)throw new InvalidDataException("二代材质槽数不符");
+      bool directional=profile.style.faceShadow2||profile.style.nte3;
+      if(directional)CBFaceScene.Validate(CBFaceScene.Enabled(profile.style),check,p.package);
+      foreach(var surface in mats.Append(check)){
+       CBFacePriority.Validate(surface,profile.style);
+      }
       for(int j=0;j<mats.Length;j++){
        var slot=profile.slots[j];
+       if(directional&&slot.part==CBStyleProfile.Part.Face&&slot.packed&&
+          (slot.layout==CBStyleProfile.Layout.FaceSDF||slot.layout==CBStyleProfile.Layout.FaceSDFReverse||slot.layout==CBStyleProfile.Layout.FacePair)){
+        var mat=mats[j];
+        if(!(mat.GetTexture("_CBPacked") is Texture2D field)||field.isDataSRGB||
+           mat.GetVector("_CBMapOptions").x!=(int)slot.layout||
+           (mat.GetVector("_CBPaintMode").w<0)!=slot.invertFaceField)
+         throw new InvalidDataException("方向脸影贴图或解码方式不匹配 "+slot.name);
+       }
        if(slot.layout==CBStyleProfile.Layout.FacePair &&
           (!mats[j].GetTexture("_CBPacked")||mats[j].GetVector("_CBMapOptions").x!=10))
         throw new InvalidDataException("丢失双侧脸影图 "+slot.name);

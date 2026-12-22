@@ -1,12 +1,12 @@
-# SPT CharacterBridge
+# Volcano-CharacterBridge
 
-Copyright © 2026 VolcanoVVV and contributors. Project sources under GPL-3.0-only.
+Copyright © 2026 VolcanoVVV and contributors. Framework and SDK sources under GPL-3.0-only. Optional RolePacks are separately licensed.
 Contributors include SakurabaMio (equipment visibility and character switching, PRs #1 and #2).
-Sources and credits: https://github.com/VolcanoVVV/SPT-CharacterBridge
+Sources and credits: https://github.com/VolcanoVVV/Volcano-CharacterBridge
 
 # CharacterBridge 第三方组件与素材声明
 
-本公开版本的项目源码采用 GPL-3.0-only。随附的原始许可证保留各自的署名、授权及免责条款。统一随包附上本清单，方便单独转发增量包。具体组件以该包实际包含的内容为准。
+框架与 SDK 采用 GPL-3.0-only。可选角色扩展沿用 RolePacks/LICENSE.md 中的独立许可。随附的原始许可证保留各自的署名、授权及免责条款。统一随包附上本清单，方便单独转发增量包。具体组件以该包实际包含的内容为准。
 
 | 组件与作者 | 项目中的用途 | 原始许可 |
 | --- | --- | --- |

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object=UnityEngine.Object;
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // Isolated, inactive skeleton. No camera, gameplay layers, audio, secondary motion or network events.
 internal sealed class ActionPreview : IDisposable {
  const int Capacity=64;

@@ -3,12 +3,12 @@ using System.Linq;
 using BepInEx.Configuration;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Plugin {
  // Display metadata is separate from persistent BepInEx keys.
  internal sealed class ConfigurationManagerAttributes {
   public bool? Browsable=false;
-  public bool HideDefaultButton;
+  public bool HideDefaultButton,retired;
   public Action ClearFace;
   public Action<ConfigEntryBase> CustomDrawer;
   public string Category,DispName;
@@ -94,12 +94,37 @@ public sealed partial class Plugin {
     tail=Slider(key,"tail","尾巴摆动幅度","待机","控制主动摆尾。0 关闭，1 默认，最大 4 倍。移动惯性单独保留。",1,0,4,false,2);
     blink=Slider(key,"blink","眨眼闭合度","待机","0 关闭，1 完全闭合。只影响自动眨眼。",1,0,1,false,1);
    }
-   var line=role.outline;
-   if(line!=null)outline=Slider("渲染",role.label+"描边宽度","描边宽度","轮廓","完整角色的外轮廓宽度，0 关闭。",line.width,0,line.maximum,false,0);
-   for(int i=0;i<inputs.Length;i++){
-    var c=inputs[i];bool old=!string.IsNullOrEmpty(c.legacySection);
-    entries[i]=Slider(old?c.legacySection:"Role."+id,old?role.label+c.name:c.id,c.name,c.group,c.description??c.name,c.value,c.min,c.max,c.percent,i);
+   float Migrate(string section,string key,string oldSection,string oldKey,float initial,float min,float max){
+    if(string.IsNullOrEmpty(oldSection))return initial;
+    try{
+     return WorkshopMigration.Value(Previous(cfg.ConfigFilePath,section,key),
+      Previous(cfg.ConfigFilePath,oldSection,oldKey),initial,min,max);
+    }catch(System.IO.IOException){return initial;}
+     catch(UnauthorizedAccessException){return initial;}
    }
+   var line=role.outline;
+   if(line!=null){
+    var saved=Migrate("Outline."+id,"width","渲染",role.label+"描边宽度",line.width,0,line.maximum);
+    outline=Slider("Outline."+id,"width","描边宽度","轮廓","完整角色的外轮廓宽度，0 关闭。",line.width,0,line.maximum,false,0);
+    if(saved!=line.width)outline.Value=saved;
+   }
+   for(int i=0;i<inputs.Length;i++){
+    var c=inputs[i];
+    float initial=Migrate("Role."+id,c.id,c.legacySection,role.label+c.name,c.value,c.min,c.max);
+    entries[i]=Slider("Role."+id,c.id,c.name,c.group,c.description??c.name,c.value,c.min,c.max,c.percent,i);
+    if(initial!=c.value)entries[i].Value=initial;
+   }
+  }
+  public void Expose(Profile p){
+   int Find(string key)=>Array.FindIndex(inputs,v=>v.id==key);
+   float? Read(string key){int i=Find(key);return i<0?(float?)null:entries[i].Value;}
+   bool Write(string key,float value){
+    int i=Find(key);
+    if(i<0||value<inputs[i].min||value>inputs[i].max)return false;
+    entries[i].Value=value;return true;
+   }
+   API.Workshop.Attach(new API.RoleInfo(p.id,p.art.role?.label??p.id,p.package.version,p.package.packageFormat,
+    p.renderApi,Array.ConvertAll(inputs,x=>x.id)),Read,Write);
   }
   public void Sync(Material[] materials,Portrait fx,bool force=false){
    if(!changed&&!force)return;

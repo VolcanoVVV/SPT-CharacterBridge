@@ -4,7 +4,7 @@ using System.Linq;
 using UnityEngine;
 using Object=UnityEngine.Object;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // Keep native transforms as read-only inputs. Never replace the animated Transform array.
 // Use the declared rest surface only when both mapped hands are complete.
 public static class FirstPersonHands {
@@ -14,6 +14,15 @@ public static class FirstPersonHands {
    var data=HandProfile.Resolve(profile,avatar);
    if(data!=null)return new Binding(sm,avatar,profile,values,data);
   }catch(Exception error){Debug.LogWarning("Hand rest fallback: "+error.Message);}
+  return null;
+ }
+ // Prefer explicit role drivers to legacy topology recovery.
+ public static FirstPersonPose Recover(SkinnedMeshRenderer sm,SkinnedMeshRenderer avatar,Profile profile,HandValues values){
+  if(!sm||!sm.sharedMesh||sm.sharedMesh.blendShapeCount!=0||!avatar||!avatar.sharedMesh)return null;
+  try{
+   var data=HandProfile.Resolve(profile,avatar);
+   if(data!=null)return new Binding(sm,avatar,profile,values,data,true);
+  }catch(Exception error){Debug.LogWarning("Hand topology fallback: "+error.Message);}
   return null;
  }
  internal sealed class Binding : FirstPersonPose,FirstPersonContacts {
@@ -124,6 +133,8 @@ public static class FirstPersonHands {
    Scale=strength<=1?Mathf.Lerp(1,automatic,strength):
     Mathf.Lerp(automatic,Mathf.Min(1.6f,1+(automatic-1)*ArmSize.MaxStrength),
      Mathf.InverseLerp(1,ArmSize.MaxStrength,strength));
+   // Exact recovered rest meshes use the same palm-centred uniform fit as
+   // authored PMX_Rest. Never stack ArmSkin's radial correction on this pose.
    if(Changed())Pose();
   }
   internal readonly SkinnedMeshRenderer skin;
@@ -176,7 +187,7 @@ public static class FirstPersonHands {
    for(int k=0;k<host.Length;k++)if(current[k]!=host[k])return false;
    return true;
   }
-  public Binding(SkinnedMeshRenderer sm,SkinnedMeshRenderer avatar,Profile profile,HandValues controls,HandProfile profileData){
+  public Binding(SkinnedMeshRenderer sm,SkinnedMeshRenderer avatar,Profile profile,HandValues controls,HandProfile profileData,bool recover=false){
    values=controls;data=profileData;
    baseScale=profile.scale;
    var rest=new Dictionary<string,Vector3>();
@@ -196,8 +207,8 @@ public static class FirstPersonHands {
    }
    float sum=0;int count=0;
    skin=sm;mesh=skin.sharedMesh;host=sm.bones;shape=mesh.GetBlendShapeIndex("PMX_Rest");
-   if(shape<0||host.Length!=mesh.bindposes.Length)throw new Exception("Missing rest surface");
-   oldWeight=sm.GetBlendShapeWeight(shape);
+   if((shape<0&&!recover)||host.Length!=mesh.bindposes.Length)throw new Exception("Missing rest surface");
+   oldWeight=recover?0:sm.GetBlendShapeWeight(shape);
    var bind=mesh.bindposes.Select(m=>m.inverse).ToArray();
    bindP=bind.Select(m=>(Vector3)m.GetColumn(3)).ToArray();
    bindQ=bind.Select(m=>m.rotation).ToArray();
@@ -252,6 +263,10 @@ public static class FirstPersonHands {
    renderMesh.hideFlags=HideFlags.HideAndDontSave;
    renderMesh.MarkDynamic();
    try{
+    if(recover){
+     if(!PartRest.Recover(renderMesh,avatar.sharedMesh,true))throw new InvalidOperationException("No exact rest correspondence");
+     shape=renderMesh.GetBlendShapeIndex("PMX_Rest");
+    }
     CreateCuffs();
     skin.sharedMesh=renderMesh;
     Sample(0);
@@ -336,7 +351,7 @@ public static class FirstPersonHands {
   public void Dispose(){
    if(skin&&skin.sharedMesh==renderMesh){
     skin.sharedMesh=mesh;
-    skin.SetBlendShapeWeight(shape,oldWeight);
+    if(shape<mesh.blendShapeCount)skin.SetBlendShapeWeight(shape,oldWeight);
    }
    if(renderMesh){if(Application.isPlaying)Object.Destroy(renderMesh);else Object.DestroyImmediate(renderMesh);}
   }

@@ -2,7 +2,7 @@ using UnityEngine;
 using System;
 using System.Collections.Generic;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // Optional angular limits for a spring-driven hem. Panel directions are
 // supplied by the asset in hip bind space. Only the visual clone is moved.
 internal sealed class SkirtSupport {

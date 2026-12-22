@@ -4,11 +4,11 @@ using System.Linq;
 using System.IO.Compression;
 using UnityEditor;
 using UnityEngine;
-using com.volcano.characterbridge;
+using CharacterBridge;
 // Shared by the standalone SDK and the main editor. Do not package transient folders.
 internal static class CbReleaseNotices {
  const string Prefix="CharacterBridge-Licenses/";
- const string Pin="F4AD07CFD7C1758D0651653D65C930F90D86C89F7D3B4E2686DD76F933DAE9CB";
+ const string Pin="112ED77109B856C71471A966F7EFE46FC4F0396D83E7FFA59AE46EC34EEC1155";
  static string Hash(byte[] bytes){
   using(var hash=System.Security.Cryptography.SHA256.Create())
    return BitConverter.ToString(hash.ComputeHash(bytes)).Replace("-","");
@@ -46,10 +46,32 @@ internal static class CbReleaseNotices {
 public static class PackExporter {
  [Serializable] public class Index {public Record[] manifest;}
  [Serializable] public class Record {public string key;public string[] dependencyKeys;}
+ [Serializable] sealed class VoiceManifest {public int version;public VoiceSpec[] voices;}
+ [Serializable] sealed class VoiceSpec {public string id,key,label;public bool separateAudio;}
+ static void IncludeVoices(string src,string id,Index index){
+  if(!File.Exists(src+"Voices.json"))return;
+  var spec=JsonUtility.FromJson<VoiceManifest>(File.ReadAllText(src+"Voices.json"));
+  if(spec.version!=1||spec.voices==null||spec.voices.Length<1||spec.voices.Length>16)throw new InvalidDataException("Invalid Voices.json");
+  var rows=index.manifest.ToList();
+  var ids=new System.Collections.Generic.HashSet<string>();
+  foreach(var voice in spec.voices){
+   if(!System.Text.RegularExpressions.Regex.IsMatch(voice.id??"",@"\A[0-9a-f]{24}\z")||!ids.Add(voice.id)||voice.id==new string('0',24)||
+    !System.Text.RegularExpressions.Regex.IsMatch(voice.key??"",@"\A[a-z][a-z0-9]{0,19}\z")||string.IsNullOrWhiteSpace(voice.label)||
+    voice.label.Length>48||voice.label.Any(c=>char.IsControl(c)||c=='<'||c=='>'))throw new InvalidDataException("Invalid voice variant");
+   string path="voices/cbv_"+id.ToLowerInvariant()+"_"+voice.key;
+   string audio=path+"_audio.bundle";
+   string key=path+"_voice.bundle";
+   if(rows.Any(r=>r.key==key||r.key==audio))throw new InvalidDataException("Duplicate voice key");
+   if(voice.separateAudio)rows.Add(new Record{key=audio,dependencyKeys=new string[0]});
+   rows.Add(new Record{key=key,dependencyKeys=voice.separateAudio?new[]{audio}:new string[0]});
+  }
+  index.manifest=rows.ToArray();
+ }
+ [Serializable] sealed class Registration {public int version=1;public string id;}
  const string Root="../ServerStage/SPT_Runtime/user/mods/";
  static string Mod(string id){
   var folder="../ServerTemplates/"+id;
-  if(!Directory.Exists(folder))throw new Exception("Add a WTT template under "+folder);
+  if(!Directory.Exists(folder))throw new Exception("Add a role template under "+folder);
   return Path.GetFileName(Directory.GetDirectories(folder).Single());
  }
  public static string AssetPath(string id)=>Root+Mod(id)+"/bundles/"+CharacterAsset.Key(id);
@@ -59,12 +81,13 @@ public static class PackExporter {
   var text=File.ReadAllText(src+"bundles.json");
   var index=JsonUtility.FromJson<Index>(text);
   var key=CharacterAsset.Key(id);
-  if(index.manifest==null||index.manifest.Any(x=>x.key.StartsWith("characterbridge/"))||!Directory.GetFiles(src,"*.dll").Any())throw new Exception("Expected clean WTT template "+id);
+  if(index.manifest==null||index.manifest.Any(x=>x.key.StartsWith("characterbridge/")))throw new Exception("Expected clean role template "+id);
+  IncludeVoices(src,id,index);
   foreach(var row in index.manifest)
    if(row.key.Contains("..")||Path.IsPathRooted(row.key)||!File.Exists(src+"bundles/"+row.key))throw new Exception("Missing host asset "+row.key);
   foreach(var file in Directory.GetFiles(src,"*",SearchOption.AllDirectories)){
    var rel=file.Substring(src.Length).Replace('\\','/');
-   if(rel=="bundles.json")continue;
+   if(rel=="bundles.json"||!Include(id,rel))continue;
    Directory.CreateDirectory(Path.GetDirectoryName(dst+rel));File.Copy(file,dst+rel,true);
   }
   index.manifest=index.manifest.Concat(new[]{new Record{key=key,dependencyKeys=new string[0]},new Record{key=Library.Key(id),dependencyKeys=new string[0]}}).Where(x=>moves!=null||x.key!=Library.Key(id)).ToArray();
@@ -77,9 +100,15 @@ public static class PackExporter {
  public static void Export(CharacterRecipe r,bool modelOnly=false){
   if(!r||EditorApplication.isPlayingOrWillChangePlaymode||EditorApplication.isCompiling)return;
   var name=r.rig.id;
-  string target=EditorUtility.SaveFilePanel("导出 WTT 服务端角色包","",name+(modelOnly?"-ModelOnly":"-WTT"),"zip");
+  string target=EditorUtility.SaveFilePanel("导出独立角色数据包","",name+(modelOnly?"-ModelOnly":"-Server"),"zip");
   if(string.IsNullOrEmpty(target))return;
   if(modelOnly)BuildBridge.ModelOnly();else BuildBridge.Run();WriteZip(name,target,modelOnly);Debug.Log("角色包已生成 "+target);
+ }
+ static bool Include(string id,string rel){
+  if(rel.Contains("..")||rel.Contains(":")||Path.IsPathRooted(rel))throw new InvalidDataException("Bad template path");
+  if(rel.EndsWith(".dll",StringComparison.OrdinalIgnoreCase))return false;
+  return rel=="Voices.json"||rel=="bundles.json"||rel.StartsWith("db/")&&rel.EndsWith(".json")||
+   rel.StartsWith("bundles/")&&rel.EndsWith(".bundle")||rel.EndsWith(".txt")||rel.EndsWith(".md");
  }
  public static void WriteZip(string id,string target,bool modelOnly=false){
   if(!System.Text.RegularExpressions.Regex.IsMatch(id,"^[a-zA-Z0-9]+$"))throw new ArgumentException("ID");
@@ -90,8 +119,14 @@ public static class PackExporter {
    using(var archive=ZipFile.Open(tmp,ZipArchiveMode.Create)){
     foreach(var file in notices)
      using(var stream=archive.CreateEntry(file.Key).Open())stream.Write(file.Value,0,file.Value.Length);
+    string root="SPT_Runtime/user/mods/"+"CharacterBridge.Server/Roles/"+id+"/";
+    {
+     using(var writer=new StreamWriter(archive.CreateEntry(root+"CharacterBridge.Server.json").Open()))
+      writer.Write(JsonUtility.ToJson(new Registration{id=id},true));
+    }
     foreach(var rel in Directory.GetFiles(src,"*",SearchOption.AllDirectories).Select(x=>x.Substring(src.Length).Replace('\\','/')).Concat(new[]{"bundles/"+CharacterAsset.Key(id),"bundles/"+Library.Key(id)})){
-     string entry="SPT_Runtime/user/mods/"+mod+"/"+rel;
+     if(!Include(id,rel))continue;
+     string entry=root+rel;
      if(modelOnly&&rel=="bundles/"+Library.Key(id))continue;
      if(modelOnly&&rel=="bundles.json"){
       var manifest=JsonUtility.FromJson<Index>(File.ReadAllText(dst+rel));
@@ -112,6 +147,6 @@ public static class PackExporter {
  public static void Test(){
   Directory.CreateDirectory("../Research060");
   var id=Path.GetFileNameWithoutExtension(Directory.GetFiles("../Profiles","*.json").Single());
-  WriteZip(id,"../Research060/"+id+"-WTT.zip");ToonPreview.Check();
+  WriteZip(id,"../Research060/"+id+"-Server.zip");ToonPreview.Check();
  }
 }

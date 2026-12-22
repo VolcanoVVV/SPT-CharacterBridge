@@ -5,7 +5,7 @@
  */
 using UnityEngine;
 
-namespace com.volcano.characterbridge.Soft
+namespace CharacterBridge.Soft
 {
     public static class EZSoftBoneUtility
     {

@@ -1,10 +1,10 @@
 #requires -Version 7.0
 [CmdletBinding()]
 param(
- [string]$GameDir=$env:CB_GAME,
- [ValidatePattern('^[A-Za-z][A-Za-z0-9]{1,29}$')][string]$Role='Nova01',
- [ValidateRange(1025,65535)][int]$Port=27943,
- [switch]$KeepTest
+ [Alias('游戏目录')][string]$GameDir=$env:CB_GAME,
+ [ValidatePattern('^[A-Za-z][A-Za-z0-9]{1,29}$')][Alias('角色')][string]$Role='Nova01',
+ [ValidateRange(1025,65535)][Alias('端口')][int]$Port=27943,
+ [Alias('保留测试')][switch]$KeepTest
 )
 $ErrorActionPreference='Stop'
 $src=Join-Path (Resolve-Path -LiteralPath $GameDir).Path SPT_Runtime
@@ -27,8 +27,15 @@ Write-Host "隔离服测试目录 $dest"
 $test="$dest/SPT_Runtime"
 Get-ChildItem -LiteralPath $src -File | Where-Object {$_.Extension -in '.exe','.dll','.json','.pdb'} | Copy-Item -Destination $test
 Copy-Item -LiteralPath "$src/SPT_Data" -Destination $test -Recurse
-Copy-Item -LiteralPath "$src/user/mods/WTT-ServerCommonLib" -Destination "$test/user/mods" -Recurse
+& "$PSScriptRoot/Tools/TestRoleZip.ps1" -Archive $zip -Id $Role
 [IO.Compression.ZipFile]::ExtractToDirectory($zip,$dest)
+$shared="$test/user/mods/CharacterBridge.Server"
+if(Test-Path -LiteralPath "$shared/Roles/$Role/CharacterBridge.Server.json"){
+ $dll="$PSScriptRoot/Stage/SPT_Runtime/user/mods/CharacterBridge.Server/CharacterBridge.Server.dll"
+ if(!(Test-Path -LiteralPath $dll)){$dll="$src/user/mods/CharacterBridge.Server/CharacterBridge.Server.dll"}
+ if(!(Test-Path -LiteralPath $dll)){throw '请先构建或安装共用服务端 CharacterBridge.Server'}
+ Copy-Item -LiteralPath $dll -Destination $shared
+}
 $config="$test/SPT_Data/configs/http.json"
 $c=Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
 $c.ip=$c.backendIp='127.0.0.1'
@@ -59,6 +66,6 @@ if($stamp -and $p.WaitForExit(10000)){
   $proof=[IO.File]::Open("$dest/.cb-verified",'CreateNew','Write','None')
   try{$proof.Write([Text.Encoding]::UTF8.GetBytes("CB1 $id $($stamp.Digest)"))}finally{$proof.Dispose()}
   $result=Invoke-CbCleanup -Project $PSScriptRoot -Id $id -Apply
-  Write-Host "LocalTest $($result.State) $($result.Removed) bytes $($result.Reason)"
+  Write-Host "隔离测试 $($result.State) 已回收 $($result.Removed) 字节 $($result.Reason)"
  }catch{Write-Warning "保留测试副本 $($_.Exception.Message)"}
 }

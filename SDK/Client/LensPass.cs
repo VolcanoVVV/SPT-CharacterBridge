@@ -4,7 +4,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
  internal sealed class LensPass : IDisposable {
   readonly Shader continuous;
   readonly Material skip,resolve;

@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // Motion semantics belong to the host. These values carry no game object IDs
 // or references to the host's inventory, physics, or animation controllers.
 public enum HoldMotion { Shared, Melee, Throwable, Consume, Treat, Reload, Inspect, Interact, World, Released, Firearm, Device, QuickUse }
@@ -221,6 +221,9 @@ public sealed partial class Rig {
   if(!Single)target=FitHeldPose(strength);
   else if(hold==HoldMotion.Melee)target=Vector3.zero;
   else{
+   // Keep elbow space consistent with the shoulder-relative wrist target.
+   // A released support hand must never steer the trigger arm.
+   if(hold==HoldMotion.Reload||hold==HoldMotion.Inspect) poleBlend=heightWeight;
    target=ShoulderDelta(Primary);
    if(hold==HoldMotion.Consume||hold==HoldMotion.Treat||hold==HoldMotion.Device&&site==TreatmentSite.Head)target=BodyDelta(target);
    target*=Mathf.Clamp01(strength);

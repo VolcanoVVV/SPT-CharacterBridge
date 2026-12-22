@@ -262,7 +262,7 @@ for part in ('head','top','bottom','hands'):
    f.write(struct.pack('<4sI',b'CBH1',len(verts)))
    f.write(rest.tobytes())
  print('KIT PART',part,len(verts),len(ts))
-# Generate WTT data from a stable per-project namespace.
+# Generate role data from a stable per-project namespace.
 author=conf.get('namespace','local.characterbridge')
 require(re.fullmatch(r'[a-z][a-z0-9.]{2,64}',author),'namespace')
 prefix=hashlib.sha256((author+'.'+role.lower()).encode()).hexdigest()[:23]
@@ -270,8 +270,8 @@ target=W/'ServerTemplates'/role/('Volcano-'+role)
 for srcfile in (W/'ServerTemplate').rglob('*'):
  if not srcfile.is_file():continue
  rel=srcfile.relative_to(W/'ServerTemplate')
- if rel.parts[0] in ('bin','obj') or srcfile.suffix not in {'.json','.cs','.csproj'}:continue
- out=target/rel.relative_to('Data') if rel.parts[0]=='Data' else W/'Server'/rel
+ if rel.parts[0]!='Data' or srcfile.suffix!='.json':continue
+ out=target/rel.relative_to('Data')
  out=out.with_name(out.name.replace('__RoleID__',role).replace('__roleid__',role.lower()))
  text=srcfile.read_text(encoding='utf-8-sig').replace('__RecordPrefix__',prefix).replace('__RoleGuid__',author+'.'+role.lower()+'.outfit').replace('__RoleID__',role).replace('__roleid__',role.lower())
  if srcfile.suffix=='.json':

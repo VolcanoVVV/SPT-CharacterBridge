@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEngine;
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 [Serializable] public sealed class Emote {
  public DanceProp[] props;
  public int id;

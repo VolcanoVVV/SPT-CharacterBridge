@@ -110,7 +110,7 @@ def publish(archive,dest,slug):
     with zipfile.ZipFile(HERE/'Builder.zip') as builder:
         if index in builder.namelist():
             data=builder.read(index)
-            if hashlib.sha256(data).hexdigest().upper()!='F4AD07CFD7C1758D0651653D65C930F90D86C89F7D3B4E2686DD76F933DAE9CB':
+            if hashlib.sha256(data).hexdigest().upper()!='112ED77109B856C71471A966F7EFE46FC4F0396D83E7FFA59AE46EC34EEC1155':
                 raise ValueError('Builder license manifest')
             notices={index:data}
             for line in data.decode('ascii').splitlines():

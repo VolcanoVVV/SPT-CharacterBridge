@@ -1,11 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <RootNamespace>com.volcano.characterbridge</RootNamespace>
+    <RootNamespace>CharacterBridge</RootNamespace>
     <TargetFramework>netstandard2.1</TargetFramework>
     <LangVersion>latest</LangVersion>
     <GameDir Condition="'$(GameDir)'==''">$(CB_GAME)</GameDir>
     <Managed>$(GameDir)\EscapeFromTarkov_Data\Managed</Managed>
-    <Version>0.8.68.18</Version>
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../VERSION').Trim())</Version>
     <DefineConstants>$(DefineConstants);CB_CLIENT</DefineConstants>
     <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/..'))=/_/Bridge</PathMap>
     <NuGetAudit>false</NuGetAudit>
@@ -13,6 +13,7 @@
   <ItemGroup>
     <Reference Include="Sirenix.Serialization"><HintPath>$(Managed)\Sirenix.Serialization.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Newtonsoft.Json"><HintPath>$(Managed)\Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
+    <ProjectReference Include="../API/CharacterBridge.API.csproj" />
     <Compile Include="../Unity/Assets/Runtime/**/*.cs" />
     <EmbeddedResource Include="Resources/characterbridge-gear.bundle" LogicalName="CharacterBridge.Gear.bundle" />
     <EmbeddedResource Include="Resources/characterbridge-eyes.bundle" LogicalName="CharacterBridge.Eyes.bundle" />
@@ -40,5 +41,6 @@
     <Reference Include="UnityEngine.IMGUIModule"><HintPath>$(Managed)\UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.TextRenderingModule"><HintPath>$(Managed)\UnityEngine.TextRenderingModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.UI"><HintPath>$(Managed)\UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.TextMeshPro"><HintPath>$(Managed)\Unity.TextMeshPro.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 </Project>

@@ -4,7 +4,7 @@ using System.Linq;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEditor;
-using com.volcano.characterbridge;
+using CharacterBridge;
 
 [Serializable] internal sealed class Z30Recipe {
  public int version=3;
@@ -47,7 +47,7 @@ internal static class Z30Bake {
  static float Sat(float v)=>Mathf.Clamp01(v);
  static float Bell(float x)=>Mathf.Exp(-x*x);
  static float Cross(Vector2 a,Vector2 b)=>a.x*b.y-a.y*b.x;
- static Color[] Chart(Mesh mesh,int[] kinds,Vector4 anchor){
+ internal static Color[] Chart(Mesh mesh,int[] kinds,Vector4 anchor){
   var rest=new List<Vector4>();mesh.GetUVs(4,rest);
   if(rest.Count!=mesh.vertexCount||anchor.w<=.0001f)throw new InvalidDataException("Zenless30 需要 UV5 绑定姿态和双眼锚点");
   var hair=new float[Size*Size];
@@ -147,7 +147,9 @@ internal static class Z30Bake {
   var cfg=Z30Recipe.Load(id);cfg.Validate(names);
   var check=new Material(portrait);
   try{
-   bool Version(Material m)=>m.shader.isSupported&&m.GetTag("CBGameShader",false)=="Zenless"&&m.GetTag("CBZenlessShader",false)=="3.0";
+   bool Version(Material m)=>m.shader.isSupported&&m.GetTag("CBGameShader",false)=="Zenless"&&m.GetTag("CBZenlessShader",false)==Z30Compiler.Version(id);
+   var face40=Z30Compiler.FaceEnabled(id)?Z40Recipe.Load(id):null;
+   Require((face40!=null)==(check.GetTag("CBFaceLighting",false)=="1"),"face contract");
    Require(Version(check)&&check.HasProperty("_Z30M"),"Portrait");
    for(int j=0;j<mats.Length;j++){
     var mat=mats[j];var row=cfg.slots[j];
@@ -156,6 +158,7 @@ internal static class Z30Bake {
      var t=mat.GetTexture("_Z30"+key);
      Require(t&&!t.isDataSRGB&&(w==0||t.width==w&&t.height==h),row.name+" "+key);
     }
+    if(face40!=null)Require(mat.GetVector("_Z40Shape")==face40.Shape&&mat.GetVector("_Z40Detail")==face40.Detail,"face tuning");
     Data("M");Data("Caps",64,320);Data("Face",256,256);Data("Eyes",256,1);Data("Lut",256,16);
     if(!string.IsNullOrEmpty(row.n))Data("N");
     if(row.auxMode>0)Data("A");
@@ -171,7 +174,7 @@ internal static class Z30Bake {
   var mats=skin.sharedMaterials;
   var perf=PmxPerformance.Parse(File.ReadAllText(input+"Performance.json"));
   if(mats.Length!=names.Length||skin.sharedMesh.subMeshCount!=mats.Length||
-     mats.Any(m=>!m||!m.HasProperty("_Z30Mix")||m.GetTag("CBZenlessShader",false)!="3.0"))
+     mats.Any(m=>!m||!m.HasProperty("_Z30Mix")||m.GetTag("CBZenlessShader",false)!=Z30Compiler.Version(id)))
    throw new InvalidDataException("Zenless 3.0 着色器与槽位不匹配 "+id);
   var kinds=new int[names.Length];
   foreach(var layer in perf.surfaces)kinds[layer.slot]=layer.kind;
@@ -221,6 +224,8 @@ internal static class Z30Bake {
    t.SetPixels(px);return Save(label,t,true);
   }
   var face=Chart(skin.sharedMesh,kinds,anchor);
+  var face40=Z30Compiler.FaceEnabled(id)?Z40Recipe.Load(id):null;
+  face40?.Bake(face,Size);
   var field=Table(null,"Face",Size,Size,(x,y)=>face[y*Size+x]);
   var pair=string.IsNullOrEmpty(cfg.facePair)?null:Read(cfg.facePair,false,true);
   var caps=Table(cfg.caps,"Caps",64,320,Cap);
@@ -254,6 +259,11 @@ internal static class Z30Bake {
     // Authored RG overrides the old mirrored red channel, never mix both layouts.
     var parameters=mat.GetVector("_CBZenParams");parameters.w=0;mat.SetVector("_CBZenParams",parameters);
     mat.SetTexture("_CBZenSDF",pair);
+   }
+   if(face40!=null){
+    mat.SetVector("_Z40Shape",face40.Shape);
+    mat.SetVector("_Z40Detail",face40.Detail);
+    mat.SetFloat("_Z40Region",kinds[j]);
    }
    Bind("Face",field);Bind("Caps",caps);Bind("Eyes",iris);Bind("Lut",grade);
    mat.SetVector("_Z30Layer",new Vector4(normal?row.normalStrength:0,row.auxMode,pair?1:0,string.IsNullOrEmpty(cfg.iris)?0:1));

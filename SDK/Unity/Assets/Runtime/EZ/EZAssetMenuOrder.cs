@@ -3,7 +3,7 @@
  * Organization:    #ORGANIZATION#
  * Description:     Menu order definitions for EZSoftBone custom assets.
  */
-namespace com.volcano.characterbridge.Soft
+namespace CharacterBridge.Soft
 {
     public enum EZAssetMenuOrder
     {

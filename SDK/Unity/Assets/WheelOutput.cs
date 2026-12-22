@@ -2,7 +2,7 @@ using System;
 using UnityEngine;
 using System.IO;
 using System.Linq;
-using com.volcano.characterbridge;
+using CharacterBridge;
 
 // Offscreen smoke test for the same wheel layout on a hidden desktop.
 public sealed class WheelOutput:WheelPainter {

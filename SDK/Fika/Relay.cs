@@ -7,7 +7,7 @@ using Fika.Core.Networking;
 using Fika.Core.Networking.LiteNetLib;
 using Fika.Core.Networking.LiteNetLib.Utils;
 using UnityEngine;
-namespace com.volcano.characterbridge.FikaSync {
+namespace CharacterBridge.FikaSync {
 public struct ClockV2:INetSerializable {
  public double sent,host;
  public void Serialize(NetDataWriter w){w.Put(sent);w.Put(host);}
@@ -62,9 +62,9 @@ public sealed class DanceRoom {
   return true;
  }
 }
-[BepInPlugin("volcano.characterbridge.fika","Character Bridge Fika","0.8.64")]
+[BepInPlugin("com.volcano.characterbridge.fika","Volcano-CharacterBridge Fika","0.8.64")]
 [BepInDependency("com.fika.core","2.4.2")]
-[BepInDependency("volcano.characterbridge","0.8.64")]
+[BepInDependency("com.volcano.characterbridge","0.8.68.33")]
 public sealed partial class Relay:BaseUnityPlugin {
  IFikaNetworkManager net;
  ClockMap clock=new ClockMap();

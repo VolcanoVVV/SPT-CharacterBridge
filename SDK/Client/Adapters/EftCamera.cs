@@ -2,7 +2,7 @@ using System;
 using UnityEngine;
 using HarmonyLib;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Plugin {
  // Only this boundary knows the EFT scaler types and the propagator callback.
  void HookCameraOutput(){

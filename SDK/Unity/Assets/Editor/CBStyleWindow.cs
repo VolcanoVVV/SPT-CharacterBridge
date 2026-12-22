@@ -105,6 +105,22 @@ public sealed class CBStyleWindow:EditorWindow {
   var v=draft.style;
   var game=CBGameShader.Key(v);
   if(game!=null)EditorGUILayout.LabelField("独立二代模块",game);
+  if(game!=null&&game!="Endfield"){
+   EditorGUI.BeginChangeCheck();
+   if(game=="Neverness")v.nte3=EditorGUILayout.Toggle("异环 3.0（含方向脸影）",v.nte3);
+   bool ownFace=CBFacePriority.Owner(game)==CBFacePriority.Game;
+   if(!v.nte3)v.faceShadow2=EditorGUILayout.Toggle(ownFace?"专属脸影场景适配":"缺少专属时用方向脸影 2.0",v.faceShadow2);
+   if(v.nte3||v.faceShadow2){
+    string route=ownFace?"保留游戏专属脸影。":game=="WutheringWaves"?"鸣潮优先。未启用鸣潮脸影或缺少眼线定位时使用下方参数。":"面部皮肤使用通用方向脸影。";
+    EditorGUILayout.HelpBox(route+(v.sceneLight?" 场景联动提供 Lighting 3.0 与 FaceLighting V1。":" 场景联动已关闭。"),MessageType.Info);
+   }
+   if(!ownFace&&(v.nte3||v.faceShadow2)){
+    v.faceContrast=EditorGUILayout.Slider("脸部暗面强度",v.faceContrast,0,.45f);
+    v.faceSoftness=EditorGUILayout.Slider("阴影过渡宽度",v.faceSoftness,.008f,.12f);
+    EditorGUILayout.HelpBox("使用头部坐标和方向光。主脸可选距离场或双侧 RG。无图时使用柔和法线。",MessageType.Info);
+   }
+   if(EditorGUI.EndChangeCheck())ClearPreview();
+  }
   if(game=="Endfield"){
    EF25Studio.Inspect(v);
    EF50Studio.Inspect(v);
@@ -124,6 +140,8 @@ public sealed class CBStyleWindow:EditorWindow {
   if(game!=null)v.endfield=game=="Endfield";
   v.waveFace=EditorGUILayout.Toggle("鸣潮风格面部光影",v.waveFace);
   if(v.waveFace){
+    if(game!="WutheringWaves"&&(CBFacePriority.Owner(game)==CBFacePriority.Game||v.faceShadow2||v.nte3))
+     EditorGUILayout.HelpBox("此预设已指定脸部皮肤的着色方式。鸣潮选项仅控制单独的眼白。",MessageType.Info);
    EditorGUILayout.HelpBox("只将脸部皮肤设为「脸部」。双眼中点与半眼距从绑定姿势读取，缺眼骨时请用下方四个数指定。",MessageType.Info);
    v.waveAnchor=EditorGUILayout.Vector4Field("双眼中点 XYZ 与半眼距（米）",v.waveAnchor);
    v.waveNose=EditorGUILayout.Slider("鼻尖相对高度",v.waveNose,-1.5f,-.1f);
@@ -175,6 +193,8 @@ public sealed class CBStyleWindow:EditorWindow {
   if(recipe)EditorGUILayout.HelpBox("空贴图槽继承构建材质。新底色未指定暗面时也用作暗面。",MessageType.None);
   item.part=(CBStyleProfile.Part)EditorGUILayout.Popup("部位", (int)item.part,Parts);
   if(v.endfield)item.endfieldRegion=(CBEndfield.Region)EditorGUILayout.EnumPopup("终末地分区",item.endfieldRegion);
+  if((v.faceShadow2||v.nte3)&&CBFacePriority.Owner(game)!=CBFacePriority.Game&&item.part==CBStyleProfile.Part.Face)
+   item.invertFaceField=EditorGUILayout.Toggle("反相脸影灰度",item.invertFaceField);
   if(v.waveFace&&item.part==CBStyleProfile.Part.Eye)
    item.separateSclera=EditorGUILayout.Toggle("独立眼白接收上睑投影",item.separateSclera);
   item.color=Field("底色 · sRGB",item.color);
@@ -281,7 +301,7 @@ public sealed class CBStyleWindow:EditorWindow {
     wavePreview.fov=EditorGUILayout.Slider("垂直视角",wavePreview.fov,8,65);
     wavePreview.headTurn=EditorGUILayout.Slider("头部水平偏转",wavePreview.headTurn,-55,55);
     if(GUILayout.Button("读取本机角色工坊配置"))Run(()=>{
-     string file=EditorUtility.OpenFilePanel("选择 volcano.characterbridge.cfg",Environment.GetEnvironmentVariable("CB_GAME")??"","cfg");
+     string file=EditorUtility.OpenFilePanel("选择 com.volcano.characterbridge.cfg",Environment.GetEnvironmentVariable("CB_GAME")??"","cfg");
      if(string.IsNullOrEmpty(file))return "取消读取";
      wavePreview=CBWave25Preview.Read(file,recipe.rig.id);ClearPreview();return wavePreview.label;
     });

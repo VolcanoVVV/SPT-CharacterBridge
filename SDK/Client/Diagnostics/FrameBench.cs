@@ -5,7 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 
-namespace com.volcano.characterbridge.Diagnostics {
+namespace CharacterBridge.Diagnostics {
  // One sample per game loop, never per camera. GPU samples, if present,
  // are delayed engine telemetry and are only compared in aggregate.
  internal struct FrameSample {

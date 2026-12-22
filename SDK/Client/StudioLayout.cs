@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // Panel space is in IMGUI points, with its origin at the top left.
 internal readonly struct StudioLayout {
  internal const float Width=983,Height=714,MiniWidth=480,MiniHeight=66;
@@ -26,16 +26,22 @@ internal readonly struct StudioLayout {
 // the panel. Both input modules and raw mouse polling can query the same frame.
 internal sealed class StudioPointer {
  int sampled=-1;
- bool captured,held,blocks;
+ bool captured,blocks;
+ int held;
  internal bool TryRead(int frame,out bool result){result=blocks;return frame==sampled;}
- internal void Reset(){sampled=-1;captured=held=blocks=false;}
- internal bool Blocks(int frame,bool inside,bool anyDown,bool pressed,bool released){
+ internal void Reset(){sampled=-1;captured=blocks=false;held=0;}
+ internal static bool Modal(bool allow,bool activePlayer,bool inventory,bool mainMenu)
+  =>!allow||(activePlayer&&!inventory&&!mainMenu);
+ // Each mouse button has its own bit. A new press after a missed Up does not
+ // inherit the old owner. A second button during a drag stays with that drag.
+ internal bool Blocks(int frame,bool inside,int down,int pressed,int released,bool modal){
   if(sampled==frame)return blocks;
   sampled=frame;
-  if(pressed&&!held){captured=inside;held=true;}
-  blocks=held?captured:inside;
-  if(!anyDown&&(released||!pressed))held=false;
-  return blocks;
+  bool continuous=(held&(down|released)&~pressed)!=0;
+  if(modal)captured=true;
+  else if(!continuous)captured=inside;
+  held=down&~released;
+  return blocks=captured;
  }
 }
 }

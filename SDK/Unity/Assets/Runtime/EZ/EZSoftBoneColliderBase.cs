@@ -6,7 +6,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace com.volcano.characterbridge.Soft
+namespace CharacterBridge.Soft
 {
     public abstract class EZSoftBoneColliderBase : MonoBehaviour
     {

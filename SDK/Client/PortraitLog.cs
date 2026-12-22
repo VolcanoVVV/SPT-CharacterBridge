@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Plugin {
  // Keep the previous raid after BepInEx has reset LogOutput.log.
  bool logUnavailable;

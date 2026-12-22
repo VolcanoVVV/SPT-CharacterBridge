@@ -10,7 +10,7 @@ button:disabled{opacity:.4}nav,header{display:flex;gap:10px;flex-wrap:wrap;align
 td:first-child{color:#92b2db}th{font-size:13px;font-weight:500;color:#98b2c8}label{display:inline-flex;gap:9px;align-items:center;margin:5px}textarea{width:100%;min-height:320px;font:14px/1.7 Consolas,monospace}
 .panel{padding:15px;margin:10px 0;border-radius:8px;background:#161e2c}b{color:#8be3d0}a{color:#8be3d0}
 </style><main>
-<small>CHARACTERBRIDGE / PMX　0.8.50</small><h1>角色表演编辑器</h1>
+<small>CharacterBridge / 表演编辑器</small><h1>角色表演编辑器</h1>
 <p>扫描后依次选择工程根目录的 PerformancePlan.json 与 Audit 文件夹里的 Source.json。数据只在本机浏览器内处理。</p>
 <header><label>配方<input type="file" id="plan" accept=".json"></label><label>原件清单<input type="file" id="source" accept=".json"></label><span id="msg">等待选择两份 JSON</span><button id="save" disabled>下载表演配方</button></header>
 <nav></nav><section></section><p>将下载文件保存为工程根目录的 PerformancePlan.json，保留原配方备份。执行「构建角色」和「回读验证」后再更新客户端与服务端。仅重新打包不会重新解析配方。</p>

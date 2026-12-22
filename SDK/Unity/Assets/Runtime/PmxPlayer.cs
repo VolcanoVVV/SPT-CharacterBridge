@@ -4,7 +4,7 @@ using System.Linq;
 using UnityEngine;
 using Object=UnityEngine.Object;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // All mutable state is per visible clone. Restore before the next skeleton update.
 public sealed class PmxPlayer:IDisposable {
  readonly PmxPerformance d;
@@ -64,6 +64,9 @@ public sealed class PmxPlayer:IDisposable {
   eyeOffset=Vector2.Lerp(previousAim,targetAim,Mathf.SmoothStep(0,1,travel/Mathf.Max(.001f,eyeDuration)));
  }
  public float Phase=>clock;
+#if CB_CLIENT
+ internal Rig ExtensionRig;
+#endif
  public PmxPlayer(PmxPerformance data,SkinnedMeshRenderer renderer,Portrait rendererFx){
   d=data;skin=renderer;fx=rendererFx;
   pupil=Array.Find(data.emotions,e=>e.id=="pupil");
@@ -210,8 +213,19 @@ public sealed class PmxPlayer:IDisposable {
    gloss[i]=Vector4.zero;edge[i]=Vector4.one;effects[i]=-1;
   }
   bool change=false;
+#if CB_CLIENT
+  bool customExpression=ExtensionRig!=null&&API.Foundation.HasExpressions(ExtensionRig.P.id);
+  var actor=customExpression?ExtensionRig.ExtensionActor:default;
+#endif
   for(int i=0;i<targets.Length;i++){
-   float a=targets[i];if(a==0)continue;
+   float a=targets[i];
+#if CB_CLIENT
+   if(customExpression){
+    var expression=new API.Expression(d.morphs[i].name,Mathf.Clamp(a,-1,1));
+    if(API.Foundation.Morph(actor,ref expression))a=expression.Weight;
+   }
+#endif
+   if(a==0)continue;
    var m=d.morphs[i];
    if(m.lids!=0)a*=1-Mathf.Max((m.lids&1)!=0?left:0,(m.lids&2)!=0?right:0);
    if(shapes[i]>=0){

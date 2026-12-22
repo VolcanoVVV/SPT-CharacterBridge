@@ -2,7 +2,7 @@ using System;
 using System.Runtime.CompilerServices;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 
 // A single live pool per skinned renderer, shared by all of its cameras.
 // Only the immutable rest graph is shared by instances of the same asset.

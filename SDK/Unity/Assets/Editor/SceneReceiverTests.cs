@@ -3,7 +3,7 @@ using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
-using com.volcano.characterbridge;
+using CharacterBridge;
 using Object=UnityEngine.Object;
 
 // Batch-mode fixture. Run in an empty test project using -executeMethod SceneReceiverTests.Run.

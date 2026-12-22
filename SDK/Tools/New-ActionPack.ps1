@@ -1,9 +1,9 @@
 [CmdletBinding()]
 param(
- [Parameter(Mandatory)][ValidatePattern('^[a-z0-9][a-z0-9_-]{0,47}$')][string]$Pack,
- [string]$Editor=$env:CB_UNITY,
- [string]$GameDir=$env:CB_GAME,
- [switch]$UseBuiltBundle
+ [Parameter(Mandatory)][ValidatePattern('^[a-z0-9][a-z0-9_-]{0,47}$')][Alias('动作包')][string]$Pack,
+ [Alias('编辑器')][string]$Editor=$env:CB_UNITY,
+ [Alias('游戏目录')][string]$GameDir=$env:CB_GAME,
+ [Alias('使用已有资源包')][switch]$UseBuiltBundle
 )
 $ErrorActionPreference='Stop'
 if($Pack -cnotmatch '^[a-z0-9][a-z0-9_-]{0,47}$'){throw '动作包编号使用小写字母、数字、下划线和连字符，首字符为小写字母或数字'}

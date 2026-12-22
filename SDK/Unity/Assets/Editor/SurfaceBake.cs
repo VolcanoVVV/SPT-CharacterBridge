@@ -90,7 +90,7 @@ internal static class SurfaceBake {
    }
   }
  }
- [MenuItem("Tools/CharacterBridge/Environment Lab/Bake selected mesh copy")]
+ [MenuItem("CharacterBridge/环境实验室/烘焙所选网格副本")]
  static void BakeCopy(){
   var m=Selection.activeObject as Mesh;
   if(!m&&Selection.activeGameObject)m=Selection.activeGameObject.GetComponentInChildren<SkinnedMeshRenderer>(true)?.sharedMesh;

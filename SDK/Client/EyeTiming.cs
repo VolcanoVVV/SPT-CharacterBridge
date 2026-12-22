@@ -3,7 +3,7 @@ using System.Linq;
 using BepInEx.Configuration;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Plugin {
  sealed partial class RoleBindings {
   ConfigEntry<float> gazeMin,gazeMax;

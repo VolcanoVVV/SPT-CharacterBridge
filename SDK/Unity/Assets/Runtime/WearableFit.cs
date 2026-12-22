@@ -4,7 +4,7 @@ using System.Linq;
 using UnityEngine;
 using Object=UnityEngine.Object;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // All distances are measured in neutral model space. A live pose must not
 // turn a crouch, shoulder roll or leg lift into a change of clothing size.
 public sealed class WearableFit:IDisposable {

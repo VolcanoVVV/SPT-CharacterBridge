@@ -9,14 +9,20 @@ using UnityEngine;
 internal static class Z30Compiler {
  const string Source="ShaderSources/Games/Zenless/3.0/";
  public static string Recipe(string id)=>"Assets/Recipes/"+id+"/Zenless30.json";
- public static bool Enabled(string id)=>File.Exists(Recipe(id));
- public static string PathFor(string id,string pass)=>"Assets/CBGenerated/Zenless30/"+id+"/"+pass+".shader";
+ public static string FaceRecipe(string id)=>Path.GetDirectoryName(Recipe(id))+"/Zenless40.json";
+ public static bool FaceEnabled(string id)=>File.Exists(FaceRecipe(id));
+ public static string Version(string id)=>FaceEnabled(id)?"4.0":"3.0";
+ public static bool Enabled(string id){
+  if(FaceEnabled(id)&&!File.Exists(Recipe(id)))throw new InvalidDataException("Zenless40 requires Zenless30 material settings "+id);
+  return File.Exists(Recipe(id));
+ }
+ public static string PathFor(string id,string pass)=>(FaceEnabled(id)?"Assets/CBGenerated/Zenless40/":"Assets/CBGenerated/Zenless30/")+id+"/"+pass+".shader";
  static string Once(string text,string from,string to){
   int i=text.IndexOf(from,StringComparison.Ordinal);
   if(i<0||text.LastIndexOf(from,StringComparison.Ordinal)!=i)throw new InvalidDataException("Zenless 3.0 Host1 接口变更 "+from);
   return text.Replace(from,to);
  }
- static string Adapt(string file,string src){
+ internal static string Adapt(string file,string src){
   switch(file){
    case "Palette.cginc":
     // Unity scans includes even in inactive branches. Keep the PMX palette
@@ -55,12 +61,17 @@ internal static class Z30Compiler {
  }
  public static string Generate(string id,string pass,bool write){
   if(!Regex.IsMatch(id,"^[A-Za-z0-9]+$")||(pass!="Toon"&&pass!="Portrait"))throw new InvalidDataException(id);
-  var isolation=new CBShaderIsolation("Zenless",Adapt,zen30:true);
+  bool face=FaceEnabled(id);
+  var isolation=new CBShaderIsolation("Zenless",Adapt,zen30:true,zen40:face,restV2:CBRestStream.Enabled(id),light3:pass=="Portrait"&&face&&File.Exists("Assets/Recipes/"+id+"/Lighting30.enabled"));
   var text=isolation.Template(pass);
   text=Once(text,"Shader \"CharacterBridge/"+pass+"\"","Shader \"CharacterBridge/Role/"+id+"/"+pass+"\"");
   text=Once(text," Properties {"," Properties {\n"+File.ReadAllText(Source+"Properties.txt").TrimEnd());
   text=text.Replace("Tags {\"RenderType\"","Tags {\"CBGameShader\"=\"Zenless\" \"CBZenlessShader\"=\"3.0\" \"RenderType\"")
            .Replace("#pragma target 3.0","#pragma target 3.5");
+  if(face){
+   text=text.Replace("\"CBZenlessShader\"=\"3.0\"","\"CBZenlessShader\"=\"4.0\" \"CBFaceLighting\"=\"1\"");
+   text=Once(text," Properties {"," Properties {\n"+File.ReadAllText("ShaderSources/Games/Zenless/4.0/Properties.txt").TrimEnd());
+  }
   if(pass=="Portrait")text=Once(text,"return keep.xxxx;",
     "if(_Z30Layer.y>1.5)keep*=lerp(.72,1.,_Z30A.Sample(z30_linear_repeat_sampler,i.uv.xy).r);\n    return keep.xxxx;");
   return isolation.Bind(text,write);

@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // World-oriented vectors in metres. Keep the common translation out of
 // small offsets even if a preview rig sits far from the scene origin.
 public static class MotionSpace {

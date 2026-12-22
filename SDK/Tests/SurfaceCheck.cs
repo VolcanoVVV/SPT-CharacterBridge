@@ -1,7 +1,7 @@
 using System;
 using System.Linq;
 using UnityEngine;
-using com.volcano.characterbridge;
+using CharacterBridge;
 using Object=UnityEngine.Object;
 public static class SurfaceCheck {
  public const int N=32,H=13;

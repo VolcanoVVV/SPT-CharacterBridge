@@ -4,7 +4,7 @@ using BepInEx.Configuration;
 using EFT;
 using EFT.HealthSystem;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Plugin {
  AssetBundle eyesBundle;
  void LoadEyes(){
@@ -43,10 +43,10 @@ public sealed partial class Plugin {
    }
    if(layout!=null){
     bool receiver=layout.lids?.Ready==true;
-    if(receiver){
+    if(receiver&&layout.shadow<0){
      const string auto="自动",original="原生目影",shader="Shader 目影",blend="混合目影";
-     var mode=cfg.Bind(key,"shadowMode",shader,new ConfigDescription(
-      "默认使用 Shader。自动优先使用原生层，没有原生层时使用 Shader。原生模式在无独立层时保留原画。混合按比例分配同一浓度，缺少原生层时等同 Shader。",
+     var mode=cfg.Bind(key,"shadowMode",auto,new ConfigDescription(
+      "此角色缺少原生层，自动使用程序目影。选原生目影可关闭补绘。旧 Shader 和混合模式在这里等同自动。",
       new AcceptableValueList<string>(auto,original,shader,blend),Row("目影模式","目影 2.0")));
      void SelectMode()=>eyes.mode=mode.Value==shader?EyeShadowMode.Shader:mode.Value==blend?EyeShadowMode.Hybrid:mode.Value==original?EyeShadowMode.Native:EyeShadowMode.Automatic;
      SelectMode();mode.SettingChanged+=(_,__)=>SelectMode();
@@ -56,7 +56,6 @@ public sealed partial class Plugin {
       var v=color.Value;eyes.shadowColor=new Color(Safe(v.r),Safe(v.g),Safe(v.b),1);
      }
      ReadColor();color.SettingChanged+=(_,__)=>ReadColor();
-     if(layout.shadow>=0)Lid("hybrid","混合中 Shader 比例",.4f,x=>eyes.hybrid=x,"仅在混合模式下生效。0 为原生，1 为程序目影。");
      Lid("cover","覆盖高度",.35f,x=>eyes.coverage=x,"控制从上眼睑向下覆盖的范围。");
      Lid("blur","边缘柔和度",.25f,x=>eyes.softness=x,"越小越接近硬边。");
      Lid("arc","眼睑弧度",.19f,x=>eyes.curve=x,"根据两侧眼角调整弧线。");

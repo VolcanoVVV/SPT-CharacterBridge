@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 // One state per animated clone. Projected distance protects zoomed views.
 // Rendering uses the actual draw camera, never the previous camera's tier.
 public sealed class CharacterDetail {
@@ -15,7 +15,7 @@ public sealed class CharacterDetail {
   const string prefix="Camera_timehascome";
   if(string.IsNullOrEmpty(name)||!name.StartsWith(prefix,System.StringComparison.OrdinalIgnoreCase))return false;
   for(int i=prefix.Length;i<name.Length;i++)if(name[i]<'0'||name[i]>'9')return false;
-  return w>=2&&h>=2&&(w&1)==0&&(h&1)==0&&(long)w*h>2073600;
+  return w>0&&h>0;
  }
  public static float Distance(Camera camera,Vector3 point){
   if(!camera||camera.orthographic)return 0;

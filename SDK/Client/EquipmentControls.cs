@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using BepInEx.Configuration;
 using UnityEngine;
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Plugin {
  sealed partial class RoleBindings {
   public readonly FitValues equipment=new FitValues();

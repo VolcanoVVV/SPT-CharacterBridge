@@ -2,7 +2,7 @@
 
 > 这是起步流程的图文补充。当前版本使用 [角色制作实战](Docs/角色制作实战.md)，包括次级骨保留、私有配方、独立角色扩展与回读验收。
 
-CharacterBridge 0.8.28 · Windows x64 · SPT 4.1.6 / EFT 40743
+[基础框架与扩展指南](Docs/Foundation1.md) · Windows x64 · SPT 4.1.6 / EFT 40743
 
 目标是拿自己的 PMX 做出能在角色界面选择、购买并穿戴的角色。先得到四个原生分件、一个展示包、可回读的预览图和服务端注册记录。随后再处理头发动力学、脸部表情、衣物穿插和专属着色。
 
@@ -16,7 +16,7 @@ CharacterBridge 0.8.28 · Windows x64 · SPT 4.1.6 / EFT 40743
 |模型处理|Blender 5.3，随附 Python、NumPy、mathutils|使用 blender.exe。直接读 PMX，无需在 Blender 安装 MMD 插件|
 |打包|Unity 2022.3.43f1，Windows Standalone，D3D11|安装并激活对应编辑器。脚本运行时关闭占用此项目的编辑器窗口|
 |游戏引用|SPT 4.1.6、EFT 40743、BepInEx、SPT 客户端插件|游戏目录下应同时有 BepInEx、EscapeFromTarkov_Data 和 SPT_Runtime|
-|服务端依赖|WTT-ServerCommonLib 3.0.8|确认 SPT_Runtime/user/mods/WTT-ServerCommonLib/WTT-ServerCommonLib.dll 存在|
+|服务端依赖|CharacterBridge.Server 2.0.0|确认 SPT_Runtime/user/mods/CharacterBridge.Server/CharacterBridge.Server.dll 存在|
 |可选联机|与目标客户端版本一致的 Fika.Core.dll|不传 -FikaDll 时跳过联机扩展|
 
 把完整源码包解压到短路径，例如 D:\ModKit。进入含 Kit.ps1 的文件夹。每次新开 PowerShell 会话先运行下列命令，把路径换成自己的。首次导入 Unity 会建立 Library 缓存，可能需要数分钟。脚本不向正式游戏目录写入。
@@ -29,7 +29,7 @@ $env:CB_BLENDER = 'D:\Blender 5.3\blender.exe'
 $pmx = 'D:\Models\Nova\Nova.pmx'
 $id = 'Nova01'
 dotnet --list-sdks
-Test-Path "$env:CB_GAME\SPT_Runtime\user\mods\WTT-ServerCommonLib\WTT-ServerCommonLib.dll"
+Test-Path "$env:CB_GAME\SPT_Runtime\user\mods\CharacterBridge.Server\CharacterBridge.Server.dll"
 ~~~
 
 - [ ] 确认源模型和贴图可用于计划的用途。保留作者说明和署名。不要把整份工作目录交给其他人。
@@ -100,10 +100,10 @@ morphs 把标准目标名映射到 PMX 顶点表情。默认尝试まばたき�
 |head.meshdata、top.meshdata、bottom.meshdata、hands.meshdata|已转换到游戏绑定姿势的四份宿主网格|
 |Unity/Assets/Sources/Nova01|复制后的贴图和 View.png 色表|
 |Unity/Assets/Recipes/Nova01/Recipe.asset|可编辑的材质、动画、动力学、天气、绑定配方|
-|Server 和 ServerTemplates/Nova01|生成的服务端项目和 WTT 四分件模板|
+|ServerTemplates/Nova01|生成的角色数据和四分件模板|
 |Build/Toon.png、Build/Portrait.png|同一相机、同一姿势的基础层和覆盖层|
-|Build/Nova01-Server.zip|角色注册 DLL、数据库、清单、四个宿主包和展示包|
-|Build/CharacterBridge-Client.zip|客户端 DLL、公共渲染包、动作仓库界面资源|
+|Build/Nova01-Server.zip|角色数据、注册清单、四个宿主包和展示包|
+|独立发布的客户端核心|框架维护者单独提供，勿随角色打包|
 |Build/SHA256.txt|以上两个 ZIP 的散列值|
 
 ### 修改后如何重建
@@ -117,7 +117,7 @@ morphs 把标准目标名映射到 PMX 顶点表情。默认尝试まばたき�
 .\Kit.ps1 -Step Client -FikaDll 'D:\Mods\Fika.Core.dll'
 ~~~
 
-改过 PMX、贴图源、Mapping.json 或 Author 下的转换器应重跑 Build。Build 会重新生成 Server 代码、模板数据、源材质和 Profile。长期维护的注册逻辑应改 ServerTemplate。Repack 从现存中间结果构建并重新编译，不读取 PMX。Client 只产生 DLL，首次安装仍要完成一次 Build。可选联机扩展单独输出在 Build/CharacterBridge.Fika.dll，不自动放进通用客户端 ZIP。
+改过 PMX、贴图源、Mapping.json 或 Author 下的转换器应重跑 Build。Build 会重新生成模板数据、源材质和 Profile。注册逻辑位于 SharedServer，数据模板位于 ServerTemplate/Data。Repack 从现存中间结果构建并重新编译，不读取 PMX。Client 同时编译客户端与独立服务端 DLL，首次安装仍要完成一次 Build。可选联机扩展单独输出在 Build/CharacterBridge.Fika.dll，不自动放进通用客户端 ZIP。
 
 ## 04　怎样把一个模型做成双骨架
 
@@ -225,9 +225,9 @@ RoleControl 同时检查 Toon 和 Portrait 上的属性。浮点值使用 float�
 
 ## 06　服务端注册和游戏内安装
 
-ServerTemplate 是生成器的源模板。Build 会将模板中的示例 ID、GUID、名称、目录和数据库键替换为当前角色，生成 Server/Mod.cs、Server/VolcanoNova01.csproj 及 ServerTemplates/Nova01/Volcano-Nova01。长期修改写回模板，单次调试可改生成目录后 Repack。
+ServerTemplate 是生成器的源模板。Build 会将模板中的示例 ID、GUID、名称、目录和数据库键替换为当前角色，生成 ServerTemplates/Nova01/Volcano-Nova01。长期修改写回模板，单次调试可改生成目录后 Repack。
 
-服务端调用 WTT 的 CustomHeadService 和 CustomClothingService。头部数据库在 db/CustomHeads，下装、上装、双臂和套装在 db/CustomClothing。前缀来自 namespace 加小写 ID 的 SHA-256 前 23 位。不要随意改已发布的 ID。测试服内多个作者若用相同 ID，资源路径也会冲突。
+CharacterBridge.Server 直接向 SPT 注册角色，安装目录为 SPT_Runtime/user/mods/CharacterBridge.Server/Roles/Nova01。随包声音请参考 Docs/Independent.md。头部数据库在 db/CustomHeads，下装、上装、双臂和套装在 db/CustomClothing。前缀来自 namespace 加小写 ID 的 SHA-256 前 23 位。不要随意改已发布的 ID。测试服内多个作者若用相同 ID，资源路径也会冲突。
 
 |末位|含义|
 |---|---|
@@ -242,13 +242,13 @@ ServerTemplate 是生成器的源模板。Build 会将模板中的示例 ID、GU
 .\TestRegistration.ps1 -Role $id -Port 27943
 ~~~
 
-脚本复制运行文件、SPT_Data 和 WTT 到独立 LocalTest 子目录，使用本机回环地址并只启动测试副本，不导入正式存档。确认端口空闲、磁盘空间足够。日志出现 Customizations 6/6, Ragman offers 2/2. 表示六个自定义外观和两个商店报价已注册。完成或超时后脚本停止自己创建的进程。测试目录可能含服务端文件和测试证书，请勿打包。
+脚本复制运行文件、SPT_Data 和独立服务端 到独立 LocalTest 子目录，使用本机回环地址并只启动测试副本，不导入正式存档。确认端口空闲、磁盘空间足够。日志出现 Customizations 6/6, Ragman offers 2/2. 表示六个自定义外观和两个商店报价已注册。完成或超时后脚本停止自己创建的进程。测试目录可能含服务端文件和测试证书，请勿打包。
 
 ### 部署、验收和卸载
 
 - [ ] 关闭客户端和服务端，备份当前存档、同名角色模组、BepInEx/plugins/CharacterBridge。不要将开发工程复制到游戏目录。
-- [ ] 将 Build/Nova01-Server.zip 解压合并到服务端游戏根目录。检查 SPT_Runtime/user/mods/Volcano-Nova01 下直接包含注册 DLL、db、bundles 和 bundles.json。
-- [ ] 将 Build/CharacterBridge-Client.zip 解压合并到客户端游戏根目录。确保 CharacterBridge.dll 只加载一份。已有其他更新版本时先核对兼容性。联机时只在使用 Fika 的客户端按需加装相符扩展。
+- [ ] 将 Build/Nova01-Server.zip 解压合并到服务端游戏根目录。检查 SPT_Runtime/user/mods/CharacterBridge.Server/Roles/Nova01 下包含 CharacterBridge.Server.json、db、bundles 和 bundles.json。
+- [ ] 将 独立发布的客户端核心 解压合并到客户端游戏根目录。确保 CharacterBridge.dll 和 CharacterBridge.API.dll 各只加载一份，共享服务端单独安装。已有其他更新版本时先核对兼容性。联机时只在使用 Fika 的客户端按需加装相符扩展。
 - [ ] 先启动服务器检查注册，再进入游戏选择对应头部，在 Ragman 购买相应上装和下装并穿戴。模板默认两个阵营可选，每件 1 卢布。先确认三件名称相符，再到角色界面看完整模型。
 - [ ] 查看 BepInEx/LogOutput.log 的 Renderer、Bound、Portrait active。分别测试预览、第三人称、第一人称、重新登录和切换其他服装。
 - [ ] 卸载前换回原版头部、上装、下装，退出并备份。移出对应角色目录。其他角色仍在用共享客户端时保留公共文件。
@@ -295,7 +295,7 @@ ServerTemplate 是生成器的源模板。Build 会将模板中的示例 ID、GU
 |粉色或渲染包缺失|公共包是否加载，私有 Shader 名称、寻址路径、RoleSettings 和槽号是否匹配|检查 KIT renderer 与 Shader 编译信息|
 |有颜色但脸暗、覆盖消失|比较 Toon 与 Portrait，检查 ZTest、遮罩、场景深度和采样数|用菜单预览、第一人称、战局相机分别复测|
 |旧模型仍出现|检查部署目录、重复 DLL、清单键、服务器分发记录和缓存 CRC|完全重启两端，核对 SHA256.txt 对应 ZIP|
-|商店只有头或没有套装|检查 WTT 版本、注册前缀、db 名称、套装 ID 和报价|隔离服应报 6/6、2/2|
+|商店只有头或没有套装|检查 CharacterBridge.Server 版本、注册前缀、db 名称、套装 ID 和报价|隔离服应报 6/6、2/2|
 |起步角色抬手过长、袖口裂开|核对 KIT SOURCE LOCK 和 endpoint，检查原始肩、肘和腕点|检查侧面与弯肘，必要时调整源模型权重|
 
 ### 开源版验证

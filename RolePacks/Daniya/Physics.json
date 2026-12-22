@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "controls": [
+    {"id":"gem","group":"项链","name":"宝石配重（克）","min":3,"max":80,"value":14,"description":"末端宝石的模拟质量。质量越大，细绳下端越容易滞后。低档及以上的碰撞质量生效。"},
+    {"id":"link","group":"项链","name":"细绳单节重量（克）","min":0.05,"max":1.5,"value":0.22,"description":"细绳每一节的质量。数值越小，绳身越轻，末端配重越突出。"},
+    {"id":"flex","group":"项链","name":"细绳柔软度","min":0,"max":1,"value":0.84,"percent":true,"description":"提高后相邻绳节能以不同角度摆动。零为整体摆杆，绳长保持不变。"},
+    {"id":"drag","group":"项链","name":"细绳阻尼","min":0.1,"max":2.5,"value":0.77,"description":"降低后余摆更久。提高后更快回稳。"},
+    {"id":"swing","group":"项链","name":"摆动幅度","min":0,"max":2,"value":1,"description":"调节移动惯性和风对项链的作用，零保留重力和衣物接触。"},
+    {"id":"wind","group":"物理","name":"微风强度","min":0,"max":1.5,"value":1,"description":"角色附属骨骼与裙片的随风飘动强度。零关闭风，保留动作惯性。","legacyFile":"local.characterbridge.daniya.cfg","legacySection":"物理","legacyKey":"微风强度"}
+  ]
+}

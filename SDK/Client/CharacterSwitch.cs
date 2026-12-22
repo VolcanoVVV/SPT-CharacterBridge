@@ -9,7 +9,6 @@ using EFT.Customization;
 using EFT.UI;
 using EFT.UI.Screens;
 using EFT.InventoryLogic;
-using BepInEx.Bootstrap;
 using Newtonsoft.Json;
 using SPT.Common.Http;
 using Part=EFT.EBodyModelPart;
@@ -17,7 +16,7 @@ using HarmonyLib;
 using UnityEngine;
 using Controller=EFT.UI.InventoryScreen.InventoryScreenController;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Plugin {
  readonly StudioPanel.Closet outfits=new StudioPanel.Closet();
  InventoryScreen inventory;
@@ -92,8 +91,19 @@ public sealed partial class Plugin {
  static readonly FieldInfo pendingSuits=AccessTools.Field(typeof(InventoryScreen),"_equippedSuites"),
   oldSuit=AccessTools.Field(typeof(InventoryScreen),"_oldCustomization"),
   tabsField=AccessTools.Field(typeof(InventoryScreen),"_tabs");
+ // Resolve only names owned by Voice V1. Other packs continue through the game.
+ static bool ResolveVoice(string __0,ref string __result){
+  if(__0==null||!__0.StartsWith("cbv_",StringComparison.Ordinal)||!System.Text.RegularExpressions.Regex.IsMatch(__0,@"\Acbv_[a-z][a-z0-9]{1,29}_[a-z][a-z0-9]{0,19}\z"))return true;
+  string key="voices/"+__0+"_voice.bundle";
+  if(!SptContent.Index.TryGet(key,out _))return true;
+  __result=key;
+  return false;
+ }
  void HookOutfits(){
+  hooks.Patch(AccessTools.DeclaredMethod(typeof(InGameBundles),"TakePhrasePath",new[]{typeof(string)}),
+   prefix:new HarmonyMethod(typeof(Plugin),nameof(ResolveVoice)));
   outfits.refresh=RefreshOutfits;
+  outfits.voices=id=>{if(!outfits.busy)_=SelectVoice(id);};
   outfits.apply=id=>{if(!outfits.busy){requestedOutfit=id;outfits.busy=true;}};
   hooks.Patch(AccessTools.DeclaredMethod(typeof(InventoryScreen),"Show",new[]{typeof(Controller)}),
    postfix:new HarmonyMethod(typeof(Plugin),nameof(InventoryShown)));
@@ -147,6 +157,7 @@ public sealed partial class Plugin {
   nextOutfitList=Time.unscaledTime+1;
   try{
    string block=lastOutfitBlock=OutfitBlock();
+   if(voiceProfile!=CurrentSession()?.Profile||block!=null){voiceProfile=null;outfits.sounds.Clear();outfits.voiceMessage=block??"请刷新语音列表";}
    listedSession=CurrentSession();listedProfile=listedSession?.Profile;
    var issues=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
    var list=block==null?FindSuits(listedProfile,issues):null;
@@ -157,16 +168,13 @@ public sealed partial class Plugin {
     list?.TryGetValue(p.id,out suit);
     outfits.rows.Add(new StudioPanel.Closet.Entry{id=p.id,label=p.art.role?.label??p.id,
      current=suit!=null&&suit.Matches(listedProfile.Customization),
-     reason=block!=null?"暂不可切换":suit!=null?HeadBlock(listedProfile,suit):issues.TryGetValue(p.id,out var issue)?issue:"等待外观加载"});
+     reason=block!=null?"暂不可切换":suit!=null?null:issues.TryGetValue(p.id,out var issue)?issue:"等待外观加载"});
    }
    outfits.message=block??"选择后自动保存并刷新预览";
   }catch(Exception e){outfits.rows.Clear();outfits.message="读取外观失败，请刷新列表";Note(e);}
  }
  string checkedPage,switchMessage;
  float nextCheck,messageUntil;
- string HeadBlock(EFT.Profile profile,OutfitCatalog.CompleteSuit set)=>
-  profile.Customization[Part.Head]!=set.head.Id&&!outfits.nativeHead.Value&&!Chainloader.PluginInfos.ContainsKey("com.HeadVoiceSelector.Core")
-   ?"缺少 WTT 换头组件":null;
  StudioPanel.Closet.Entry UniqueRole(string label){
   var matches=outfits.rows.Where(row=>row.label==label).Take(2).ToArray();
   return matches.Length==1?matches[0]:null;
@@ -196,35 +204,62 @@ public sealed partial class Plugin {
   panel.CanSwitch=false;panel.SwitchText="切换中…";
   outfits.apply(row.id);
  }
- static async Task SaveHead(MongoID head){
-  var json=JsonConvert.SerializeObject(new {Data=head.ToString()});
-  var response=await RequestHandler.PostJsonAsync("/WTT/WTTChangeHead",json);
-  if(!OutfitPolicy.HeadSaved(response))throw new InvalidOperationException("WTT 未确认换头");
+ static Task<string> Workshop(EFT.Profile profile,string action,string value)=>
+  RequestHandler.PostJsonAsync("/characterbridge/v1/workshop",JsonConvert.SerializeObject(new {Action=action,Value=value,Profile=profile.Id.ToString()}));
+ sealed class VoicePage {
+  public string current {get;set;}
+  public List<VoiceRow> voices {get;set;}
  }
- async Task SaveOutfit(IEftSession session,OutfitCatalog.CompleteSuit set,int generation){
+ sealed class VoiceRow {
+  public string id {get;set;}
+  public string name {get;set;}
+ }
+ EFT.Profile voiceProfile;
+ async Task SelectVoice(string id){
+  if(outfits.busy)return;
+  outfits.busy=true;
+  try{
+   var session=CurrentSession();
+   var profile=session?.Profile;
+   var block=OutfitBlock();
+   if(id==null){outfits.sounds.Clear();voiceProfile=null;}
+   if(block!=null||profile==null){outfits.voiceMessage=block??"请先进入主菜单";return;}
+   var current=profile.Customization;
+   bool Same()=>this&&isActiveAndEnabled&&session==CurrentSession()&&session.Profile==profile&&ReferenceEquals(profile.Customization,current);
+   if(id==null){
+    outfits.voiceMessage="正在读取可用语音…";
+    var page=JsonConvert.DeserializeObject<VoicePage>(await Workshop(profile,"list",""));
+    if(!Same()||page?.voices==null)throw new InvalidOperationException("无法取得语音列表");
+    foreach(var voice in page.voices)
+     outfits.sounds.Add(new StudioPanel.Closet.Entry{id=voice.id,label=voice.name,current=voice.id==page.current});
+    voiceProfile=profile;
+    outfits.voiceMessage="可用语音按当前 PMC 阵营筛选";
+    return;
+   }
+   if(profile!=voiceProfile||!outfits.sounds.Any(v=>v.id==id&&!v.current)){outfits.voiceMessage="请刷新语音列表";return;}
+   outfits.voiceMessage="正在保存语音…";
+   var response=await Workshop(profile,"voice",id);
+   if(response?.Trim()!="OK"||!Same())throw new InvalidOperationException("语音保存未确认");
+   var selected=new MongoID(id);
+   current[Part.Voice]=selected;
+   if(HasInventory&&lobby.Profile==profile&&oldSuit.GetValue(inventory) is IDictionary<Part,MongoID> old)old[Part.Voice]=selected;
+   foreach(var row in outfits.sounds)row.current=row.id==id;
+   outfits.voiceMessage="已保存，新建角色实例后生效（可进下一局验证）";
+  }catch(Exception e){
+   outfits.sounds.Clear();voiceProfile=null;
+   outfits.voiceMessage="语音请求未确认，请检查独立服务端并刷新";
+   if(this)Note(e);
+  }finally{outfits.busy=false;}
+ }
+ async Task SaveOutfit(string id,IEftSession session,OutfitCatalog.CompleteSuit set,int generation){
   var profile=session.Profile;
   var current=profile.Customization;
   var before=new BodyCustomization(current);
   bool SameProfile()=>CurrentSession()==session&&session.Profile==profile&&ReferenceEquals(profile.Customization,current);
   bool Unchanged()=>SameProfile()&&before.All(kv=>current.TryGetValue(kv.Key,out var item)&&item.Equals(kv.Value))&&before.Count==current.Count;
-  bool headChanged=before[Part.Head]!=set.head.Id;
-  bool native=headChanged&&outfits.nativeHead.Value;
-  var changes=new List<AvailableCustomization>();
-  if(native)changes.Add(new AvailableCustomization(set.head.Id,ECustomizationType.Head));
-  if(before[Part.Body]!=set.upper.Body||before[Part.Hands]!=set.upper.Hands)
-   changes.Add(new AvailableCustomization(set.upper.Id,ECustomizationType.Suite,ECustomizationSource.UnlockedInGame));
-  if(before[Part.Feet]!=set.lower.Feet)
-   changes.Add(new AvailableCustomization(set.lower.Id,ECustomizationType.Suite,ECustomizationSource.UnlockedInGame));
-  async Task SaveChanges(){
-   var result=await session.ApplyCustomization(changes);
-   if(result==null||result.Failed)throw new InvalidOperationException("服装保存失败");
-  }
-  await OutfitPolicy.Commit(
-   headChanged&&!native?()=>SaveHead(set.head.Id):null,
-   changes.Count!=0?SaveChanges:null,
-   ()=>this&&isActiveAndEnabled&&generation==menuGeneration&&Unchanged()&&OutfitBlock()==null,
-   ()=>SameProfile()&&current[Part.Head]==before[Part.Head],
-   ()=>SaveHead(before[Part.Head]));
+  if(generation!=menuGeneration||!Unchanged()||OutfitBlock()!=null)throw new InvalidOperationException("当前外观已改变");
+  var response=await Workshop(profile,"outfit",id);
+  if(response?.Trim()!="OK")throw new InvalidOperationException("独立服务端未确认换装");
   // A manual try-on can start while the request is in flight. ApplyOutfit
   // replays its pending suits over the newly saved baseline.
   bool pendingTryOn=HasInventory&&lobby.Profile==profile&&
@@ -260,10 +295,8 @@ public sealed partial class Plugin {
    if(!set.Matches(target)){message="套装数据不完整";return;}
    var previous=profile.Customization;
    if(!set.Matches(previous)){
-    message=HeadBlock(profile,set);
-    if(message!=null)return;
     outfits.message="正在保存整套外观…";
-    await SaveOutfit(session,set,generation);
+    await SaveOutfit(id,session,set,generation);
     if(!this||CurrentSession()!=session||session.Profile!=profile||!ReferenceEquals(previous,profile.Customization)){
      message="档案已变更，请重新加载核对";return;
     }

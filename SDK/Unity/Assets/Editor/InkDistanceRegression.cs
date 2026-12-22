@@ -1,5 +1,5 @@
 using System;
-using com.volcano.characterbridge;
+using CharacterBridge;
 using UnityEngine;
 using UnityEditor;
 using System.IO;
@@ -23,7 +23,10 @@ public static class InkDistanceRegression {
     Portrait.SetInkDistance(false);
     using(var replay=new Portrait.WavePreviewState()){
      Read("刘海透眼强度 = 0.1");
-     Near(G(.2f),1.22f,"old config");Near(G(2),1,"start");Near(G(7),.5f,"middle");Near(G(14),0,"end");
+     // The close plateau ends at 4.5% of start. The square-root ramp
+     // already applies at 20 cm with the default two-metre transition.
+     Near(G(.08f),1.22f,"old config");Near(G(.2f),1.188071f,"close ramp");
+     Near(G(2),1,"start");Near(G(7),.5f,"middle");Near(G(14),0,"end");
      c.transform.SetPositionAndRotation(new Vector3(26,31,47),Quaternion.Euler(19,35,-8));
      Near(G(7),.5f,"camera movement");
      for(int i=1;i<=300;i++)if(G(i*.05f)>G((i-1)*.05f)+.0001f)throw new Exception("nonmonotone");

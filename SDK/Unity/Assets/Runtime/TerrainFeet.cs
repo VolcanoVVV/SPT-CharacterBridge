@@ -1,7 +1,27 @@
 using System;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
+// One sample per presented actor pose, never per camera. Measure controller
+// travel, not a bobbing hip. Hysteresis tolerates repeated network positions.
+internal struct WalkState {
+ Vector3 last;
+ bool sampled;
+ float grace,weight;
+ internal float Advance(Vector3 position,float dt,bool sprint,bool grounded){
+  var delta=position-last;
+  last=position;
+  if(!sampled||dt>.15f||dt<0||delta.sqrMagnitude>.75f*.75f){
+   sampled=true;grace=weight=0;return 0;
+  }
+  if(dt==0)return Mathf.SmoothStep(0,1,weight);
+  float threshold=.1f*dt;
+  if(grounded&&!sprint&&delta.x*delta.x+delta.z*delta.z>threshold*threshold)grace=.075f;
+  else grace=sprint?0:Mathf.Max(0,grace-dt);
+  weight=Mathf.MoveTowards(weight,grace>0?1:0,dt*(grace>0?12:8));
+  return Mathf.SmoothStep(0,1,weight);
+ }
+}
 // Final visual pass after host retargeting and any optional action. Targets and
 // bone lengths always come from FK. Only the ground estimates and pole directions persist.
 public sealed partial class ActionGrounding {
@@ -141,9 +161,17 @@ public sealed partial class ActionGrounding {
   foot.Accept(plane,hit.normal,origin,dt,fullBody);
   return true;
  }
- public void Plant(float dt,int mask,Transform actor,bool grounded){
+ // A running stride has a flight phase even when the controller is grounded.
+ // An airborne ankle must not lower the torso or pin the other ankle.
+ float stride;
+ public void Plant(float dt,int mask,Transform actor,bool grounded)=>Plant(dt,mask,actor,grounded,false);
+ public void Plant(float dt,int mask,Transform actor,bool grounded,bool sprint){
+  Plant(dt,mask,actor,grounded,sprint,0);
+ }
+ internal void Plant(float dt,int mask,Transform actor,bool grounded,bool sprint,float walk){
   if(feet==null)return;
   dt=Mathf.Clamp(dt,.0001f,.2f);
+  stride=fullBody||!grounded||mask==0?0:Mathf.MoveTowards(stride,sprint?1:0,dt*(sprint?14:8));
   if(!grounded||mask==0){
    foreach(var f in feet)f.Reset();
    return;
@@ -171,6 +199,11 @@ public sealed partial class ActionGrounding {
   // Preserve host torso placement for ordinary movement. Lower it only
   // when the supporting leg cannot reach. Full-body clips supply their own pose.
   float pelvis=fullBody?ground-baseY:0;
+  float level=1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.012f,.09f,Mathf.Abs(feet[0].floor-feet[1].floor)));
+  // Ordinary walking on one plane must not let a swinging foot move
+  // the torso. Keep independent stair, slope and authored clip handling.
+  float walking=fullBody?0:Mathf.Clamp01(walk);
+  float release=Mathf.Max(stride,walking)*level*Mathf.InverseLerp(.95f,.998f,Mathf.Min(feet[0].normal.y,feet[1].normal.y));
   for(int i=0;i<2;i++){
    var f=feet[i];
    float lift=f.sole-lowest;
@@ -185,12 +218,23 @@ public sealed partial class ActionGrounding {
    f.ankle.rotation=f.facing;
    float y=PlaneLow(i,scale,f.normal);
    f.ankle.rotation=old;
-   f.goal=f.ankle.position+Vector3.up*(f.floor+air-y);
+   float correction=f.floor+air-y;
+   if(correction<0)correction*=1-release;
+   else if(walking>0){
+    // Only push this sole out of the ground. Never copy the penetration
+    // of its partner to the airborne ankle.
+    correction=Mathf.Lerp(correction,Mathf.Max(0,f.floor-y),walking*level);
+   }
+   f.goal=f.ankle.position+Vector3.up*correction;
    f.upper=Vector3.Distance(f.hip.position,f.knee.position);
    f.lower=Vector3.Distance(f.knee.position,f.ankle.position);
-   pelvis=Mathf.Min(pelvis,f.ReachLimit());
+   float limit=f.ReachLimit();
+   if(!fullBody&&limit<0)limit*=1-Mathf.Max(stride,walking)*(1-contact);
+   pelvis=Mathf.Min(pelvis,limit);
   }
-  model.position+=Vector3.up*Mathf.Clamp(pelvis,-.38f,.36f);
+  // Let the host own the running pelvis on a single level surface. The
+  // leg solver can still lift a penetrating foot up onto that surface.
+  model.position+=Vector3.up*(Mathf.Clamp(pelvis,-.38f,.36f)*(1-release));
   foreach(var foot in feet)if((foot.ankle.position-foot.goal).sqrMagnitude>1e-9f||Quaternion.Angle(foot.facing,foot.ankle.rotation)>.01f)foot.Solve(dt);
  }
 }

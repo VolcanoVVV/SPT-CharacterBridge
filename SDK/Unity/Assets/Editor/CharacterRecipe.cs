@@ -4,7 +4,7 @@ using System.Linq;
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
-using com.volcano.characterbridge;
+using CharacterBridge;
 
 [CreateAssetMenu(menuName="CharacterBridge/角色配方")]
 public sealed class CharacterRecipe:ScriptableObject {

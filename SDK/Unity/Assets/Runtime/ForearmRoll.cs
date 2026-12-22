@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Rig {
  // Standard PMX wrist twist: one full-roll joint followed by the three
  // append joints. They are siblings of the palm, not links in the IK chain.

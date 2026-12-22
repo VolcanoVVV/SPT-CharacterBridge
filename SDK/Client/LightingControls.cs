@@ -1,7 +1,7 @@
 using System;
 using BepInEx.Configuration;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Plugin {
  sealed partial class RoleBindings {
  public static Action BindLighting(ConfigFile file){
@@ -23,6 +23,12 @@ public sealed partial class Plugin {
    update(entry.Value);
    entry.SettingChanged+=(_,__)=>update(entry.Value);
   }
+  const string weather="环境响应";
+  Knob(weather,"角色雾化",1,0,2,"仅影响已接入环境接口的合成材质。地图已有全屏雾时可降低或归零。",v=>Portrait.FogGain=v);
+  Knob(weather,"积雪强度",1,0,2,"按降雪、屋顶与温度计算角色表面积雪。",v=>Portrait.SnowGain=v);
+  Knob(weather,"远景响应",1,0,1,"控制远处角色的色彩收敛，保持原始可见距离。",v=>Portrait.FarGain=v);
+  Knob(weather,"远景起点",15,0,35,"开始减少远景细节的距离，单位米。",v=>Portrait.FarStart=v);
+  Knob(weather,"远景终点",65,36,100,"远景混合达到最大值的距离，单位米。",v=>Portrait.FarEnd=v);
   Knob(mode,"过渡时间",rig.transition,0,2,"室内外切换的平滑时间常数，单位秒。0 即时响应。",v=>rig.transition=v);
   Knob(mode,"屋顶遮光",rig.roof,0,1,"遮挡对天光和室内外判定的影响。林荫下太暗可适当降低。",v=>rig.roof=v);
   Knob(studio,"预览曝光",rig.studioGain,.6f,1.6f,"独立调整仓库、菜单和装备预览。1 保持基础曝光。",v=>rig.studioGain=v);
@@ -40,6 +46,14 @@ public sealed partial class Plugin {
   Knob(shade,"暗处曝光",rig.shadeGain,.5f,1.5f,"室内与夜间的曝光倍率，1 保留原曝光。",v=>rig.shadeGain=v);
   Knob(shade,"暗部反射",rig.bounce,0,.35f,"给暗处保留少量细节，0 关闭补偿。",v=>rig.bounce=v);
   Knob(shade,"灯光倍率",rig.lights,0,2,"作用于原有局部灯光强度。保留点光源和聚光灯的颜色。",v=>rig.lights=v);
+  const string section="Lighting 3.0";
+  var adaptive=Bind(section,"自适应光照",true,"仅对声明 CBLighting 3 的角色启用，关闭可使用原场景响应。");
+  var meter=Bind(section,"画面测光",true,"近距离室内使用异步低分辨率测光，仅保留亮度统计。关闭时继续使用探针、日照和局部灯。");
+  rig.adaptive=adaptive.Value;rig.screenMeter=meter.Value;
+  adaptive.SettingChanged+=(_,__)=>rig.adaptive=adaptive.Value;
+  meter.SettingChanged+=(_,__)=>rig.screenMeter=meter.Value;
+  Knob(section,"自适应强度",rig.adaptation,0,1,"调整暗场响应，0 完全恢复原路径。",v=>rig.adaptation=v);
+  Knob(section,"间接光权重",rig.indirect,0,1,"控制漫反射探针与室内画面采样。",v=>rig.indirect=v);
   return Apply;
  }
 }

@@ -3,31 +3,45 @@ using System.Reflection;
 using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using EFT.UI;
+using EFT.UI.Screens;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Plugin {
  ConfigEntry<KeyboardShortcut> studioKey;
  ConfigEntry<float> studioAlpha,studioScale;
  StudioPanel panel;
  bool requestPanel,panelCursor,priorVisible;
  readonly StudioPointer studioPointer=new StudioPointer();
+ readonly StudioHits studioHits=new StudioHits();
  // The menu event system can still handle drags outside the workbench.
  // Gameplay commands and axes stay blocked by CaptureWheel throughout.
  bool PanelOwnsPointer(){
   if(!panelCursor||panel==null||!Application.isFocused)return true;
   if(studioPointer.TryRead(Time.frameCount,out bool taken))return taken;
   var actor=Local;
-  bool modal=!panel.AllowBackground||actor&&Alive(actor)&&!actor.IsInventoryOpened;
+  var screen=EftScreenManager.Instance?.CurrentBaseScreenController;
+  bool menu=screen!=null&&!screen.Closed&&screen.ScreenType==EEftScreenType.MainMenu&&
+            !(screen is MenuScreen.RaidMainMenuScreenController);
+  bool modal=StudioPointer.Modal(panel.AllowBackground,actor&&Alive(actor),actor&&actor.IsInventoryOpened,menu);
+  int held=0,pressed=0,released=0;
+  for(int i=0;i<3;i++){
+   if(Input.GetMouseButton(i))held|=1<<i;
+   if(Input.GetMouseButtonDown(i))pressed|=1<<i;
+   if(Input.GetMouseButtonUp(i))released|=1<<i;
+  }
+  // IMGUI can miss a mouse-up when the game swallows it or changes focus.
+  if(panel.Capturing&&((pressed&1)!=0||((held|released)&1)==0))panel.EndPointerDrag();
   Vector2 mouse=Input.mousePosition;mouse.y=Screen.height-mouse.y;
-  bool inside=modal||panel.Capturing||panel.Contains(mouse);
-  return studioPointer.Blocks(Time.frameCount,inside,
-   Input.GetMouseButton(0)||Input.GetMouseButton(1)||Input.GetMouseButton(2),
-   Input.GetMouseButtonDown(0)||Input.GetMouseButtonDown(1)||Input.GetMouseButtonDown(2),
-   Input.GetMouseButtonUp(0)||Input.GetMouseButtonUp(1)||Input.GetMouseButtonUp(2));
+  return studioPointer.Blocks(Time.frameCount,panel.Capturing||panel.Contains(mouse),held,pressed,released,modal);
  }
- // Raw-input menu rotators commonly consult EventSystem before starting a drag.
- static void PanelHover(int __0,ref bool __result){
-  if(!__result&&__0==-1&&owner&&owner.panelCursor&&owner.PanelOwnsPointer())__result=true;
+ static void PanelHover(EventSystem __instance,int __0,ref bool __result){
+  if(__0!=-1||!owner||!owner.panelCursor)return;
+  if(owner.PanelOwnsPointer()){__result=true;return;}
+  if(!Input.GetMouseButtonDown(0)||__instance!=EventSystem.current)return;
+  try{__result=owner.studioHits.OnPress(__instance,Input.mousePosition,__result);}
+  catch(Exception ex){owner.Note(ex);}
  }
  CursorLockMode priorLock;
  Func<bool> configShown;

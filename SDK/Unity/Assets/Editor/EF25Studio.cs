@@ -7,7 +7,7 @@ using UnityEngine;
 using Look=CBStyleProfile.Look;
 using Slot=CBStyleProfile.Slot;
 using Region=CBEndfield.Region;
-using com.volcano.characterbridge;
+using CharacterBridge;
 
 // Authoring adapter. Data maps are linear and independent from the painted maps.
 public static class EF25Studio {

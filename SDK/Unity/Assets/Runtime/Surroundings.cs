@@ -1,7 +1,7 @@
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Portrait {
  static float environmentMix,localMix,contactMix;
  static int environmentMask;
@@ -36,10 +36,21 @@ public sealed partial class Portrait {
   }
 #endif
   public bool Relight{get;private set;}
+  public bool V3;
+  public bool CanMeter=>V3&&(native||lighting.legacy)&&(lastSample<0||cover>.01f||targetCover>.01f);
+  public string Role;
+  Adaptation adaptation;
   public bool Inline,OptOut,DaySky,NativeVisibility;
   public float InkExposure{get;private set;}=1;
   public Vector3 SkyAxis{get;private set;}
   public int Selected{get;private set;}
+  public bool SoftFace{get;private set;}
+  Vector4 sceneTop,sceneBase,faceTop,faceBase;
+  public void FacePass(CommandBuffer cb,bool face){
+   sources.BindFaceLight(cb,face);
+   cb.SetGlobalVector(AmbientTop,face?faceTop:sceneTop);
+   cb.SetGlobalVector(AmbientBase,face?faceBase:sceneBase);
+  }
   public Surroundings(Profile p,SkinnedMeshRenderer skin,bool host,bool native,bool acceptsEnvironment,bool useEF30=false){
    if(useEF30)ef30=new EF30Frame(skin);
    this.native=native;environment=acceptsEnvironment;
@@ -75,9 +86,13 @@ public sealed partial class Portrait {
   float cachedGain=1,lastSample=-1,cover,blocked,day,targetCover,targetBlocked,enclosure,targetEnclosure;
   Vector3 previous;
   public bool Studio{get;private set;}
+  public float RoofWeight{get;private set;}
+  public float EnclosureWeight{get;private set;}
   public float ShadowWeight{get;private set;}=1;
-  public void Reset(){next=lastSample=-1;lamp=null;sources.Reset();}
+  public void Reset(){adaptation?.Reset();next=lastSample=-1;lamp=null;sources.Reset();}
   public static void Clear(CommandBuffer cb){
+   cb.SetGlobalVector(Light3,Vector4.zero);
+   cb.SetGlobalVector(Tint3,Vector4.zero);
    cb.SetGlobalVector(Sky,Vector4.zero);
    cb.SetGlobalVector(State,Vector4.zero);
    cb.SetGlobalFloat(Visibility,0);
@@ -123,13 +138,18 @@ public sealed partial class Portrait {
    if(Blocked(origin,new Vector3(0,.045f,-1),26))walls++;
    return Mathf.InverseLerp(.65f,1,roof)*walls*.25f;
   }
-  public void Write(CommandBuffer cb,Surface s,ActorShadows shadows,Camera camera,bool night){
-   Clear(cb);optic=EyeLight.Studio;InkExposure=1;
-   Relight=false;Selected=0;ShadowWeight=1;SkyAxis=Vector3.zero;
+  public void Write(CommandBuffer cb,Surface s,ActorShadows shadows,Camera camera,bool night,float meter){
+   RoofWeight=EnclosureWeight=0;
+   Clear(cb);FaceLighting.Clear(cb);optic=EyeLight.Studio;InkExposure=1;
+   SoftFace=false;Relight=false;Selected=0;ShadowWeight=1;SkyAxis=Vector3.zero;
    var setup=lighting;
    bool active=setup!=null&&(native||setup.legacy);
    bool upgraded=!OptOut&&active&&setup.sceneResponse&&(Inline||receiver);
    Studio=active&&s.preview;
+   bool adapt=!CompareV2&&V3&&upgraded&&!night&&setup.adaptive&&setup.adaptation>0;
+   if(!adapt)adaptation?.Reset();
+   var report=new LightReport{id=Role,camera=camera,hdr=camera.allowHDR,preview=s.preview,distance=s.distance,
+     path=s.preview?"Preview":night?"NV":adapt?"3.0":V3?"2.0 (A/B)":"Legacy",meter=-1};
    // The portrait is still composited out to 80 m. Fading its light to
    // identity at 49 m makes a dark character brighten with distance.
    float mix=upgraded?environmentMix:environmentMix*(1-CharacterDetail.Fade(s.distance,24,49));
@@ -140,6 +160,10 @@ public sealed partial class Portrait {
      Rig(cb,s,setup.StudioAxis(camera),setup.studioGain,setup.fill,setup.key,setup.rim);
      ShadowWeight=setup.shadow;
     }else LegacyGain(s,1);
+    s.face?.Invalidate();
+    report.gain=Studio?(native?setup.studioGain:Gain):1;
+    if(!s.preview)report.path="Scene off";
+    ObserveLight?.Invoke(report);
     Reset();
     return;
    }
@@ -260,8 +284,44 @@ public sealed partial class Portrait {
       }
      }
     }
+    RoofWeight=cover;EnclosureWeight=enclosure;
+    report.mix=mix;report.count=Selected;report.cover=cover;report.blocked=blocked;report.enclosure=enclosure;
+    report.sky=top.grayscale;report.sun=intensity*directPaint.grayscale;
+    report.gain=native?Mathf.Lerp(1,Mathf.Lerp(setup.shadeGain,setup.dayGain,open),mix):Gain;
+    if(adapt){
+     adaptation??=new Adaptation();
+     float room=cover*(.65f+.35f*enclosure);
+     var bounce=sources.Bounce(Selected,center);
+     adaptation.Write(cb,s,setup,center,Color.Lerp(top,bottom,.4f),bounce,report.sun,room,
+      diffuseSky.grayscale*LightingRig.SkyAccess(cover,enclosure,setup.roof)*setup.sky,meter,now,dt,reset,ref report);
+    }
+    ObserveLight?.Invoke(report);
     if(Inline&&minimum>0&&(DaySky||!native||NativeVisibility))
      InkExposure=Mathf.Lerp(minimum,1,Mathf.SmoothStep(0,1,Mathf.InverseLerp(.025f,.18f,eyeLux)));
+    if(adapt)InkExposure=Mathf.Max(InkExposure,adaptation.level*setup.adaptation);
+    if(s.face!=null){
+     var origin=s.eyeL&&s.eyeR?(s.eyeL.position+s.eyeR.position)*.5f:s.head?s.head.position:center;
+     var sunRGB=(Vector3)Paint(directPaint,1)*Mathf.Clamp01(intensity);
+     sources.MeasureFace(s.face,origin,Selected,key,sunRGB,cb,dt,reset,setup.transition,night);
+    }
+    if(s.faceLight!=null&&s.head&&!night&&Selected>0){
+     float amount=1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.08f,.48f,intensity+open));
+     var energy=sources.FaceIrradiance(s,Selected,amount);
+     if(energy.sqrMagnitude>1e-10f){
+      // SceneLightV2 squares diffuse energy. Combine the removed lamp
+      // contribution in linear light before converting back to sky input.
+      sceneTop=Paint(top,1);sceneBase=Paint(bottom,contactMix);
+      faceTop=sceneTop;faceBase=sceneBase;
+      for(int i=0;i<3;i++){
+       float sky=.5f*(sceneTop[i]+sceneBase[i]);
+       float fill=Mathf.Sqrt(sky*sky+energy[i]/(.575f*.575f))-sky;
+       fill=Mathf.Min(fill,.082f);
+       faceTop[i]=Mathf.Min(1,sceneTop[i]+fill);
+       faceBase[i]=Mathf.Min(1,sceneBase[i]+fill);
+      }
+      SoftFace=true;
+     }
+    }
     cb.SetGlobalVector(AmbientTop,Paint(top,1));
     cb.SetGlobalVector(AmbientBase,Paint(bottom,contactMix));
     cb.SetGlobalVector(Solar,Paint(directPaint,Mathf.Clamp01(intensity)));
@@ -271,6 +331,7 @@ public sealed partial class Portrait {
     Relight=!Inline;
     return;
    }
+   report.path="Compatibility";report.gain=Gain;ObserveLight?.Invoke(report);
    if(!environment)return;
    cb.SetGlobalVector(Sky,Paint(upper*scale,mix));
    cb.SetGlobalVector(Floor,Paint(lower*scale,contactMix));

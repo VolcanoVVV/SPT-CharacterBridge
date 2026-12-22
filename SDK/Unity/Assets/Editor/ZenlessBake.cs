@@ -7,7 +7,7 @@ using UnityEngine;
 
 // Editor only. No changes to profile, playback, installed client or mesh layout.
 internal static class ZenlessBake {
- enum Finish { Auto, Leather, Satin, Poplin, Coat, Patent, Sheer, Alloy, Pearl }
+ enum Finish { [UnityEngine.InspectorName("自动")] Auto, [UnityEngine.InspectorName("皮革")] Leather, [UnityEngine.InspectorName("缎面")] Satin, [UnityEngine.InspectorName("府绸")] Poplin, [UnityEngine.InspectorName("涂层")] Coat, [UnityEngine.InspectorName("漆皮")] Patent, [UnityEngine.InspectorName("薄纱")] Sheer, [UnityEngine.InspectorName("合金")] Alloy, [UnityEngine.InspectorName("珍珠")] Pearl }
  [Serializable] sealed class Zone {
   public string[] slots=Array.Empty<string>();
   public string finish="",mask="";

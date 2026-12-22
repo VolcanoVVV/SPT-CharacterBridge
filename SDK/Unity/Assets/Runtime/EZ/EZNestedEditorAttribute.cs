@@ -8,7 +8,7 @@
  */
 using UnityEngine;
 
-namespace com.volcano.characterbridge.Soft
+namespace CharacterBridge.Soft
 {
     public class EZNestedEditorAttribute : PropertyAttribute
     {

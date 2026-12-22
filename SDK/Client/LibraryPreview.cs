@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using BepInEx.Configuration;
 using UnityEngine;
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Plugin {
  ConfigEntry<bool> hoverPreview,actionCards;
  AssetBundle cardBundle;

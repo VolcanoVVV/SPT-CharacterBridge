@@ -1,6 +1,6 @@
 # 构建与验证
 
-开源版基于 CharacterBridge 0.8.68.18，使用独立工作目录构建。仓库仅包含通用源码。首次编译请运行根目录的 Build.ps1。它会调用 Unity 生成资源，然后编译 C# 项目。对比验证以资源名称、可加载性和测试结果为准，重新构建的 Unity 二进制文件可能有不同的哈希值。
+公开版基于 Volcano-CharacterBridge 0.8.68.33，使用独立工作目录构建。通用框架与角色扩展可分开构建。首次编译请运行根目录的 Build.ps1。它会调用 Unity 生成资源，然后编译 C# 项目。对比验证以资源名称、可加载性和测试结果为准，重新构建的 Unity 二进制文件可能有不同的哈希值。
 
 ## 资源回读
 
@@ -16,7 +16,9 @@
 在仓库根目录设置 README 中的环境变量。关闭已打开的 SDK 工程，依次运行下列命令。
 
 ```powershell
-./Build.ps1
+./Build.ps1 -WithRoles
+dotnet run --project SDK/Tests/Compatibility -c Release
+dotnet run --project SDK/Tests/OutfitTests.csproj -c Release
 foreach ($method in 'EyeSystemTests.Signals','InkDistanceRegression.Check','CBIsolationTests.Run','CBWave25Tests.CheckAll') {
     $log = Join-Path $PWD "$method.log"
     $arguments = "-batchmode -force-d3d11 -quit -projectPath `"$PWD/SDK/Unity`" -executeMethod $method -logFile `"$log`""
@@ -46,8 +48,8 @@ python -B SDK/Tests/LicenseChecks.py
 pwsh -NoProfile -File SDK/Tests/Test-Notices.ps1
 ```
 
-测试枚举 4096 个部位组合和 64 条异步保存路径，检查 WTT 返回值、服务端拒绝、档案改变、回滚条件以及许可文件的缺失、冲突与篡改。
+测试枚举 4096 个部位组合，检查许可文件缺失、冲突与篡改。上面的兼容性测试还会验证旧配置迁移和新配置优先。
 
-游戏内另行核对未保存的手动试穿、同名角色、缺件、战局禁用、快速切页、重登持久化和断网后的档案状态。检查第一人称、本人第三人称、队友、手持武器和原本已隐藏的装备。分别验证默认 WTT 模式与显式开启的 ImprovedCustomizationUI 模式。
+游戏内另行核对未保存的手动试穿、同名角色、缺件、战局禁用、快速切页、重登持久化和断网后的档案状态。检查第一人称、本人第三人称、队友、手持武器和原本已隐藏的装备。使用独立服务端验证整套换装、单独切换语音和重登后的保存结果。
 
 验证装备渲染器时，将 SDK/Tests/GearVisibilityTests.cs 与 SDK/Client/GearVisibility.cs 复制到隔离 Unity 工程的 Assets/Editor/，运行 GearVisibilityTests.Run，检查隐藏、按相机恢复、瞄具排除、预隐藏与销毁。另将 SDK/Tests/LicenseSmoke.cs 复制到独立 SDK 副本的 Unity/Assets/Editor/，运行 LicenseSmoke.Run 检查完整包和模型包。两个测试都无需真实角色素材。

@@ -2,7 +2,7 @@ using System;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 public sealed partial class Portrait {
  // The captured alpha is coverage, never an object mask to be expanded over scene geometry.
  static Shader contourShader;
@@ -60,7 +60,7 @@ public sealed partial class Portrait {
   cmd.SetGlobalVector(strokeColor,new Vector4(dye.r,dye.g,dye.b,amount));
   for(int i=0;i<draw.paint.Length;i++){
    if(draw.protectEyes[i]||draw.glass!=null&&draw.glass[i])continue;
-   if(draw.lines!=null&&draw.lines.Contains(i)&&LineStrength>0)continue;
+   if(draw.lines!=null&&draw.lines.Contains(i))continue;
    var pen=draw.pens[i];
    if(pen.setup.y<=0)continue;
    cmd.SetGlobalVector(socket,pen.face?draw.socketBind:Vector4.zero);

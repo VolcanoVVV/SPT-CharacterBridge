@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using UnityEngine;
 using UnityEditor;
-using com.volcano.characterbridge;
+using CharacterBridge;
 
 [CustomEditor(typeof(CharacterRecipe))]
 public sealed class RecipeInspector:Editor {
@@ -240,7 +240,7 @@ public sealed class RecipeInspector:Editor {
   EditorGUILayout.Space(10);
   if(GUILayout.Button("预览干湿效果",GUILayout.Height(26)))ToonPreview.Open(r);
   if(GUILayout.Button("仅导出模型与基础表情（不含轮盘动作）")){AssetDatabase.SaveAssets();EditorApplication.delayCall+=()=>PackExporter.Export(r,true);}
-  if(GUILayout.Button("导出 WTT 服务端角色包")){AssetDatabase.SaveAssets();EditorApplication.delayCall+=()=>PackExporter.Export(r);}
+  if(GUILayout.Button("导出独立服务端角色包")){AssetDatabase.SaveAssets();EditorApplication.delayCall+=()=>PackExporter.Export(r);}
   using(new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode||EditorApplication.isCompiling)){
    if(GUILayout.Button("保存并构建全部角色包",GUILayout.Height(28))){
     AssetDatabase.SaveAssets();

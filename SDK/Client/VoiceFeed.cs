@@ -2,7 +2,7 @@ using System;
 using System.Diagnostics;
 using Dissonance.Audio.Capture;
 
-namespace com.volcano.characterbridge {
+namespace CharacterBridge {
 internal sealed class VoiceFeed:IMicrophoneSubscriber {
   readonly object gate=new object();
   readonly float[] ring=new float[2048];
