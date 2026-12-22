@@ -540,6 +540,8 @@ public sealed partial class Rig : IDisposable {
     foreach(var t in Model.GetComponentsInChildren<Transform>(true))t.gameObject.layer=host.gameObject.layer;
    if(Skin.shadowCastingMode!=host.shadowCastingMode)Skin.shadowCastingMode=host.shadowCastingMode;
    if(!active)UpdatePose();
+   // Own the override before the first write so a failed Show can roll it back.
+   active=true;
    foreach(var d in Drivers)if(!d.forceRenderingOff)d.forceRenderingOff=true;
   }else if(active)ReleaseDrivers();
   if(Skin.enabled!=show)Skin.enabled=show;
@@ -560,10 +562,22 @@ public sealed partial class Rig : IDisposable {
  public void Dispose(){
   if(disposed)return;
   disposed=true;
-  contact?.Reset();contact=null;motion?.Restore();motion=null;WearShape.Release(this);
-  if(active)ReleaseDrivers();
-  lowerPose?.Dispose();
-  DestroyClone();
+  // A failing role extension must not strand a hidden actor or a borrowed mesh.
+  // Keep cleanup allocation-free unless there is a failure to report.
+  List<Exception> errors=null;
+  void Record(Exception e)=>(errors??=new List<Exception>()).Add(e);
+  try{if(active)ReleaseDrivers();}catch(Exception e){Record(e);}
+  active=false;
+  try{contact?.Reset();}catch(Exception e){Record(e);}
+  contact=null;
+  try{motion?.Restore();}catch(Exception e){Record(e);}
+  motion=null;
+  try{WearShape.Release(this);}catch(Exception e){Record(e);}
+  try{lowerPose?.Dispose();}catch(Exception e){Record(e);}
+  try{DestroyClone();}catch(Exception e){Record(e);}
+  if(errors==null)return;
+  if(errors.Count==1)System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
+  throw new AggregateException(errors);
  }
 }
 
@@ -572,13 +586,16 @@ public sealed class Matcher {
  readonly string root;
  public Matcher(Profile config){p=config;p.Validate();root=p.joints.Single(x=>x.source==p.root).driver;}
  public IEnumerable<SkinnedMeshRenderer[]> Groups(IEnumerable<SkinnedMeshRenderer> pool)=>Groups(pool,null);
- internal IEnumerable<SkinnedMeshRenderer[]> Groups(IEnumerable<SkinnedMeshRenderer> pool,Func<SkinnedMeshRenderer,bool> assigned){
+ internal IEnumerable<SkinnedMeshRenderer[]> Groups(IEnumerable<SkinnedMeshRenderer> pool,Func<SkinnedMeshRenderer,bool> assigned,
+    HashSet<SkinnedMeshRenderer> owned=null){
   var groups=new Dictionary<Transform,SkinnedMeshRenderer[]>();
   var invalid=new HashSet<Transform>();
   foreach(var r in pool){
-   if(!r||!r.sharedMesh||r.forceRenderingOff)continue;
+   if(!r||(r.forceRenderingOff&&(owned==null||!owned.Contains(r))))continue;
    if((!r.enabled||!r.gameObject.activeInHierarchy)&&(assigned==null||!assigned(r)))continue;
-   int n=Array.IndexOf(p.selectors,r.sharedMesh.name);if(n<0)continue;
+   var mesh=r.sharedMesh;
+   if(!mesh)continue;
+   int n=Array.IndexOf(p.selectors,mesh.name);if(n<0)continue;
    Transform pivot=null;
    var bones=r.bones;
    for(int i=0;i<bones.Length;i++){

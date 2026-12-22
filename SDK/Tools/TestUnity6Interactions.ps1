@@ -18,6 +18,9 @@ $inputs = @{
     'Tests/InteractionTests.cs'='Unity/Assets/InteractionTests.cs'
     'Tests/MeleeGripTests.cs'='Unity/Assets/MeleeGripTests.cs'
     'Tests/PreviewHeldTests.cs'='Unity/Assets/PreviewHeldTests.cs'
+    'Client/IL2CPP/BodyBindings.cs'='Unity/Assets/BodyBindings.cs'
+    'Client/GearVisibility.cs'='Unity/Assets/GearVisibility.cs'
+    'Tests/GearVisibilityTests.cs'='Unity/Assets/GearVisibilityTests.cs'
 }
 foreach ($key in $inputs.Keys) {
     $source = Join-Path $sdk $key
@@ -60,13 +63,14 @@ try {
     $run = @{ Editor=(Get-Item -LiteralPath $Editor).FullName; Workspace=$trial; TimeoutSeconds=$TimeoutSeconds }
     foreach ($mode in 'Run','Rifles','Props','Wrists') {
         $markers = @('INTERACTION complete')
-        if ($mode -eq 'Run') { $markers += 'GRIP complete','CB MENU PASS original flags/late child/replacement/nested view/cleanup/offset' }
+        if ($mode -eq 'Run') { $markers += 'GEAR VISIBILITY PASS','GRIP complete','CB MENU PASS original flags/late child/replacement/nested view/cleanup/offset' }
         Invoke-CbUnity6 @run -Step $mode -Method "InteractionTests.$mode" -Expected $markers
         $lines = Get-Content -LiteralPath "$trial/$mode.log"
         foreach ($id in $ids) {
             $required = switch ($mode) {
                 Run {
                     "ROSTER PASS $id"
+                    "BINDINGS PASS $id"
                     "ALLOC $id 120 updates=0"
                     foreach ($rate in 30,60,120) { "CHECK $id fps=$rate "; "GRIP $id fps=$rate " }
                 }

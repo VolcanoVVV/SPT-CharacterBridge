@@ -6,9 +6,8 @@ using UnityEngine;
 using CharacterBridge;
 using Object=UnityEngine.Object;
 
-// Run with MeleeGripTests.cs and PreviewHeldTests.cs in an isolated Unity editor project containing
-// Assets/Runtime. Set CB_GAME to the SPT root and copy Author/upper.paths next
-// to the project folder. Uses real role bundles and synthetic arm trajectories.
+// Tools/TestUnity6Interactions.ps1 supplies the isolated Unity project, runtime,
+// client bindings, test fixtures, host paths and verified role bundles.
 public static class InteractionTests {
  static void Check(bool ok,string message){if(!ok)throw new Exception(message);}
  public static void Run()=>Run(false);
@@ -26,7 +25,7 @@ public static class InteractionTests {
   }
   Check(count>0,"no installed test roles");
 
-  if(!rifles&&!props&&!wrists)MeleeGripTests.Run();
+  if(!rifles&&!props&&!wrists){GearVisibilityTests.Run();MeleeGripTests.Run();}
   Debug.Log("INTERACTION complete");
  }
  // Use the three native forearm segments, including a continuous crossing
@@ -149,6 +148,89 @@ public static class InteractionTests {
   Check(roster.Count==0&&!roster.Refresh(Reconcile),"roster cleanup");
   Debug.Log("ROSTER PASS "+profile.id);
  }
+ sealed class FailingMotion:RoleMotion {
+  public override void Restore()=>throw new InvalidOperationException("extension restore");
+ }
+ static void CheckBindings(Profile p,GameObject prefab,List<SkinnedMeshRenderer> parts){
+  var errors=new List<Exception>();
+  bool reject=false;
+  void Prepare(Rig r){
+   r.SetPreview(true);
+   if(reject)throw new InvalidOperationException("prepare");
+  }
+  using var bindings=new BodyBindings(p,prefab,Prepare,errors.Add);
+  var head=parts[0];
+  var alternate=new GameObject("replacement").AddComponent<SkinnedMeshRenderer>();
+  alternate.sharedMesh=head.sharedMesh;alternate.bones=head.bones;alternate.rootBone=head.rootBone;
+  var visible=new List<SkinnedMeshRenderer>(parts);
+  try{
+   head.forceRenderingOff=true;
+   bindings.Reconcile(visible);
+   Check(bindings.Count==0&&head.forceRenderingOff&&!parts[1].forceRenderingOff,"foreign ownership");
+   head.forceRenderingOff=false;
+   bindings.Reconcile(visible);
+   Check(bindings.Count==1&&parts.All(r=>r.forceRenderingOff),"show complete body");
+   var original=bindings[0];
+   bindings.Reconcile(visible);
+   Check(bindings.Count==1&&bindings[0]==original,"self-hidden drivers caused clone churn");
+   Action<Rig> pose=r=>r.UpdatePose();
+   for(int i=0;i<16;i++)bindings.Update(pose);
+   long before=GC.GetAllocatedBytesForCurrentThread();
+   for(int i=0;i<120;i++)bindings.Update(pose);
+   long allocated=GC.GetAllocatedBytesForCurrentThread()-before;
+   Check(allocated==0,"body update allocated "+allocated);
+   visible[0]=alternate;
+   bindings.Reconcile(visible);
+   Check(bindings.Count==1&&!original.Model&&!head.forceRenderingOff&&alternate.forceRenderingOff,"replace one slot");
+   visible.Add(head);
+   bindings.Reconcile(visible);
+   Check(bindings.Count==0&&visible.All(r=>!r.forceRenderingOff),"ambiguous replacement");
+   visible.RemoveAt(visible.Count-1);visible[0]=head;
+   reject=true;
+   bindings.Reconcile(visible);
+   Check(bindings.Count==0&&errors.Count==1&&errors[0].Message=="prepare"&&parts.All(r=>!r.forceRenderingOff),"prepare rollback");
+   reject=false;
+   bindings.Reconcile(visible);
+   var failed=bindings[0];
+   failed.motion=new FailingMotion();
+   bindings.Update(r=>throw new InvalidOperationException("pose"));
+   Check(bindings.Count==0&&!failed.Model&&parts.All(r=>!r.forceRenderingOff)&&errors.Count==3&&
+         errors[1].Message=="extension restore"&&errors[2].Message=="pose","fault recovery");
+   bindings.Reconcile(visible);
+   Check(bindings.Count==1,"retry after fault");
+   // Same outfit on two independent skeletons, one of which is recycled.
+   var second=Object.Instantiate(head.rootBone.root.gameObject);
+   try{
+    second.transform.position+=Vector3.right*2;
+    var map=second.GetComponentsInChildren<Transform>(true).ToDictionary(t=>t.name);
+    var other=new List<SkinnedMeshRenderer>();
+    foreach(var part in parts){
+     var copy=new GameObject("slot").AddComponent<SkinnedMeshRenderer>();
+     copy.transform.SetParent(second.transform,false);
+     copy.sharedMesh=part.sharedMesh;
+     copy.bones=part.bones.Select(t=>map[t.name]).ToArray();
+     copy.rootBone=map[part.rootBone.name];
+     other.Add(copy);
+    }
+    visible.AddRange(other);
+    var first=bindings[0];
+    bindings.Reconcile(visible);
+    Check(bindings.Count==2&&bindings[0]==first&&bindings[1].Anchor!=first.Anchor,"two actors");
+    var peer=bindings[1];
+    bindings.Update(r=>{if(r==first)throw new InvalidOperationException("first actor");pose(r);});
+    Check(bindings.Count==1&&bindings[0]==peer&&peer.Showing&&parts.All(r=>!r.forceRenderingOff)&&
+          other.All(r=>r.forceRenderingOff)&&errors.Count==4&&errors[3].Message=="first actor","peer isolation");
+    visible.RemoveRange(parts.Count,other.Count);
+    bindings.Reconcile(visible);
+    Check(bindings.Count==1&&!peer.Model&&other.All(r=>!r.forceRenderingOff)&&
+          parts.All(r=>r.forceRenderingOff),"peer release");
+   }finally{Object.DestroyImmediate(second);}
+   bindings.Dispose();bindings.Dispose();
+   bindings.Reconcile(visible);
+   Check(bindings.Count==0&&parts.All(r=>!r.forceRenderingOff),"terminal dispose");
+   Debug.Log("BINDINGS PASS "+p.id+" 120 updates="+allocated);
+  }finally{Object.DestroyImmediate(alternate.gameObject);}
+ }
  static void Test(string id,bool rifles,bool props,bool wrists,bool baseline){
   string dir=Path.Combine(Environment.GetEnvironmentVariable("CB_GAME"),"SPT_Runtime/user/mods/Volcano-"+id+"/bundles");
   var pack=AssetBundle.LoadFromFile(Path.Combine(dir,"characterbridge",id.ToLowerInvariant()+".bundle"));
@@ -173,7 +255,7 @@ public static class InteractionTests {
   }
   var matcher=new Matcher(p);
   if(matcher.Groups(parts.Take(2)).Any())throw new Exception("不完整套装被错误识别");
-  if(!rifles&&!props&&!wrists)CheckRoster(p,matcher,parts);
+  if(!rifles&&!props&&!wrists){CheckRoster(p,matcher,parts);CheckBindings(p,prefab,parts);}
   using(var rig=new Rig(p,prefab,matcher.Groups(parts).Single())){
 
    rig.Show();rig.SetPreview(true);rig.UpdatePose();

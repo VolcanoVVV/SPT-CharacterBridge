@@ -14,7 +14,7 @@
   <ItemGroup>
     <ProjectReference Include="../API/CharacterBridge.API.csproj" />
     <Compile Include="IL2CPP/**/*.cs;Adapters/SptContent.cs;ConfigMigration.cs;LegacyDependency.cs" />
-    <Compile Include="GearPass.cs" />
+    <Compile Include="GearPass.cs;GearVisibility.cs" />
     <Compile Include="../Unity/Assets/Runtime/*.cs"
              Exclude="$(DanceRuntime);../Unity/Assets/Runtime/Presentation.cs"
              Link="Runtime/%(Filename)%(Extension)" />
