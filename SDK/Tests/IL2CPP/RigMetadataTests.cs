@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using CharacterBridge;
+using UnityEngine;
 
 static class RigMetadataTests
 {
@@ -17,6 +18,27 @@ static class RigMetadataTests
 
     internal static void Run()
     {
+        Check(CharacterAsset.IsKey(CharacterAsset.Key("Test01")) && !CharacterAsset.IsKey(null) &&
+              !CharacterAsset.IsKey("characterbridge/../file.bundle") &&
+              !CharacterAsset.IsKey("characterbridge/MixedCase.bundle"), "display key policy");
+        var uv = new Vector4[78285];
+        var colors = new Color[uv.Length];
+        uv[^1] = new Vector4 { x = -1, y = 2, z = .75f, w = 8 };
+        colors[^1] = new Color { r = -1, g = 2, b = .75f, a = 8 };
+        CharacterAsset.VerifyRest(uv, colors);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 32; i++) CharacterAsset.VerifyRest(uv, colors);
+        Check(GC.GetAllocatedBytesForCurrentThread() == before, "bind stream allocated");
+        Reject(() => CharacterAsset.VerifyRest([], []));
+        Reject(() => CharacterAsset.VerifyRest(uv.AsSpan(1), colors));
+        colors[^1].a = 9;
+        Reject(() => CharacterAsset.VerifyRest(uv, colors));
+        foreach (float value in new[] { float.NaN, float.PositiveInfinity, float.MaxValue })
+        {
+            colors[^1].a = uv[^1].w = value;
+            Reject(() => CharacterAsset.VerifyRest(uv, colors));
+        }
+        Console.WriteLine("PASS rest stream validation, 32 x 78285 managed vertices 0 B");
         var overrides = new FitValues();
         const string fit = """{"version":2,"role":"Pilot","changes":[{"key":"clearance","value":96}]}""";
         overrides.Decode(fit, "Pilot");
@@ -76,8 +98,23 @@ static class RigMetadataTests
         Check(p.outfit != null && p.art != null && p.secondary != null && p.joints.Length == 52, "full pilot rig metadata");
         p.art.Validate();
         var settings = File.ReadAllText(Path.Combine(workspace, "Unity", RoleSettings.PathFor(id)));
-        var roleSettings = RigMetadata.ReadSettings<RoleSettings>(settings);
+        var roleSettings = RoleSettings.Parse(settings);
         Check(roleSettings != null && roleSettings.version > 0 && roleSettings.performance == null, "role metadata");
+        string equipment = Load("EquipmentProfile");
+        var measurement = CharacterAsset.ReadEquipment(equipment, id, count);
+        Check(measurement != null && measurement.pelvis.y > 0 && measurement.shoulder.y > measurement.pelvis.y,
+            "equipment measurement vectors");
+        Check(CharacterAsset.ReadEquipment(equipment, id, count + 1) == null &&
+              CharacterAsset.ReadEquipment(equipment, "Wrong", count) == null, "stale equipment");
+        foreach (string field in new[] { "version", "front", "width", "eye", "shoulder", "pelvis" })
+        {
+            var incomplete = JsonNode.Parse(equipment).AsObject();
+            incomplete.Remove(field);
+            Check(CharacterAsset.ReadEquipment(incomplete.ToJsonString(), id, count) == null, "missing " + field);
+        }
+        foreach (var bad in new[] { "{", "null", new string(' ', 16385), equipment.Insert(1, "\"version\":2,") })
+            Check(CharacterAsset.ReadEquipment(bad, id, count) == null, "invalid equipment cache");
+        Console.WriteLine($"PASS {id} settings, equipment cache and recovery");
         if (p.package.requiredFeatures.Contains("PMX"))
         {
             var performance = PmxPerformance.Parse(Load("Performance"));

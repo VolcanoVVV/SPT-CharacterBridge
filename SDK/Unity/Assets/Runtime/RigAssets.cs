@@ -9,12 +9,13 @@ namespace CharacterBridge {
 // The caller owns the bundle and must keep it loaded for the lifetime of Avatar.
 // No scene instances, materials, or role extensions are created by this reader.
 internal sealed class RigAssets {
+ internal readonly GameObject Prefab;
  internal readonly SkinnedMeshRenderer Avatar;
  internal readonly string ProfileJson,Descriptor,Hands;
  internal readonly int Vertices;
  const string HandFile="assets/cbhands.json";
 
- static T Load<T>(AssetBundle bundle,string address) where T:UnityEngine.Object {
+ internal static T Load<T>(AssetBundle bundle,string address) where T:UnityEngine.Object {
 #if CB_IL2CPP
   var asset=bundle.LoadAsset(address,Il2CppType.Of<T>())?.TryCast<T>();
 #else
@@ -33,8 +34,8 @@ internal sealed class RigAssets {
    Descriptor=Load<TextAsset>(bundle,PackageContract.Address).text
     ??throw new InvalidDataException("CB100 unreadable manifest");
   if(bundle.Contains(HandFile))Hands=Load<TextAsset>(bundle,HandFile).text;
-  var prefab=Load<GameObject>(bundle,folder+"avatar.prefab");
-  Avatar=prefab.GetComponentInChildren<SkinnedMeshRenderer>(true);
+  Prefab=Load<GameObject>(bundle,folder+"avatar.prefab");
+  Avatar=Prefab.GetComponentInChildren<SkinnedMeshRenderer>(true);
   if(!Avatar||!Avatar.sharedMesh)throw new InvalidDataException("Missing rig mesh");
   Vertices=Avatar.sharedMesh.vertexCount;
  }

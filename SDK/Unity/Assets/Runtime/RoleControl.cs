@@ -21,7 +21,9 @@ namespace CharacterBridge {
   if(also!=null)foreach(int index in also)yield return index;
  }
  public bool percent;
- [NonSerialized] int propertyId,component;
+ [NonSerialized] int? propertyId;
+ [NonSerialized] int component;
+ int PropertyId=>propertyId??=Shader.PropertyToID(property);
 
  public static void Validate(RoleSettings role){
   if(role.controls==null)role.controls=Array.Empty<RoleControl>();
@@ -54,13 +56,15 @@ namespace CharacterBridge {
     if(c.channel?.Length!=1||(c.component="xyzw".IndexOf(c.channel[0]))<0)throw new InvalidDataException("Expected xyzw "+c.id);
    }else if(!string.IsNullOrEmpty(c.channel))throw new InvalidDataException("Unexpected channel "+c.id);
    foreach(int index in c.Slots())if(!keys.Add("slot/"+index+"/"+c.property+"/"+c.component))throw new InvalidDataException("Duplicate material channel "+c.id);
-   c.propertyId=Shader.PropertyToID(c.property);
+   // Parsing and validation must also work before a Unity domain is available.
+   c.propertyId=null;
   }
  }
  public static void ValidateShaders(RoleSettings role,Material[] materials,Shader portrait){
   if(role?.controls==null)return;
   foreach(var c in role.controls){
    if(c.target=="eyeMotion"||c.target=="ambientRotation")continue;
+   _=c.PropertyId;
    foreach(int index in c.Slots()){
    if(index>=materials.Length||!materials[index])throw new InvalidDataException("Unknown material slot "+c.id);
    foreach(var shader in new[]{materials[index].shader,portrait}){
@@ -77,8 +81,9 @@ namespace CharacterBridge {
  public void Apply(Material mat,float input){
   if(!mat||target=="eyeMotion"||target=="ambientRotation")return;
   input=Clamp(input);
-  if(component<0)mat.SetFloat(propertyId,input);
-  else{var v=mat.GetVector(propertyId);v[component]=input;mat.SetVector(propertyId,v);}
+  int key=PropertyId;
+  if(component<0)mat.SetFloat(key,input);
+  else{var v=mat.GetVector(key);v[component]=input;mat.SetVector(key,v);}
  }
 }
 }

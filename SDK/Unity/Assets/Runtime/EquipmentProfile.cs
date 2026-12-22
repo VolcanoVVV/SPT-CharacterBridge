@@ -7,16 +7,26 @@ namespace CharacterBridge {
 // All distances in this profile are measured in metres in scaled bind space.
 [Serializable] public sealed class EquipmentProfile {
  public const int Rows=11;
+#if CB_IL2CPP
+ [System.Text.Json.Serialization.JsonRequired]
+#endif
  public int version=2,vertices;
  public string role,left,right;
+#if CB_IL2CPP
+ [System.Text.Json.Serialization.JsonRequired]
+#endif
  public Vector3 pelvis,shoulder,eye;
  public float halfSpan,eyeGap;
+#if CB_IL2CPP
+ [System.Text.Json.Serialization.JsonRequired]
+#endif
  public float[] front=new float[Rows],width=new float[Rows];
+ static bool InRange(Vector3 v)=>v.x*v.x+v.y*v.y+v.z*v.z<36;
  public bool Eyes=>eyeGap>.025f&&eyeGap<.18f;
  public bool Valid(string id,int count)=>version==2&&role==id&&vertices==count&&
     halfSpan>.045f&&halfSpan<.45f&&shoulder.y-pelvis.y>.12f&&shoulder.y-pelvis.y<1.2f&&
     front!=null&&width!=null&&front.Length==Rows&&width.Length==Rows&&
-    pelvis.sqrMagnitude<36&&shoulder.sqrMagnitude<36&&eye.sqrMagnitude<36&&
+    InRange(pelvis)&&InRange(shoulder)&&InRange(eye)&&
     Array.TrueForAll(front,x=>x>=0&&x<=.32f)&&Array.TrueForAll(width,x=>x>=0&&x<=.36f);
  static readonly ConditionalWeakTable<Mesh,EquipmentProfile> cache=new ConditionalWeakTable<Mesh,EquipmentProfile>();
  public static EquipmentProfile Get(Profile p,SkinnedMeshRenderer s){
