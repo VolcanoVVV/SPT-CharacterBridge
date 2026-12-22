@@ -22,8 +22,9 @@ if($WithFika){
     if($WithDance){$expected.DanceFika=@("$dance/CharacterBridge.Dance.Fika.dll")}
 }
 if ($Foundation) {
-    if ($WithDance -or $WithFika) { throw 'Unexpected P1 add-on' }
-    $expected = @{'IL2CPP-P1' = @("$core/CharacterBridge.dll","$core/CharacterBridge.API.dll")}
+    if ($WithDance -or $WithFika) { throw 'Unexpected P2 add-on' }
+    $expected = @{'IL2CPP-P2' = @("$core/CharacterBridge.dll","$core/CharacterBridge.API.dll")}
+    if (!$CoreOnly) { $expected['IL2CPP-P2'] += 'SPT_Runtime/user/mods/CharacterBridge.Server/CharacterBridge.Server.dll' }
 }
 if(@(Get-ChildItem -LiteralPath $Directory -File -Filter '*.zip').Count -ne $expected.Count){throw 'Unexpected package count'}
 foreach($name in $expected.Keys){
@@ -56,7 +57,11 @@ foreach($name in $expected.Keys){
                     }
                 }elseif('CharacterBridge.Dance' -notin $refs -or 'DanceV3' -notin $types){throw "Missing dance relay in $entry"}
                 if ($Foundation) {
-                    $source = "$PSScriptRoot/../Client/bin/Release/net10.0/$($entry.Name)"
+                    $project = if ($entry.Name -eq 'CharacterBridge.Server.dll') { 'SharedServer' } else { 'Client' }
+                    $source = "$PSScriptRoot/../$project/bin/Release/net10.0/$($entry.Name)"
+                    if ($project -eq 'SharedServer' -and ('SPTarkov.Server.Core' -notin $refs -or 'WorkshopRouter' -notin $types -or 'Registration' -notin $types)) {
+                        throw 'Incomplete registration module'
+                    }
                     $buffer.Position = 0
                     if ((Get-FileHash -InputStream $buffer -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $source).Hash) {
                         throw "Archive differs from tested assembly $entry"

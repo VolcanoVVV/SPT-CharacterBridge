@@ -13,6 +13,7 @@ param(
 $ErrorActionPreference = 'Stop'
 if (!$GameDir) { throw 'Specify -GameDir or set CB_GAME.' }
 $version = (Get-Content "$PSScriptRoot/../VERSION" -Raw).Trim()
+$stage = if ((Split-Path -Leaf $Archive) -like '*-IL2CPP-P1-*') { 'P1' } else { 'P2' }
 $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $Archive).Path)
 try {
     foreach ($name in 'CharacterBridge.dll','CharacterBridge.API.dll') {
@@ -40,15 +41,15 @@ if ($start -lt 0) { throw 'No EFT preloader session found' }
 $current = $lines[$start..($lines.Count - 1)]
 if ($current -match '^\[(Error|Fatal)\b.*CharacterBridge') { throw 'CharacterBridge error in current log' }
 $markers = @('Running under Unity 6000.5.7f1', 'Loading [SPTushonka Custom 5.0.0]',
-             "Loading [Volcano-CharacterBridge $version]", "CharacterBridge $version IL2CPP P1 loaded.",
+             "Loading [Volcano-CharacterBridge $version]", "CharacterBridge $version IL2CPP $stage loaded.",
              'CharacterBridge LateUpdate active')
-if ($RequireSample) { $markers += 'P1 LateUpdate n=600 ' }
+if ($RequireSample) { $markers += "$stage LateUpdate n=600 " }
 $position = -1
 foreach ($marker in $markers) {
     $hits = @($current | Select-String -SimpleMatch -CaseSensitive $marker)
     if (!$hits.Count -or $hits[0].LineNumber -le $position) { throw "Missing or out-of-order marker: $marker" }
-    if ($marker.StartsWith("CharacterBridge $version ") -and $hits.Count -ne 1) { throw 'Duplicate P1 initialization' }
+    if ($marker.StartsWith("CharacterBridge $version ") -and $hits.Count -ne 1) { throw 'Duplicate initialization' }
     $position = $hits[0].LineNumber
 }
-Write-Host "P1 runtime PASS $version | DLL hashes, loader order, LateUpdate"
-if ($RequireSample) { Write-Host ($hits[-1].Line.Substring($hits[-1].Line.IndexOf('P1 LateUpdate'))) }
+Write-Host "$stage runtime PASS $version | DLL hashes, loader order, LateUpdate"
+if ($RequireSample) { Write-Host ($hits[-1].Line.Substring($hits[-1].Line.IndexOf("$stage LateUpdate"))) }

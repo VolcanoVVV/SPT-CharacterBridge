@@ -29,6 +29,6 @@ internal sealed class IdleSample
         double Percentile(int p) => Milliseconds(intervals[(Capacity * p + 99) / 100 - 1]);
         long sum = 0;
         foreach (long ticks in intervals) sum += ticks;
-        return FormattableString.Invariant($"P1 LateUpdate n={Capacity} mean={Milliseconds(sum) / Capacity:F3} ms P50={Percentile(50):F3} P95={Percentile(95):F3} P99={Percentile(99):F3} max={Milliseconds(intervals[^1]):F3}");
+        return FormattableString.Invariant($"P2 LateUpdate n={Capacity} mean={Milliseconds(sum) / Capacity:F3} ms P50={Percentile(50):F3} P95={Percentile(95):F3} P99={Percentile(99):F3} max={Milliseconds(intervals[^1]):F3}");
     }
 }

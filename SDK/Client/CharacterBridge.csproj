@@ -9,7 +9,7 @@
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <Import Project="../Il2Cpp.props" />
-  <!-- Only ported modules enter the P1 build. In particular, never embed Unity 2022 bundles. -->
+  <!-- Only ported modules enter the IL2CPP build. Never embed Unity 2022 bundles. -->
   <ItemGroup>
     <ProjectReference Include="../API/CharacterBridge.API.csproj" />
     <Compile Include="IL2CPP/**/*.cs;Adapters/SptContent.cs;ConfigMigration.cs;LegacyDependency.cs" />

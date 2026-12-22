@@ -22,7 +22,7 @@ if(!$UseBuiltBundle){
  }finally{$env:CB_BOOK=$old}
 }
 $server=Join-Path $GameDir 'SPT_Runtime'
-if(!(Test-Path -LiteralPath "$server/SPTarkov.Server.Core.dll")){throw '将 GameDir 指向 SPT 4.1.6 根目录'}
+if((Get-Item -LiteralPath "$server/SPTarkov.Server.Core.dll").VersionInfo.ProductVersion -notmatch '^5\.0\.0-RELEASE(\+|$)'){throw '将 GameDir 指向 SPT 5.0.0 正式版根目录'}
 $name="CB-Actions-$Pack"
 $key="characterbridge/actions/cb-actions-$Pack.bundle"
 $work=Join-Path $dst ([guid]::NewGuid().ToString('N'))
@@ -52,7 +52,7 @@ public record Metadata:IModMetadata {
  public string Name {get;init;}="CharacterBridge Actions PACK_ID";
  public string Author {get;init;}="CharacterBridge SDK";
  public Version Version {get;init;}=new("1.0.0");
- public Range SptVersion {get;init;}=new("~4.1.6");
+ public Range SptVersion {get;init;}=new("~5.0.0");
  public string License {get;init;}="GPL-3.0-only";
  public Dictionary<string,Range>? ModDependencies {get;init;}
  public string? Url {get;init;}

@@ -24,12 +24,21 @@ namespace CharacterBridge {
    public readonly string Key;
    public uint Crc=>unchecked((uint)item.Crc);
    public Entry(string key,BundleItem value){Key=key;item=value;}
-   public string Path()=>Resolve(BepInEx.Paths.GameRootPath,BundleManager.GetBundleFilePath(item));
+   public string Path(){
+    if(item.FileName!=Key)throw new InvalidDataException("Mismatched bundle key");
+    return Resolve(BepInEx.Paths.GameRootPath,BundleManager.GetBundleFilePath(item));
+   }
   }
   internal static string Resolve(string game,string relative){
    var root=Path.GetFullPath(Path.Combine(game,"SPT_Runtime","user"))+Path.DirectorySeparatorChar;
    var path=Path.GetFullPath(Path.Combine(game,relative));
-   if(!path.StartsWith(root,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Outside SPT user directory");
+   if(!path.StartsWith(root+"mods"+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)&&
+      !path.StartsWith(root+"cache"+Path.DirectorySeparatorChar+"bundles"+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
+    throw new InvalidDataException("Outside SPT mods or bundle cache");
+   for(string cursor=path;cursor!=null&&cursor.Length>=root.Length-1;cursor=Path.GetDirectoryName(cursor)){
+    if((File.Exists(cursor)||Directory.Exists(cursor))&&(File.GetAttributes(cursor)&FileAttributes.ReparsePoint)!=0)
+     throw new InvalidDataException("Linked bundle path");
+   }
    return path;
   }
  }

@@ -1,6 +1,26 @@
 # 构建与验证
 
-## 0.9.0 P1 · SPT 5.0.0 IL2CPP
+## 0.9.0 P2 · SPT 5.0.0 IL2CPP
+
+从项目根目录运行下列命令。常规构建含客户端、API 和独立服务端，`-CoreOnly` 仅含客户端与 API。验证 ZIP 在 `SDK/Build/Packages/0.9.0-P2-<编号>`。P2 不加载模型。请勿向 5.0 客户端安装旧角色 DLL。
+
+```powershell
+$env:CB_GAME = 'D:\SPT-5.0.0'
+./Build.ps1
+$archives = 'D:\Roles\Verified'
+./SDK/Tools/TestRegistration5.ps1 -Archives $archives
+./SDK/TestRegistration.ps1 -Archives $archives -KeepTest
+```
+
+将 $archives 指向含 Perlica.zip、Daniya.zip 和 SHA256SUMS.txt 的已验证角色目录。双端测试提取清单内的角色数据，排除旧插件，在 SDK/Build 下独立调用 SPT 的加载器、工坊路由和保存服务。测试档为当次生成的虚拟档案。客户端测试使用同一响应和 SPTushonka 索引，不建立真实游戏连接。
+
+完整隔离服测试需要 PowerShell 7.4 以上。它会重新执行双端测试，在 SDK/LocalTest 下创建不含玩家档案的服务端副本，监听本机回环地址，默认端口 27943。测试探针仅存在于此副本，宿主启动完成后请求正常退出。保留运行日志。指定 `-KeepTest` 会保留完整副本，超时也保留现场，禁止强制终止。
+
+### P2 验证记录
+
+两名角色各 6 项外观、2 项商人供应，合计 11 个资源。5.0.0 RELEASE 完整隔离服正常退出。双端测试核对重复注册拒绝、USEC/BEAR 换装及语音存盘、清单和缓存回退。佩丽卡主资源 CRC 为 973B21C7，达妮娅为 8B73E199。每 60 次回调最多检查一次调度，空索引至少间隔一秒，成功扫描后至少间隔五秒。后台任务按文件路径、CRC、大小与修改时间复用校验结果。启用后日志中的 Verified 仅代表文件校验通过。未在游戏内加载模型。
+
+## 0.9.0 P1 归档说明 · SPT 5.0.0 IL2CPP
 
 需要 Windows x64、PowerShell 7、支持 .NET 10 的 SDK 与 .NET 10 运行时。使用已完成首次启动的 SPT 5.0.0 正式版，EFT 1.3.5.48982、Unity Player 6000.5.7f1。请从同一次安装读取 BepInEx 6、Il2CppInterop、SPTushonka 和 interop。构建过程不会启动 Unity 编辑器、服务端或游戏。
 

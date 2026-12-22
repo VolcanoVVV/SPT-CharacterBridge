@@ -21,7 +21,7 @@ public record Metadata : IModMetadata {
     public string Name {get;init;} = "Volcano-CharacterBridge Server";
     public string Author {get;init;} = "Volcano";
     public Version Version {get;init;} = new("2.0.0");
-    public Range SptVersion {get;init;} = new("~4.1.6");
+    public Range SptVersion {get;init;} = new("~5.0.0");
     public string License {get;init;} = "GPL-3.0-only";
     public Dictionary<string, Range>? ModDependencies {get;init;} = new();
     public string? Url {get;init;}
@@ -106,7 +106,7 @@ public sealed class Registration(LocaleTable locales,TemplateTable templates,
    string name="CB_"+id+"_"+slot;
    var props=new CustomizationProperties{Name=name,Description=name,ShortName=name,ProfileVersions=[],Side=sides,BodyPart=part,
     AvailableAsDefault=slot is 0 or 1 or 5,IsNotRandom=true};
-   if(path!=null){props.Prefab=new Prefab{Path=path,Rcid=""};props.IntegratedArmorVest=false;
+   if(path!=null){props.Prefab=new PrefabOrName(new Prefab{Path=path,Rcid=""});props.IntegratedArmorVest=false;
     props.WatchPosition=new();props.WatchRotation=new();props.WatchPrefab=new Prefab{Path="",Rcid=""};}
    else props.Game=["regular","arena"];
    var item=new CustomizationItem{Id=prefix+slot,Name=name,Parent=parent,Type="Item",Properties=props};
@@ -123,7 +123,7 @@ public sealed class Registration(LocaleTable locales,TemplateTable templates,
    Require(price>=0,"invalid price");
    r.Offers.Add(new Suit{Id=Field(part,"outfitId"),Tid=Field(part,"traderId"),SuiteId=Field(part,"suiteId"),
     ExternalObtain=false,InternalObtain=true,IsHiddenInPVE=false,IsActive=true,
-    Requirements=new SuitRequirements{LoyaltyLevel=part.GetProperty("loyaltyLevel").GetDouble(),
+    Requirements=new SuitRequirements{LoyaltyLevel=part.GetProperty("loyaltyLevel").GetInt32(),
      ProfileLevel=part.GetProperty("profileLevel").GetDouble(),Standing=part.GetProperty("standing").GetDouble(),SkillRequirements=[],
      QuestRequirements=part.GetProperty("questRequirements").Deserialize<List<string>>(),
      AchievementRequirements=part.GetProperty("achievementRequirements").Deserialize<List<string>>(),
@@ -150,7 +150,7 @@ public sealed class Registration(LocaleTable locales,TemplateTable templates,
    if(split)paths.Add(path+"_audio.bundle",[]);
    paths.Add(path+"_voice.bundle",split?[path+"_audio.bundle"]:[]);
    plan.Items.Add(new CustomizationItem{Id=id,Parent="5fc100cf95572123ae738483",Type="Item",Name=name,
-    Properties=new CustomizationProperties{Name=name,ShortName=name,Description=name,Prefab=name,
+    Properties=new CustomizationProperties{Name=name,ShortName=name,Description=name,Prefab=new PrefabOrName(name),
      Side=plan.Items[0].Properties.Side,IsNotRandom=true,AvailableAsDefault=true,ProfileVersions=[]}});
    foreach(var text in plan.Text.Values)foreach(var suffix in new[]{" Name"," ShortName"," Description"})text[id+suffix]=label;
    plan.Labels.Add(id,label);

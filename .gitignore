@@ -48,6 +48,7 @@ MemoryCaptures/
 /SDK/Server/
 /SDK/ServerTemplates/
 /SDK/Profiles/
+/SDK/LocalTest/
 # 模型、贴图、动作及音频
 *.fbx
 *.blend*

@@ -8,7 +8,7 @@ using CharacterBridge;
 using Mono.Cecil;
 
 // Use the target loader's real discovery and configuration code. Never write under GameDir.
-string root = Path.GetFullPath(args.Single());
+string root = Path.GetFullPath(args[0]);
 string[] dirs = ["core", "plugins/sptushonka", "interop"];
 AssemblyLoadContext.Default.Resolving += (context, name) =>
 {
@@ -19,7 +19,9 @@ AssemblyLoadContext.Default.Resolving += (context, name) =>
     }
     return null;
 };
-Tests.Run(Path.Combine(root, "BepInEx", "core"));
+string fixture = args.Length == 2 ? Path.GetFullPath(args[1]) : null;
+Tests.Run(Path.Combine(root, "BepInEx", "core"), fixture);
+if (fixture != null) DiscoveryTests.Run(fixture);
 
 static class Tests
 {
@@ -35,16 +37,17 @@ static class Tests
         throw new Exception($"Expected {typeof(T).Name}");
     }
 
-    internal static void Run(string core)
+    internal static void Run(string core, string fixture)
     {
         var dir = Directory.CreateTempSubdirectory("cb-p1-");
         const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        typeof(BepInEx.Paths).GetProperty("GameRootPath", flags).SetValue(null, fixture ?? dir.FullName);
         typeof(BepInEx.Paths).GetProperty("ConfigPath", flags).SetValue(null, dir.FullName);
         typeof(BepInEx.Paths).GetProperty("BepInExConfigPath", flags).SetValue(null, Path.Combine(dir.FullName, "BepInEx.cfg"));
         Discover(core);
         Lifecycle(dir.FullName);
         Timing();
-        Console.WriteLine("P1 PASS: managed loader, config, lifecycle, allocations and timing");
+        Console.WriteLine("PASS managed loader, config, lifecycle, allocations and timing");
     }
 
     static void Discover(string core)
@@ -91,7 +94,8 @@ static class Tests
         }
         int Bundles() => ++reads;
 
-        plugin.Start(Attach, Bundles);
+        var notices = new List<string>();
+        plugin.Start(Attach, Bundles, new RoleDiscovery(notices.Add));
         var enabled = plugin.Config.Bind("General", "Enabled", true);
         var capture = plugin.Config.Bind("诊断", "空载采样", false);
         Check(!enabled.Value && File.ReadAllText(current) == legacy, "migration and disabled state");
@@ -119,6 +123,7 @@ static class Tests
         Check(GC.GetAllocatedBytesForCurrentThread() == before, "managed sampling loop allocations");
         session.Tick();
         Measure("after capture", session);
+        Check(notices.Count == 0, "empty SPT index should stay quiet");
         Check(reads == 4, "completed once");
         capture.Value = false;
         session.Tick();

@@ -1,15 +1,21 @@
-#requires -Version 7.0
+#requires -Version 7.4
 [CmdletBinding()]
 param(
  [Alias('游戏目录')][string]$GameDir=$env:CB_GAME,
- [ValidatePattern('^[A-Za-z][A-Za-z0-9]{1,29}$')][Alias('角色')][string]$Role='Nova01',
+ [Alias('角色')][ValidatePattern('^[A-Za-z][A-Za-z0-9]{1,29}$')][string[]]$Role=@('Perlica','Daniya'),
+ [Parameter(Mandatory)][string]$Archives,
  [ValidateRange(1025,65535)][Alias('端口')][int]$Port=27943,
  [Alias('保留测试')][switch]$KeepTest
 )
 $ErrorActionPreference='Stop'
-$src=Join-Path (Resolve-Path -LiteralPath $GameDir).Path SPT_Runtime
-$zip=Join-Path $PSScriptRoot "Build/$Role-Server.zip"
-if(!(Test-Path $zip)){throw '请先构建角色，再执行隔离服注册验证'}
+$GameDir=(Resolve-Path -LiteralPath $GameDir).Path
+$src=Join-Path $GameDir SPT_Runtime
+$fixture=$null
+& "$PSScriptRoot/Tools/TestRegistration5.ps1" -GameDir $GameDir -Archives $Archives -Roles $Role -Result ([ref]$fixture)
+if (!$fixture) { throw 'No verified data fixture' }
+$probe="$PSScriptRoot/Tests/ServerProbe"
+& dotnet build "$probe/ServerProbe.csproj" -c Release --nologo -v:q -warnaserror "-p:GameDir=$GameDir"
+if ($LASTEXITCODE) { throw 'Test probe build failed' }
 $id=[guid]::NewGuid().ToString("N")
 $dest=Join-Path $PSScriptRoot "LocalTest/$id"
 $helper=Join-Path $PSScriptRoot "Tools/WorkspaceCleanup.ps1"
@@ -25,17 +31,21 @@ New-Item -ItemType Directory -Path $dest -ErrorAction Stop | Out-Null
 New-Item -ItemType Directory -Path "$dest/SPT_Runtime/user/mods" -Force | Out-Null
 Write-Host "隔离服测试目录 $dest"
 $test="$dest/SPT_Runtime"
-Get-ChildItem -LiteralPath $src -File | Where-Object {$_.Extension -in '.exe','.dll','.json','.pdb'} | Copy-Item -Destination $test
-Copy-Item -LiteralPath "$src/SPT_Data" -Destination $test -Recurse
-& "$PSScriptRoot/Tools/TestRoleZip.ps1" -Archive $zip -Id $Role
-[IO.Compression.ZipFile]::ExtractToDirectory($zip,$dest)
-$shared="$test/user/mods/CharacterBridge.Server"
-if(Test-Path -LiteralPath "$shared/Roles/$Role/CharacterBridge.Server.json"){
- $dll="$PSScriptRoot/SharedServer/bin/Release/net10.0/CharacterBridge.Server.dll"
- if(!(Test-Path -LiteralPath $dll)){$dll="$src/user/mods/CharacterBridge.Server/CharacterBridge.Server.dll"}
- if(!(Test-Path -LiteralPath $dll)){throw '请先构建或安装共用服务端 CharacterBridge.Server'}
- Copy-Item -LiteralPath $dll -Destination $shared
+if ($KeepTest -or $env:CB_KEEP_WORKSPACE -eq '1') { New-Item -ItemType File -Path "$dest/.cb-keep" | Out-Null }
+New-Item -ItemType File -Path "$dest/.cb-fixture" | Out-Null
+Assert-CbPlainPath "$src/SPT_Data" -IgnorePins
+if (Get-ChildItem -LiteralPath "$src/SPT_Data" -Force -Recurse -Attributes ReparsePoint | Select-Object -First 1) {
+ throw 'Linked SPT_Data not supported'
 }
+Get-ChildItem -LiteralPath $src -File | Where-Object {$_.Extension -in '.exe','.dll','.json','.pdb'} | ForEach-Object {
+ Assert-CbPlainPath $_.FullName -IgnorePins
+ Copy-Item -LiteralPath $_.FullName -Destination $test
+}
+Copy-Item -LiteralPath "$src/SPT_Data" -Destination $test -Recurse
+# Only the tested mod and its role data. Never copy the synthetic or installed profiles.
+Copy-Item -LiteralPath "$fixture/SPT_Runtime/user/mods/CharacterBridge.Server" -Destination "$test/user/mods" -Recurse
+$probeDest=New-Item -ItemType Directory -Path "$test/user/mods/CharacterBridge.ServerProbe"
+Copy-Item -LiteralPath "$probe/bin/Release/net10.0/CharacterBridge.ServerProbe.dll" -Destination $probeDest.FullName
 $config="$test/SPT_Data/configs/http.json"
 $c=Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
 $c.ip=$c.backendIp='127.0.0.1'
@@ -47,18 +57,17 @@ if($cleanup){
  try{$stamp=Get-CbRegistrationStamp $PSScriptRoot $id}
  catch{Write-Warning "保留测试副本 $($_.Exception.Message)"}
 }
-$p=Start-Process "$test/SPT.Server.exe" -WorkingDirectory $test -PassThru -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError "$dest/errors.log"
-try{
- $ok=$false
- for($n=0;$n -lt 90;$n++){
-  Start-Sleep -Seconds 1
-  if(Select-String -LiteralPath $log -SimpleMatch "Volcano.$Role] Customizations 6/6, Ragman offers 2/2." -Quiet){$ok=$true;break}
-  if($p.HasExited){break}
- }
- if(!$ok){throw "未发现注册成功标记，检查日志 $log"}
- Select-String -LiteralPath $log -SimpleMatch "Volcano.$Role]" | Select-Object -ExpandProperty Line
- Write-Host "KIT REGISTRATION PASS"
-}finally{if(!$p.HasExited){Stop-Process -InputObject $p}}
+$p=Start-Process "$test/SPT.Server.exe" -WorkingDirectory $test -PassThru -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError "$dest/errors.log" -Environment @{CB_TEST_HOST_ID=$id}
+if (!$p.WaitForExit(120000)) { throw "Host test timeout. Inspect PID $($p.Id) and $log. Process retained." }
+$p.WaitForExit()
+if ($p.ExitCode -ne 0 -or !(Select-String -LiteralPath $log -SimpleMatch "[CB.TestOnly] host started $id," -Quiet) -or
+    (Select-String -LiteralPath $log -SimpleMatch 'CB701' -Quiet)) { throw "Server failed. Inspect $log" }
+foreach ($item in $Role) {
+ $rows=@(Select-String -LiteralPath $log -SimpleMatch "Volcano.$item] Customizations 6/6, Ragman offers 2/2.")
+ if ($rows.Count -ne 1) { throw "Expected one registration for $item. Inspect $log" }
+ Write-Host $rows[0].Line
+}
+Write-Host "SPT HOST PASS. Normal exit $($p.ExitCode)"
 # Only reachable after the registration marker and a successful test.
 if($stamp -and $p.WaitForExit(10000)){
  try{

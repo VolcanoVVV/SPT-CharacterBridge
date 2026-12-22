@@ -1,5 +1,5 @@
 #requires -Version 7.0
-param([Parameter(Mandatory)][Alias('压缩包')][string]$Archive,[Parameter(Mandatory)][ValidatePattern('^[A-Za-z][A-Za-z0-9]{1,29}$')][Alias('角色')][string]$Id)
+param([Parameter(Mandatory)][Alias('压缩包')][string]$Archive,[Parameter(Mandatory)][ValidatePattern('^[A-Za-z][A-Za-z0-9]{1,29}$')][Alias('角色')][string]$Id,[switch]$DataOnly)
 $ErrorActionPreference='Stop'
 $root="SPT_Runtime/user/mods/CharacterBridge.Server/Roles/$Id/"
 $extensions=Get-Content -LiteralPath "$PSScriptRoot/RoleExtensions.txt"
@@ -20,6 +20,7 @@ try{
   $p=$item.FullName
   if(!$set.Add($p) -or $p -match '\\|:|(^|/)\.\.?(/|$)|//|[ .](/|$)|[\x00-\x1f]'){throw "角色压缩包条目无效 $p"}
   if($p -cin $expected.Keys){
+   if($DataOnly){$expected.Remove($p);continue}
    $trusted=Get-Item -LiteralPath $expected[$p] -ErrorAction Stop
    if($item.Length -ne $trusted.Length -or !$item.Length){throw "扩展长度不匹配 $p"}
    $stream=$item.Open()
@@ -96,5 +97,6 @@ try{
   if($seen){foreach($vId in $seen.Keys){if($vId.StartsWith($prefix)){throw '语音 ID 与角色记录冲突'}}}
   if(@($heads.PSObject.Properties).Count -ne 1 -or @($outfit).Count -ne 2){throw '头部或服装数据无效'}
  }
- Write-Output "ROLE ARCHIVE PASS $Id"
+ if($DataOnly){Write-Output "ROLE DATA PASS $Id (client extension excluded)"}
+ else{Write-Output "ROLE ARCHIVE PASS $Id"}
 }finally{$zip.Dispose()}

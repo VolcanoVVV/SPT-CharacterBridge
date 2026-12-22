@@ -10,17 +10,19 @@ internal sealed class ClientSession : IDisposable
     private readonly ConfigEntry<bool> capture;
     private readonly Func<int> bundleCount;
     private readonly Action<string> log;
+    private readonly RoleDiscovery discovery;
     private Action end;
     private IdleSample sample;
     private bool running;
     private bool requested;
     private int initialBundles;
 
-    internal ClientSession(ConfigFile config, Func<int> bundleCount, Action<string> log, Action end)
+    internal ClientSession(ConfigFile config, Func<int> bundleCount, Action<string> log, Action end, RoleDiscovery discovery)
     {
         this.bundleCount = bundleCount;
         this.log = log;
         this.end = end;
+        this.discovery = discovery;
 
         // Bind once and apply changes only from LateUpdate, including after a config reload.
         // Do not rewrite an existing file just because a new diagnostic was introduced.
@@ -50,7 +52,8 @@ internal sealed class ClientSession : IDisposable
             log("CharacterBridge LateUpdate active");
         }
 
-        // No timer, allocation, scene scan or bundle lookup while collection is off or complete.
+        discovery?.Tick();
+        // The sampler is dormant between captures. Resource verification runs independently.
         bool collect = capture.Value;
         if (collect != requested)
         {
@@ -84,6 +87,7 @@ internal sealed class ClientSession : IDisposable
     {
         if (!running) return;
         running = requested = false;
+        discovery?.Suspend();
         sample = null;
         log("CharacterBridge suspended");
     }

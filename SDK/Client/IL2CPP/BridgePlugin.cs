@@ -16,10 +16,11 @@ public sealed class BridgePlugin : BasePlugin
     private ClientSession session;
     private Action detach;
 
-    public override void Load() => Start(AttachDriver, () => SptContent.Index.Count);
+    public override void Load() => Start(AttachDriver, () => SptContent.Index.Count,
+        new RoleDiscovery(message => Log.LogInfo(message)));
 
     // BepInEx calls Load and Unload on the main thread. Tests replace only the native boundary.
-    internal void Start(Func<ClientSession, Action> attach, Func<int> bundleCount)
+    internal void Start(Func<ClientSession, Action> attach, Func<int> bundleCount, RoleDiscovery discovery = null)
     {
         if (Interlocked.CompareExchange(ref owner, this, null) != null)
             throw new InvalidOperationException("CharacterBridge already has an active session.");
@@ -29,10 +30,10 @@ public sealed class BridgePlugin : BasePlugin
             if (ConfigMigration.CopyIfMissing(Config.ConfigFilePath))
                 Config.Reload();
 
-            session = new ClientSession(Config, bundleCount, message => Log.LogInfo(message), End);
+            session = new ClientSession(Config, bundleCount, message => Log.LogInfo(message), End, discovery);
             API.Workshop.Report = message => Log.LogWarning(message);
             detach = attach(session) ?? throw new InvalidOperationException("Missing driver cleanup.");
-            Log.LogInfo($"CharacterBridge {BridgeRelease.Version} IL2CPP P1 loaded. Diagnostics only, no character replacement.");
+            Log.LogInfo($"CharacterBridge {BridgeRelease.Version} IL2CPP P2 loaded. Manifest checks only, no character replacement.");
         }
         catch
         {
