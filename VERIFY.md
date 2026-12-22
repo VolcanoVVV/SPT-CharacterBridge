@@ -30,6 +30,17 @@ dotnet run --project SDK/Tests/OutfitTests.csproj -c Release
 
 P1 不包含角色替换、Unity 6 资源、服务端、Dance、角色扩展和 Fika。请勿混装旧 Core。SDK 的 Scan 仍可离线使用，旧版 Unity 制作及下列历史流程请使用 `4.1-legacy`。
 
+### P1 实机记录
+
+在 EFT 1.3.5.48982、SPTushonka Custom 5.0.0 和 Unity 6000.5.7f1 下，2026-12-23 01:16 的主菜单会话已核对两份 DLL、BepInEx 加载顺序、BridgeDriver 原生注册与 LateUpdate。主插件和兼容入口各加载一次。启动日志中未发现 CharacterBridge 错误。
+
+| 文件 | SHA256 |
+| --- | --- |
+| CharacterBridge.dll | `3CAD07FFF6C21956D7136CAAF5D9FD9602CE230D29FDE4B725597DD675BF1578` |
+| CharacterBridge.API.dll | `64F5109A25EC5CBE4269B5C032D20C8E88C69E9C6629A964E4CD257D20293183` |
+
+本次记录出现了采样开始和运行暂停，未输出完整的 600 帧窗口。托管测试的零分配结果不能代替实机帧率或原生调用开销。未进入战局。
+
 ## 4.1.6 历史验证说明
 
 公开版基于 Volcano-CharacterBridge 0.8.68.34，使用独立工作目录构建。`-WithRoles` 编译并检查已登记的扩展，客户端构建不生成扩展合集。每个角色 ZIP 由 `SDK/Tools/TestRoleZip.ps1` 校验对应的扩展与许可。首次编译请运行根目录的 Build.ps1。它会调用 Unity 生成资源，然后编译 C# 项目。对比验证以资源名称、可加载性和测试结果为准，重新构建的 Unity 二进制文件可能有不同的哈希值。
