@@ -134,13 +134,15 @@ public static class BuildBridge {
    if(CBRenderModules.Resolve(rainStyle).Anchors)
     RainShelter.BindNormals(mesh,mesh.normals);
    if(File.Exists(input+"Performance.json"))PmxBake.Apply(mesh,input,CBStyleCompiler.Active(p.id),bones);
-   RoleAuthoring.Find(p.id)?.MeshReady(mesh,src.materials.Select(s=>s.name).ToArray());
-   bool bakedContour=CBOutlineBake.Bake(mesh,src.materials.Select(s=>s.name).ToArray(),CBStyleCompiler.Active(p.id));
+   var author=RoleAuthoring.Find(p.id);
+   var slotNames=src.materials.Select(s=>s.name).ToArray();
+   author?.MeshReady(mesh,(string[])slotNames.Clone());
+   bool bakedContour=CBOutlineBake.Bake(mesh,slotNames,CBStyleCompiler.Active(p.id));
    AssetDatabase.CreateAsset(mesh,folder+"/Mesh.asset");
    var sm=go.AddComponent<SkinnedMeshRenderer>();sm.bones=bones;sm.sharedMesh=mesh;
    sm.rootBone=go.transform;sm.localBounds=new Bounds(mesh.bounds.center,Vector3.one*4.8f);sm.updateWhenOffscreen=true;
    sm.sharedMaterials=src.materials.Select((s,i)=>MakeSurface(p,s,src.lobes,folder+"/Surface"+i+".mat")).ToArray();
-   CBToonLab.ApplyBuild(p.id,mesh,sm.sharedMaterials,src.materials.Select(s=>s.name).ToArray());
+   CBToonLab.ApplyBuild(p.id,mesh,sm.sharedMaterials,slotNames);
    if(src.fabricSlot>=0){
     var mask=new Texture2D(1024,1024,TextureFormat.R8,true,true){name="Fabric",wrapMode=TextureWrapMode.Clamp};
     var raw=File.ReadAllBytes(input+"fabric.r8");Require(raw.Length==1024*1024,"织物遮罩需要 1024 × 1024 像素");
@@ -150,7 +152,9 @@ public static class BuildBridge {
    }
    var recipe=CharacterRecipe.Get(p,sm);recipe.baseFabricSlot=src.fabricSlot;
    if(recipe.surfaces.Length==src.materials.Length)for(int j=0;j<src.materials.Length;j++)recipe.surfaces[j].slot=src.materials[j].name;
-   RoleAuthoring.Find(p.id)?.BeforeBake(recipe);
+   RoleAuthoring.ApplyBeforeBake(author,recipe,sm,bakedContour);
+   Require(!recipe.rig.bakedContour||mesh.GetVertexAttributeDimension(UnityEngine.Rendering.VertexAttribute.TexCoord5)==4,
+           "描线需要四分量 UV5 "+p.id);
    var animations=recipe.Bake(sm,modelOnly);
    // Bake after all authored morphs to preserve existing channel indices.
    string[] eyeNames=File.Exists(input+"Performance.json")?
@@ -175,14 +179,13 @@ public static class BuildBridge {
    UpperContactBake.Apply(p,recipe.rig,sm,equipment);
    var paints=sm.sharedMaterials;
    for(int i=0;i<paints.Length;i++)src.materials[i].mmd?.Apply(paints[i]);
-   CBStyleCompiler.ApplyBuild(p.id,sm.sharedMaterials,src.materials.Select(s=>s.name).ToArray());
-   CBStyleCompiler.FitWave(p.id,sm,sm.sharedMaterials);
-   EF30Studio.BindFibres(mesh,bones,sm.sharedMaterials,CBStyleCompiler.Active(p.id));
-   ZenlessBake.Apply(p.id,sm,src.materials.Select(s=>s.name).ToArray(),input,folder);
-   if(Z30Compiler.Enabled(p.id))Z30Bake.Apply(p.id,sm,src.materials.Select(s=>s.name).ToArray(),input,folder);
+   CBStyleCompiler.ApplyBuild(p.id,paints,slotNames);
+   CBStyleCompiler.FitWave(p.id,sm,paints);
+   EF30Studio.BindFibres(mesh,bones,paints,CBStyleCompiler.Active(p.id));
+   ZenlessBake.Apply(p.id,sm,slotNames,input,folder);
+   if(Z30Compiler.Enabled(p.id))Z30Bake.Apply(p.id,sm,slotNames,input,folder);
    var portrait=AssetDatabase.LoadAssetAtPath<Shader>(ShaderFile(p.id,"Portrait"));
-   var veilNames=src.materials.Select(m=>m.name).ToArray();
-   var veil=VeilSetup.ForModel(p.id,veilNames,sm.sharedMaterials,true);
+   var veil=VeilSetup.ForModel(p.id,slotNames,sm.sharedMaterials,true);
    if(veil!=null&&veil.enabled){
     if(!Private(p.id)||!portrait||portrait.FindPropertyIndex("_CBFeatureRole")<0)
      throw new InvalidDataException("请使用带透眉 2.0 的角色独立渲染器 "+p.id);
@@ -191,7 +194,7 @@ public static class BuildBridge {
      foreach(string passName in new[]{"BrowFeatures","BrowLayers","SoftVeil","VeilDepth"})
       if(probe.FindPass(passName)<0)throw new InvalidDataException("透眉缺少绘制通道 "+passName);
     }finally{Object.DestroyImmediate(probe);}
-    veil.Apply(veilNames,sm.sharedMaterials,true,sm.sharedMesh);
+    veil.Apply(slotNames,sm.sharedMaterials,true,sm.sharedMesh);
    }
    if(CBRenderModules.Resolve(rainStyle).Actor){
     var rainMaterials=sm.sharedMaterials;
@@ -216,8 +219,8 @@ public static class BuildBridge {
 
    Require(portrait && !ShaderUtil.ShaderHasError(portrait),portrait?string.Join(" / ",ShaderUtil.GetShaderMessages(portrait).Select(x=>x.line+" "+x.message)):"缺少 Portrait 着色器");
    string metadata=folder+"/CharacterProfile.json";
-   recipe.rig.eyeParts=EyeLayout.Encode(src.materials.Select(x=>x.name).ToArray());
-   recipe.rig.bakedContour=bakedContour;EditorUtility.SetDirty(recipe);AssetDatabase.SaveAssets();
+   recipe.rig.eyeParts=EyeLayout.Encode(slotNames);
+   EditorUtility.SetDirty(recipe);AssetDatabase.SaveAssets();
    File.WriteAllText(metadata,JsonUtility.ToJson(recipe.rig));
    AssetDatabase.ImportAsset(metadata,ImportAssetOptions.ForceSynchronousImport);
    if(!modelOnly){
@@ -252,7 +255,7 @@ public static class BuildBridge {
     AssetDatabase.ImportAsset(stage,ImportAssetOptions.ForceSynchronousImport);roleAssets.Add(stage);
    }
    string config=CBStyleCompiler.Settings(p.id);
-   if(veil!=null)config=veil.Settings(p.id,config,folder,veilNames);
+   if(veil!=null)config=veil.Settings(p.id,config,folder,slotNames);
    var inkSkin=AssetDatabase.LoadAssetAtPath<GameObject>(prefab).GetComponentInChildren<SkinnedMeshRenderer>(true);
    var profile42=CBStyleCompiler.Active(p.id);
    if(profile42&&profile42.style.ef42&&EF25Studio.Active(profile42.style)){

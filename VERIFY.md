@@ -1,6 +1,6 @@
 # 构建与验证
 
-## 0.9.0 P3a · Unity 6 API 预检
+## 0.9.0 P3 · Unity 6 预检与资源验收
 
 从全新检出的仓库根目录用 PowerShell 7 运行。指定 6000.5.7f1 的 Unity.exe 和 .NET SDK。第一条测试只读编辑器引用，不启动 Unity。后两条需要编辑器授权与可用的 D3D11 设备，分别在新的副本中构建并回读资源。
 
@@ -16,6 +16,20 @@ $env:CB_UNITY = 'D:\Unity\6000.5.7f1\Editor\Unity.exe'
 ### P3a 验证记录
 
 763 个工程输入，JigglePhysics、运行时、编辑器三个程序集使用 Unity 6000.5.7f1 托管引用编译通过。31 条 CS0649 来自序列化、JSON 读入或客户端赋值的字段。已检查版本误选、输入不符及旧包版本拒绝。原工程仍为 2022.3.43f1。首次独立导入时编辑器连接授权客户端反复超时。尚缺 Unity 内的编译、核心 6 包与含 Dance 的 8 包回读、两名角色重新导出及游戏内验证。预检不能证明着色器、IL2CPP 运行时或模型显示正确。
+
+### P3b 角色制作脚本预检
+
+本地有角色原工程时，可指定一份可信的 Recipes/<角色 ID>/Editor 目录。此模式仅编译顶层 C# 文件，同名脚本优先使用本仓库 RolePacks 的实现，保留原工程与副本的差异，不合并旧插件。检查实际使用的来源时可查看副本中的 role-sources.sha256。-VerifyInputs 只覆盖 SDK 清单。此模式不执行 Unity、不带入模型或角色数据，也不生成客户端扩展。
+
+```powershell
+./SDK/Tools/TestUnity6.ps1 -VerifyInputs -RecipeEditor ../CharacterBridge/Unity/Assets/Recipes/Perlica/Editor
+./SDK/Tools/TestUnity6.ps1 -VerifyInputs -RecipeEditor ../Characters/Daniya/Unity/Assets/Recipes/Daniya/Editor
+dotnet run -c Release --project SDK/Tests/Compatibility/CompatibilityTests.csproj
+```
+
+佩丽卡 7 个附加脚本与达妮娅 9 个附加脚本分别编译通过。前者与基础工程相同，后者另有 2 条调色输入 JSON 字段的 CS0649。恢复带材质的 BeforeBake 重载，保留只接收配方的调用。离线测试覆盖无扩展、材质引用一致性、旧接口调用次数及重复烘焙状态重置。实际 UV5、材质、动态表现仍需编辑器和游戏检查。
+
+首次批处理使用的是 API 修复前的隔离副本。授权客户端连接被拒绝，包管理器明确报告授权原因并注册 0 个包，随后出现 CS1069，编辑器以代码 1 退出。未得到可用的 Unity 6 资源。确认授权恢复后用干净副本重新执行两种构建。不能把托管引用测试当作本次导入的复验结果。
 
 ## 0.9.0 P2 · SPT 5.0.0 IL2CPP
 

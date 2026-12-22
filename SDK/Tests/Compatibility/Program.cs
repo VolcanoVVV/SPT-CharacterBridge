@@ -5,6 +5,7 @@ using CharacterBridge;
 using CharacterBridge.API;
 
 static void Check(bool condition,string reason){if(!condition)throw new Exception(reason);}
+AuthoringTests.Run();
 int notified=0,unloaded=0,errors=0;
 float current=1;
 Workshop.Report=_=>errors++;

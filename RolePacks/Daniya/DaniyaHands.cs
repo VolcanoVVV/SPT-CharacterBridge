@@ -217,7 +217,12 @@ internal static class DaniyaHands {
     if(!poseSeen){firstWrist=wrist.point;firstFinger=local;poseSeen=true;}
     else if(Quaternion.Angle(local,firstFinger)>3){
      reported=true;
-     Debug.Log($"Daniya native hand motion verified {skin.GetInstanceID()} fingerDelta={Quaternion.Angle(local,firstFinger):F1} wristDelta={(wrist.point-firstWrist).magnitude:F3}");
+#if UNITY_6000_5_OR_NEWER || CB_IL2CPP
+     var id=skin.GetEntityId();
+#else
+     var id=skin.GetInstanceID();
+#endif
+     Debug.Log($"Daniya native hand motion verified {id} fingerDelta={Quaternion.Angle(local,firstFinger):F1} wristDelta={(wrist.point-firstWrist).magnitude:F3}");
     }
    }
    if(skin.GetBlendShapeWeight(shape)!=100)skin.SetBlendShapeWeight(shape,100);

@@ -11,6 +11,7 @@
   <Compile Include="../../Client/RetryFiles.cs" Link="RetryFiles.cs" />
   <Compile Include="../../Examples/FoundationExample.cs" Link="FoundationExample.cs" />
   <Compile Include="../../Unity/Assets/Runtime/Climate.cs" Link="Climate.cs" />
+  <Compile Include="../../Unity/Assets/Editor/RoleAuthoring.cs" Link="RoleAuthoring.cs" />
   <Compile Include="../../Examples/WeatherExample.cs" Link="WeatherExample.cs" />
  </ItemGroup>
 </Project>
