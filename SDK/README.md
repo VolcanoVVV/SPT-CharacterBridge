@@ -16,7 +16,7 @@
 
 [4.0 面部光照与遮罩制作](Docs/绝区零Shader4.0.md)
 
-> GitHub 源码版请先在仓库根目录运行 ./Build.ps1 -CoreOnly，再使用本目录的角色制作工具。编译资源、角色专用示例和素材不随源码分发。
+> GitHub 源码版请先在仓库根目录运行 ./Build.ps1 -CoreOnly，再使用本目录的角色制作工具。使用 [RolePacks](../RolePacks/README.md) 的角色在导出时自动附带匹配的客户端扩展。编译资源和素材不随源码分发。
 
 [专属 Shader 目录](Docs/专属Shader目录.md) · [隔离测试与维护](Docs/游戏着色隔离与制作复盘.md) · [眼部、暗场与语音口型](Docs/眼部暗场与语音口型.md)
 

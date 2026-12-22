@@ -94,15 +94,9 @@ try {
         }
     }
     if ($WithRoles) {
-        $extensions = 'BepInEx/plugins/CharacterBridgeRoles'
-        $roles = @{"$extensions/LICENSE.md" = '../RolePacks/LICENSE.md'}
-        foreach ($role in 'Appraiser','Daniya','Evelyn','Lacrimosa','Lumine','Luxier','Perlica','Yvonne') {
-            Build-BridgeProject "../RolePacks/$role/Role.csproj"
-            $roles["$extensions/LocalRole.$role.dll"] = "../RolePacks/$role/$bin/LocalRole.$role.dll"
-        }
-        New-BridgePackage Roles $roles
+        & "$PSScriptRoot/BuildRoleExtensions.ps1" -GameDir $GameDir
     }
-    & "$PSScriptRoot/TestClientPackages.ps1" -Directory $run -GameDir $GameDir -WithDance:$WithDance -WithRoles:$WithRoles -WithFika:([bool]$FikaDll) -CoreOnly:$CoreOnly
+    & "$PSScriptRoot/TestClientPackages.ps1" -Directory $run -GameDir $GameDir -WithDance:$WithDance -WithFika:([bool]$FikaDll) -CoreOnly:$CoreOnly
     Write-Host "Build complete in $run. No files were installed into the game."
 }
 finally { Pop-Location }

@@ -22,7 +22,7 @@ SPT_Runtime/user/mods/CharacterBridge.Server/
 ```
 
 - SDK 内的 ServerTemplates/Appraiser/Volcano-Appraiser 是制作目录名。导出后用 Roles/Appraiser。原有角色数据、资源路径、外观 ID 与作者说明保留，旧版角色注册 DLL 不进入 Roles。
-- 角色模型、动作、可选语音通过 SPT 的资源清单分发。已有角色的客户端扩展仍在 BepInEx 下，模型和外观注册不需要额外角色 DLL。框架仍需要 SPT 及相应的客户端插件和共享资源。
+- 角色模型、动作、可选语音通过 SPT 的资源清单分发。角色包按 ID 附带需要的客户端扩展，解压到游戏根目录后位于 BepInEx/plugins/CharacterBridgeRoles/<ID>/。普通角色没有 DLL。框架仍需要 SPT 及相应的客户端插件和共享资源。
 - 关服后再增减角色。旧的 user/mods/Volcano-Appraiser 和新目录同时存在时，新服务端将跳过该角色，检查启动日志中的 CB701。不要直接合并两份不同版本。其他依赖 WTT 的模组仍需自己的前置。
 - 如需卸载带语音的角色，先在工坊切换回原生声音并换上仍会保留的外观。自定义声音的 ID 写入 PMC 存档，删除资源前应让存档解除引用。切换脚本只回退模组文件，不会还原游玩进度。
 

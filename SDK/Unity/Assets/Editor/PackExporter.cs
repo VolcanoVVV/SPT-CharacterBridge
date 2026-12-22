@@ -100,7 +100,7 @@ public static class PackExporter {
  public static void Export(CharacterRecipe r,bool modelOnly=false){
   if(!r||EditorApplication.isPlayingOrWillChangePlaymode||EditorApplication.isCompiling)return;
   var name=r.rig.id;
-  string target=EditorUtility.SaveFilePanel("导出独立角色数据包","",name+(modelOnly?"-ModelOnly":"-Server"),"zip");
+  string target=EditorUtility.SaveFilePanel("导出角色安装包","",name+(modelOnly?"-ModelOnly":"-Server"),"zip");
   if(string.IsNullOrEmpty(target))return;
   if(modelOnly)BuildBridge.ModelOnly();else BuildBridge.Run();WriteZip(name,target,modelOnly);Debug.Log("角色包已生成 "+target);
  }
@@ -110,21 +110,66 @@ public static class PackExporter {
   return rel=="Voices.json"||rel=="bundles.json"||rel.StartsWith("db/")&&rel.EndsWith(".json")||
    rel.StartsWith("bundles/")&&rel.EndsWith(".bundle")||rel.EndsWith(".txt")||rel.EndsWith(".md");
  }
+ // Never accept executable input from templates, role data, or the game installation.
+ static System.Collections.Generic.Dictionary<string,byte[]> ExtensionFiles(string id){
+  var result=new System.Collections.Generic.Dictionary<string,byte[]>();
+  var registered=File.ReadAllLines("../Tools/RoleExtensions.txt");
+  if(!registered.Contains(id,StringComparer.OrdinalIgnoreCase))return result;
+  if(!registered.Contains(id))throw new InvalidDataException("Wrong extension ID case: "+id);
+  string name="LocalRole."+id;
+  string dll="../../RolePacks/"+id+"/bin/Release/netstandard2.1/"+name+".dll";
+  if(!File.Exists(dll)||System.Reflection.AssemblyName.GetAssemblyName(Path.GetFullPath(dll)).Name!=name)
+   throw new InvalidDataException("Build the matching extension first: ./Build.ps1 -WithRoles ("+id+")");
+  string folder="BepInEx/plugins/CharacterBridgeRoles/"+id+"/";
+  result.Add(folder+name+".dll",File.ReadAllBytes(dll));
+  result.Add(folder+"LICENSE.md",File.ReadAllBytes("../../RolePacks/LICENSE.md"));
+  return result;
+ }
+ static void CheckId(string id){
+  if(!System.Text.RegularExpressions.Regex.IsMatch(id,@"\A[A-Za-z][A-Za-z0-9]{1,29}\z"))throw new ArgumentException("ID");
+ }
  public static void WriteZip(string id,string target,bool modelOnly=false){
-  if(!System.Text.RegularExpressions.Regex.IsMatch(id,"^[a-zA-Z0-9]+$"))throw new ArgumentException("ID");
-  string tmp=target+"."+Guid.NewGuid().ToString("N")+".tmp";
+  CheckId(id);
   string mod=Mod(id),src="../ServerTemplates/"+id+"/"+mod+"/",dst=Root+mod+"/";
+  var files=Directory.GetFiles(src,"*",SearchOption.AllDirectories).Select(x=>x.Substring(src.Length).Replace('\\','/'))
+   .Concat(new[]{"bundles/"+CharacterAsset.Key(id),"bundles/"+Library.Key(id)});
+  WriteArchive(id,target,modelOnly,dst,files);
+ }
+ // Batch export from an existing shared-server Roles directory without rebuilding model assets.
+ public static void PackageRoles(){
+  var args=Environment.GetCommandLineArgs();
+  string Arg(string key){
+   int i=Array.IndexOf(args,key);
+   if(i<0||i+1>=args.Length)throw new ArgumentException(key);
+   return args[i+1];
+  }
+  string source=Arg("-cbRoles"),output=Arg("-cbOutput");
+  foreach(var id in Arg("-cbIds").Split(',')){
+   CheckId(id);
+   string dst=Path.Combine(source,id)+Path.DirectorySeparatorChar;
+   var registration=JsonUtility.FromJson<Registration>(File.ReadAllText(dst+"CharacterBridge.Server.json"));
+   if(registration.version!=1||registration.id!=id)throw new InvalidDataException("Wrong registration: "+id);
+   var files=Directory.GetFiles(dst,"*",SearchOption.AllDirectories).Select(x=>x.Substring(dst.Length).Replace('\\','/'));
+   WriteArchive(id,Path.Combine(output,id+".zip"),false,dst,files);
+   Debug.Log("ROLE PACKAGE PASS "+id);
+  }
+ }
+ static void WriteArchive(string id,string target,bool modelOnly,string dst,System.Collections.Generic.IEnumerable<string> files){
+  string tmp=target+"."+Guid.NewGuid().ToString("N")+".tmp";
   var notices=CbReleaseNotices.Read();
+  var extension=ExtensionFiles(id);
   try{
    using(var archive=ZipFile.Open(tmp,ZipArchiveMode.Create)){
     foreach(var file in notices)
+     using(var stream=archive.CreateEntry(file.Key).Open())stream.Write(file.Value,0,file.Value.Length);
+    foreach(var file in extension)
      using(var stream=archive.CreateEntry(file.Key).Open())stream.Write(file.Value,0,file.Value.Length);
     string root="SPT_Runtime/user/mods/"+"CharacterBridge.Server/Roles/"+id+"/";
     {
      using(var writer=new StreamWriter(archive.CreateEntry(root+"CharacterBridge.Server.json").Open()))
       writer.Write(JsonUtility.ToJson(new Registration{id=id},true));
     }
-    foreach(var rel in Directory.GetFiles(src,"*",SearchOption.AllDirectories).Select(x=>x.Substring(src.Length).Replace('\\','/')).Concat(new[]{"bundles/"+CharacterAsset.Key(id),"bundles/"+Library.Key(id)})){
+    foreach(var rel in files){
      if(!Include(id,rel))continue;
      string entry=root+rel;
      if(modelOnly&&rel=="bundles/"+Library.Key(id))continue;
@@ -136,6 +181,15 @@ public static class PackExporter {
     }
    }
    CbReleaseNotices.Verify(tmp,notices);
+   using(var zip=ZipFile.OpenRead(tmp)){
+    foreach(var pair in extension){
+     using(var stream=zip.Entries.Single(e=>e.FullName==pair.Key).Open())
+     using(var memory=new MemoryStream()){
+      stream.CopyTo(memory);
+      if(!pair.Value.SequenceEqual(memory.ToArray()))throw new InvalidDataException(pair.Key);
+     }
+    }
+   }
    try{if(File.Exists(target))File.Replace(tmp,target,null);else File.Move(tmp,target);}
    catch(IOException) when(File.Exists(target)&&File.Exists(tmp)){
     string alternate=Path.ChangeExtension(target,"."+Guid.NewGuid().ToString("N")+".zip");

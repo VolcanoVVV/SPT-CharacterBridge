@@ -5,7 +5,6 @@ param(
     [string]$GameDir=$env:CB_GAME,
     [switch]$WithDance,
     [switch]$WithFika,
-    [switch]$WithRoles,
     [switch]$CoreOnly
 )
 $ErrorActionPreference='Stop'
@@ -20,12 +19,6 @@ if($WithDance){$expected.Dance=@("$dance/CharacterBridge.Dance.dll","$dance/char
 if($WithFika){
     $expected.Fika=@("$core/CharacterBridge.Fika.dll")
     if($WithDance){$expected.DanceFika=@("$dance/CharacterBridge.Dance.Fika.dll")}
-}
-if($WithRoles){
-    $expected.Roles=@('BepInEx/plugins/CharacterBridgeRoles/LICENSE.md')
-    foreach($role in 'Appraiser','Daniya','Evelyn','Lacrimosa','Lumine','Luxier','Perlica','Yvonne'){
-        $expected.Roles+="BepInEx/plugins/CharacterBridgeRoles/LocalRole.$role.dll"
-    }
 }
 if(@(Get-ChildItem -LiteralPath $Directory -File -Filter '*.zip').Count -ne $expected.Count){throw 'Unexpected package count'}
 foreach($name in $expected.Keys){

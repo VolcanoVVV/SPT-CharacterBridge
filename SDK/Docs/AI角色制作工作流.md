@@ -189,7 +189,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath "./Build/$id-Server.zip"
 2. 打开 `Build/Portrait.png`、`Build/Toon.png`、`Build/Outline.png`，有 InkOn/InkOff 时并排检查。与基线对照相同部位。若打包后风格消失，查角色编号、RenderStyle 启用状态、私有 Toon 与 Portrait、实际包时间和哈希。粉紫错误材质先查 Shader 编译日志。旧工坊设置可能遮盖新默认值。
 3. 有获准的测试环境才安装。退出游戏与服务端，备份同名包。完整 Core 与角色 Server 各解压到同一个游戏根目录，分别检查 BepInEx/plugins/CharacterBridge 与 SPT_Runtime/user/mods。已有其他角色时保留共享核心及其他角色目录。角色有单独扩展才装对应版本。不要再用构建目录的简版 CharacterBridge-Client.zip 覆盖完整 Core。
 4. 客户端用默认值检查主菜单和装备预览首帧、近景、背面、室内外、昼夜、雨天，切换装备与角色。左 Ctrl + F11 打开角色工坊核对角色控制项。查第一人称手臂、换弹、第三人称持枪、眼神眨眼、动作打断恢复、头发和挂件。近远景看描线闪烁。保持原版碰撞、受击、护甲和骨骼判定。记录实测环境和性能，缺环境标「未测」。
-5. 面向玩家交付 `Build/<ID>-Server.zip`、确有需要的角色扩展、核心版本说明、依赖、安装与回退说明和 SHA-256。面向作者另交 Mapping、表演计划、材质表、风格和对照图。不要夹带 PMX 原始归档、游戏 DLL、存档、个人配置、缓存或 LocalTest。遵守模型及第三方组件的分发条件。
+5. 面向玩家交付 `Build/<ID>-Server.zip`（含对应扩展）、核心版本说明、依赖、安装与回退说明和 SHA-256。面向作者另交 Mapping、表演计划、材质表、风格和对照图。不要夹带 PMX 原始归档、游戏 DLL、存档、个人配置、缓存或 LocalTest。遵守模型及第三方组件的分发条件。
 
 ### 给委托人的结果格式
 

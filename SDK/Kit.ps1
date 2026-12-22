@@ -72,6 +72,7 @@ try{
  }
  if($Step -in 'Build','Repack'){
   Require-File Role "Profiles/$Role.json"
+  & "$root/Tools/BuildRoleExtensions.ps1" -GameDir $GameDir -Id $Role
  }
  $env:CB_SERVER_MODE='shared'
  Require-File Editor $Editor
@@ -87,5 +88,5 @@ try{
  & "$root/Tools/TestRoleZip.ps1" -Archive $zip -Id $Role
  $hash=(Get-FileHash -LiteralPath $zip).Hash
  "$hash  $Role-Server.zip" | Set-Content "Build/$Role-SHA256.txt" -Encoding utf8NoBOM
- Write-Host "角色独立包 $zip。请勿随附客户端、共享服务端或旧版核心。"
+ Write-Host "角色包 $zip。已按角色 ID 纳入对应扩展，解压到游戏根目录。"
 }finally{Pop-Location}

@@ -6,7 +6,7 @@ Volcano-CharacterBridge 让 SPT 角色包使用独立的展示骨架、表情、
 
 ## 0.8.68.34 · 跳舞改为可选附属 MOD
 
-首次安装解压 Core 到游戏根目录。需要跳舞时，再解压 Dance 并准备兼容的动作包。单装 Core 时不会接管 N 键，也不会加载动作库。角色工坊、表情、语音、装备、待机和普通视角切换继续由核心提供。
+首次安装将 Core 和想使用的角色包解压到游戏根目录。需要跳舞时，再解压 Dance 并准备兼容的动作包。单装 Core 时不会接管 N 键，也不会加载动作库。角色工坊、表情、语音、装备、待机和普通视角切换继续由核心提供。
 
 | 包名 | 用途 | 依赖 |
 | --- | --- | --- |
@@ -14,7 +14,6 @@ Volcano-CharacterBridge 让 SPT 角色包使用独立的展示骨架、表情、
 | Dance | 长按 N 打开转盘，R 编辑，提供动作播放、预览、音乐与镜头 | Core、可用动作 |
 | Fika | 联机体型同步 | Core、Fika.Core |
 | DanceFika | 舞蹈同步和附近跟跳 | Core、Dance、Fika.Core |
-| Roles | 8 个角色扩展 DLL | Core、对应角色资源 |
 
 **从旧版升级时请替换原主插件。** 装有旧 CharacterBridge.Fika.dll 时也需同步更新或停用。旧联机插件包含舞蹈同步逻辑。卸载舞蹈只需在退出游戏后移出 `BepInEx/plugins/CharacterBridge.Dance` 目录。详见[升级、卸载与联机说明](SDK/Docs/Dance.md)。
 
@@ -22,7 +21,7 @@ Volcano-CharacterBridge 让 SPT 角色包使用独立的展示骨架、表情、
 
 - 主插件 GUID 为 `com.volcano.characterbridge`。首次启动时，如果新配置不存在，会复制旧的 `volcano.characterbridge.cfg` 并保留原件。旧 GUID 仅用于满足以前的依赖声明。升级时请替换旧版 DLL，避免同时加载两套框架。
 - [独立服务端与 Voice V1](SDK/Docs/Independent.md) 统一从 `SPT_Runtime/user/mods/CharacterBridge.Server/Roles/<ID>` 注册角色。框架不再依赖 WTT。工坊能单独切换 PMC 语音，换装保留当前声音。旧角色迁移前请备份，避免重复注册。
-- [8 个可选角色扩展](RolePacks/README.md) 提供各自的运行时代码。对应的角色模型和资源包由使用者另行准备。
+- 每个角色只需安装对应的角色包。需要专属代码时，包内已包含该角色的客户端扩展和许可。多人游戏的每个客户端都要安装相应角色包。
 - [Lighting 3.0](SDK/Docs/Lighting3.md)、[室内脸影](SDK/Docs/FaceScene.md) 和 [SDK 兼容性检查](SDK/Docs/Compatibility1.md) 随源码提供。
 
 ## 角色工坊与渲染
@@ -80,7 +79,7 @@ $env:CB_UNITY = 'D:\Unity\2022.3.43f1\Editor\Unity.exe'
 默认构建回读 6 个核心资源包，编译主插件、API 和独立服务端。编译结果留在仓库内，脚本不会写入游戏目录。
 
 - **同时构建跳舞附属 MOD**　执行 `./Build.ps1 -WithDance`，额外回读动作库与预览资源，单独生成 Dance 包。
-- **附带 8 个角色扩展**　执行 `./Build.ps1 -WithRoles`。扩展单独输出到 Roles 包。
+- **制作带扩展的角色包**　`./Build.ps1 -WithRoles` 为 Unity 预编译[已登记的扩展](RolePacks/README.md)。导出角色时自动合入对应 DLL。
 - **只编译客户端**　执行 `./Build.ps1 -CoreOnly`，可跳过服务端依赖。
 - **包含联机适配**　执行 `./Build.ps1 -FikaDll 'D:\SPT\BepInEx\plugins\Fika\Fika.Core.dll'`，需自行提供兼容版本。加上 `-WithDance` 时同时生成 DanceFika 包。
 - **增量编译**　完成一次完整构建后，若未改 Shader 和眼部索引，可以使用 `./Build.ps1 -SkipUnity`。也可在 Unity 的 CharacterBridge 菜单中运行 构建客户端资源。

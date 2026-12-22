@@ -2,15 +2,38 @@
 param([Parameter(Mandatory)][Alias('压缩包')][string]$Archive,[Parameter(Mandatory)][ValidatePattern('^[A-Za-z][A-Za-z0-9]{1,29}$')][Alias('角色')][string]$Id)
 $ErrorActionPreference='Stop'
 $root="SPT_Runtime/user/mods/CharacterBridge.Server/Roles/$Id/"
+$extensions=Get-Content -LiteralPath "$PSScriptRoot/RoleExtensions.txt"
+if($Id -in $extensions -and $Id -cnotin $extensions){throw "角色 ID 大小写错误 $Id"}
+$expected=@{}
+if($Id -cin $extensions){
+ $client="BepInEx/plugins/CharacterBridgeRoles/$Id"
+ $projects="$PSScriptRoot/../../RolePacks"
+ $expected["$client/LocalRole.$Id.dll"]="$projects/$Id/bin/Release/netstandard2.1/LocalRole.$Id.dll"
+ $expected["$client/LICENSE.md"]="$projects/LICENSE.md"
+}
+. "$PSScriptRoot/CBLicenses.ps1"
+Assert-CbNoticeArchive (Resolve-Path -LiteralPath $Archive).Path
 $zip=[IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $Archive))
 try{
  $set=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
  foreach($item in $zip.Entries){
   $p=$item.FullName
-  if(!$set.Add($p) -or $p -match '\\|:|(^|/)\.\.?(/|$)|//|[ .](/|$)' -or
-   (!$p.StartsWith($root,[StringComparison]::Ordinal) -and !$p.StartsWith('CharacterBridge-Licenses/'))){throw "角色压缩包条目无效 $p"}
-  if($p -match '\.(dll|exe|ps1|bat|cmd|js|com|vbs)$'){throw "包含未经允许的程序文件 $p"}
+  if(!$set.Add($p) -or $p -match '\\|:|(^|/)\.\.?(/|$)|//|[ .](/|$)|[\x00-\x1f]'){throw "角色压缩包条目无效 $p"}
+  if($p -cin $expected.Keys){
+   $trusted=Get-Item -LiteralPath $expected[$p] -ErrorAction Stop
+   if($item.Length -ne $trusted.Length -or !$item.Length){throw "扩展长度不匹配 $p"}
+   $stream=$item.Open()
+   try{$actual=(Get-FileHash -InputStream $stream -Algorithm SHA256).Hash}finally{$stream.Dispose()}
+   if($actual -ne (Get-FileHash -LiteralPath $trusted.FullName -Algorithm SHA256).Hash){throw "扩展校验失败 $p"}
+   $expected.Remove($p)
+   continue
+  }
+  if($p.StartsWith('CharacterBridge-Licenses/',[StringComparison]::Ordinal)){continue}
+  if(!$p.StartsWith($root,[StringComparison]::Ordinal) -or $p.Substring($root.Length) -cnotmatch '\A(Voices\.json|bundles\.json|CharacterBridge\.Server\.json|db/.+\.json|bundles/.+\.bundle|.+\.(?i:txt|md))\z'){
+   throw "禁止的角色包条目 $p"
+  }
  }
+ if($expected.Count){throw "缺少对应角色扩展或许可 $($expected.Keys -join ', ')"}
  foreach($rel in @('bundles.json',('bundles/characterbridge/'+$Id.ToLowerInvariant()+'.bundle'),'CharacterBridge.Server.json')){
   if(!$set.Contains($root+$rel)){throw "缺少 $rel"}
  }
