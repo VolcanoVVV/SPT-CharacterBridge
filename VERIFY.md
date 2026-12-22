@@ -15,7 +15,7 @@ $env:CB_UNITY = 'D:\Unity\6000.5.7f1\Editor\Unity.exe'
 
 ### P3a 验证记录
 
-763 个工程输入，JigglePhysics、运行时、编辑器三个程序集使用 Unity 6000.5.7f1 托管引用编译通过。31 条 CS0649 来自序列化、JSON 读入或客户端赋值的字段。已检查版本误选、输入不符及旧包版本拒绝。原工程仍为 2022.3.43f1。首次独立导入时编辑器连接授权客户端反复超时。尚缺 Unity 内的编译、核心 6 包与含 Dance 的 8 包回读、两名角色重新导出及游戏内验证。预检不能证明着色器、IL2CPP 运行时或模型显示正确。
+763 个工程输入，JigglePhysics、运行时、编辑器三个程序集使用 Unity 6000.5.7f1 托管引用编译通过。31 条 CS0649 来自序列化、JSON 读入或客户端赋值的字段。已检查版本误选、输入不符及旧包版本拒绝。预检当时使用 2022.3.43f1 工程输入。后续完整的编辑器结果见下文。
 
 ### P3b 角色制作脚本预检
 
@@ -29,7 +29,7 @@ dotnet run -c Release --project SDK/Tests/Compatibility/CompatibilityTests.cspro
 
 佩丽卡 7 个附加脚本与达妮娅 9 个附加脚本分别编译通过。前者与基础工程相同，后者另有 2 条调色输入 JSON 字段的 CS0649。恢复带材质的 BeforeBake 重载，保留只接收配方的调用。离线测试覆盖无扩展、材质引用一致性、旧接口调用次数及重复烘焙状态重置。实际 UV5、材质、动态表现仍需编辑器和游戏检查。
 
-首次批处理使用的是 API 修复前的隔离副本。授权客户端连接被拒绝，包管理器明确报告授权原因并注册 0 个包，随后出现 CS1069，编辑器以代码 1 退出。未得到可用的 Unity 6 资源。确认授权恢复后用干净副本重新执行两种构建。不能把托管引用测试当作本次导入的复验结果。
+首次导入因授权连接失败而中止。后续在干净工程完成复测。
 
 ### P3c 隔离角色输入与网格检查
 
@@ -51,7 +51,33 @@ $daniya = & $tool -Id Daniya -RoleRoot ../Characters/Daniya -LegacyRest -VerifyI
 
 佩丽卡原四件与 OriginalLook 的历史输出逐件核对 SHA-256，骨路径与 SDK 一致。扩展布局使用本地提供的专属 Build.Run，保留颜色、法线与分区数据，不能用 StarterHost 读取该布局。达妮娅的 -LegacyRest 仅适用于已确认的无头位置与法线流。只在副本插入 8 字节 CBH1 标识和顶点数，去除这 8 字节后验证与原件逐字节相同。已有 CBH1 的工程请省略此开关。
 
-隔离输入不包含旧宿主包或旧客户端 DLL。恢复编辑器授权通信后，先完成核心与 Dance 资源的独立回读。随后分别构建宿主，确认四件均为 Unity 6 且映射无误，再构建展示模型并用新的 Unity 进程运行 Starter.Validate。自定义宿主需将新构建的四件放入副本的 ServerTemplates 对应目录。实际渲染、角色插件与发布许可另行验收。
+### Unity 6000.5.7f1 实际构建与注册回归
+
+主线工程版本已迁至 6000.5.7f1（017862109af0）。仅使用原工程所需的模块及嵌入式 JigglePhysics。参考 WTT unity6 的序列化字段，保留原有内置渲染管线与 Gamma 设置。本机旧 Hub 的授权进程与批处理连接失败，退出 Hub 后编辑器自带的客户端成功连接。若包管理器显示注册 0 个包，先核对授权连接再诊断模块缺失。短路径副本还避免了升级时的包缓存长路径异常。
+
+使用上面两条客户端资源构建命令后，可继续运行下列命令。只传入可信的作者工程，-BuildBundles 会执行副本中的编辑器代码。脚本通过独立的编辑器进程分别构建宿主、展示模型和回读，结果保存在每个副本的 host.log、display.log、verify.log 与 Build 目录。全程无需修改游戏安装。
+
+```powershell
+$tool = './SDK/Tools/New-Unity6RoleCheck.ps1'
+$p = & $tool -Id Perlica -RoleRoot ../CharacterBridge -ExtendedHost ../Characters/Perlica/Skin/OriginalLook -VerifyInputs -BuildBundles -WithActions
+$d = & $tool -Id Daniya -RoleRoot ../Characters/Daniya -LegacyRest -VerifyInputs -BuildBundles
+$fixtures = & ./SDK/Tools/New-Unity6Fixtures.ps1 -Workspaces $p,$d
+./SDK/TestRegistration.ps1 -GameDir $env:CB_GAME -Archives $fixtures -KeepTest
+```
+
+两种构建的 6 个公共包 SHA-256 一致，含 Dance 的构建另有 2 包。逐包核对 UnityFS 版本及总长度。角色回读检查四件宿主、预制体脚本、第一人称网格、Shader、骨骼和渲染差分。达妮娅的私有材质引用按 RolePacks 中的 Unity6Includes.json 在副本内恢复，引入同目录的旧配方文件，避免与 SDK 的 _CBTint 声明冲突。role-inputs.sha256 记录原输入，role-adaptations.sha256 记录变更后的文件。
+
+| Unity 编辑器实测 | 佩丽卡 | 达妮娅 |
+| --- | ---: | ---: |
+| 宿主 / 展示 / 动作包 | 4 / 1 / 1 | 4 / 1 / 0 |
+| 关节数 | 52 | 52 |
+| 预览差分像素 | 60,362 | 69,523 |
+| 自由手腕与宿主间距（米） | 0.04299 | 0.18947 |
+| 最大接触残差（米） | 0.000000401 | 0.0000968 |
+
+佩丽卡验证彩色描线，达妮娅验证独立分区描线（16,537 像素）、透眉、眨眼、表情、232 项 PMX 形变及 30/60/120 Hz 动作采样。自由手腕间距与受约束目标残差含义不同，持枪、换弹和手部接触留给 P4 游戏实测。不同干净工程导出的角色包哈希发生变化，预览图可重复，按每次构建的 role-bundles.sha256 单独核对。
+
+测试 ZIP 仅供隔离注册，不含角色插件。常规 TestRoleZip 仍拒绝缺失扩展的发行包。5.0.0 RELEASE 隔离服验证 11 个资源，两名角色各 6 项外观与 2 项商人供应，双阵营存盘、缓存、重复注册拒绝及正常退出通过。游戏内角色显示、客户端扩展、Dance 运行时和联机仍待验证。
 
 ## 0.9.0 P2 · SPT 5.0.0 IL2CPP
 

@@ -40,7 +40,7 @@ $ErrorActionPreference='Stop'
 $steps=@{'扫描'='Scan';'构建'='Build';'重打包'='Repack';'验证'='Verify';'客户端'='Client'}
 if($steps.ContainsKey($Step)){$Step=$steps[$Step]}
 if ($Step -in 'Build','Repack','Verify') {
- throw 'Unity 6 资源构建尚未迁移，请在 4.1-legacy 中制作旧版角色。'
+ throw 'Unity 6 角色回读请使用 Tools/New-Unity6RoleCheck.ps1 -BuildBundles。完整发行包仍需适配角色插件。旧版制作请使用 4.1-legacy。'
 }
 $labels=@{Scan='扫描模型';Build='构建角色';Repack='重新打包';Verify='回读验证';Client='编译客户端'}
 Write-Host "【角色制作】$Role  ·  $($labels[$Step])"

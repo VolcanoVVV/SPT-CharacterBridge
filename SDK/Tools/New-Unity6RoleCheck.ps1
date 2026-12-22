@@ -1,15 +1,19 @@
 #requires -Version 7.0
-# Prepare a single trusted authoring project. No editor, game or deployment.
+# Prepare a single trusted authoring project. Only -BuildBundles runs its Editor scripts.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z][A-Za-z0-9]{1,29}$')][string]$Id,
     [Parameter(Mandatory)][string]$RoleRoot,
     [string]$Editor = $env:CB_UNITY,
     [switch]$VerifyInputs,
+    [switch]$BuildBundles,
+    [switch]$WithActions,
+    [ValidateRange(60,3600)][int]$TimeoutSeconds=900,
     [Parameter(ParameterSetName='Standard')][switch]$LegacyRest,
     [Parameter(Mandatory,ParameterSetName='Extended')][string]$ExtendedHost
 )
 $ErrorActionPreference = 'Stop'
+if ($WithActions -and !$BuildBundles) { throw '-WithActions requires -BuildBundles.' }
 $sdk = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/WorkspaceCleanup.ps1"
 
@@ -81,6 +85,29 @@ foreach ($item in Get-ChildItem -LiteralPath "$root/Input/$Id" -File -Filter '*.
 Copy-CheckDirectory "Unity/Assets/Sources/$Id" @('.png','.tga','.jpg','.meta')
 Copy-CheckDirectory "Unity/Assets/Recipes/$Id" @('.anim','.asset','.cginc','.shader','.meta','.json','.png','.tga')
 
+# Only a role's own rules may select its embedded versions of shared shader includes.
+# Transform the disposable copies and keep hashes of both the original and the result.
+$rulePath = Join-Path (Split-Path $sdk -Parent) "RolePacks/$Id/Unity6Includes.json"
+if (Test-Path -LiteralPath $rulePath) {
+    $rules = Get-Content -LiteralPath (Get-CheckedInput $rulePath) -Raw | ConvertFrom-Json -AsHashtable
+    $privateFolder = "Unity/Assets/Recipes/$Id/Private"
+    $adaptations = foreach ($name in $rules.Keys) {
+        if ($name -cnotmatch '^[A-Za-z0-9_]+\.cginc$') { throw "Invalid shader file $name" }
+        $file = Get-CheckedInput "$work/$privateFolder/$name"
+        $text = [IO.File]::ReadAllText($file)
+        foreach ($include in $rules[$name]) {
+            if ($include -cnotmatch '^[A-Za-z0-9_]+\.cginc$') { throw "Invalid include $include" }
+            [void](Get-CheckedInput "$work/$privateFolder/$include")
+            $shared = '#include "Assets/' + $include + '"'
+            $local = '#include "' + $include + '"'
+            if (!$text.Contains($shared) -and !$text.Contains($local)) { throw "Missing $include in $name" }
+            $text = $text.Replace($shared,$local)
+        }
+        [IO.File]::WriteAllText($file,$text)
+        "$((Get-FileHash -LiteralPath $file).Hash)  $privateFolder/$name"
+    }
+    $adaptations | Set-Content -LiteralPath "$work/role-adaptations.sha256" -Encoding utf8
+}
 $display = & python -B "$PSScriptRoot/DisplayMesh.py" "$work/Input/$Id"
 if ($LASTEXITCODE) { throw "Invalid display mesh for $Id" }
 $display | Set-Content -LiteralPath "$work/display-mesh.json" -Encoding utf8
@@ -127,4 +154,38 @@ if ($ExtendedHost) {
 if ($LASTEXITCODE) { throw "Invalid host data for $Id" }
 $receipt | Sort-Object | Set-Content -LiteralPath "$work/role-inputs.sha256" -Encoding utf8
 Write-Host "Prepared $Id at $work"
+if ($BuildBundles) {
+    . "$PSScriptRoot/Unity6Checks.ps1"
+    $run = @{ Editor=(Get-Item -LiteralPath $Editor).FullName; Workspace=$work; TimeoutSeconds=$TimeoutSeconds }
+    $hostMethod = if ($ExtendedHost) { 'Build.Run' } else { 'StarterHost.Run' }
+    Invoke-CbUnity6 @run -Step host -Method $hostMethod -Expected 'PF BUNDLES PASS'
+    if ($ExtendedHost) {
+        $dest = "$work/$template/bundles/volcano_$stem"
+        [void][IO.Directory]::CreateDirectory($dest)
+        foreach ($part in $parts) {
+            $file = "$work/Release/SPT_Runtime/user/mods/Volcano-$Id/bundles/volcano_$stem/$part.bundle"
+            Assert-CbUnity6Bundle $file
+            [IO.File]::Copy($file,"$dest/$part.bundle",$false)
+        }
+    }
+    $displayMethod = if ($WithActions) { 'BuildBridge.Run' } else { 'BuildBridge.ModelOnly' }
+    $expectedKeys = $keys + "characterbridge/$stem.bundle"
+    if ($WithActions) { $expectedKeys += "characterbridge/actions/$stem.bundle" }
+    $serverLine = "PF SERVER Volcano-$Id key=characterbridge/$stem.bundle entries=$($expectedKeys.Count)"
+    Invoke-CbUnity6 @run -Step display -Method $displayMethod -Expected $serverLine
+    $mod = "$work/ServerStage/SPT_Runtime/user/mods/Volcano-$Id"
+    $rows = (Get-Content -Raw -LiteralPath "$mod/bundles.json" | ConvertFrom-Json).manifest
+    if ((Compare-Object $expectedKeys @($rows.key) -CaseSensitive) -or ($rows | Where-Object { $_.dependencyKeys.Count })) {
+        throw "Unexpected staged manifest for $Id"
+    }
+    $hashes = foreach ($key in $expectedKeys) {
+        $file = "$mod/bundles/$key"
+        Assert-CbUnity6Bundle $file
+        "$((Get-FileHash -LiteralPath $file).Hash)  $key"
+    }
+    Assert-CbUnity6Bundle "$work/Stage/BepInEx/plugins/CharacterBridge/characterbridge-render.bundle"
+    Invoke-CbUnity6 @run -Step verify -Method Starter.Validate -Expected "KIT VALIDATION PASS $Id"
+    $hashes | Set-Content -LiteralPath "$work/role-bundles.sha256" -Encoding utf8
+    Write-Host "Unity 6 PASS $Id $($hashes.Count) bundles. Not deployed."
+}
 $work

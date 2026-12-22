@@ -21,7 +21,8 @@ $sdk = Split-Path -Parent $PSScriptRoot
 . "$PSScriptRoot/WorkspaceCleanup.ps1"
 Assert-CbPlainPath $sdk -IgnorePins
 if (Test-Path -LiteralPath "$sdk/Build") { Assert-CbPlainPath "$sdk/Build" -IgnorePins }
-$work = Join-Path $sdk "Build/Unity6-$([guid]::NewGuid().ToString('N'))"
+# Keep space for Unity's package cache paths, including inside a clean checkout.
+$work = Join-Path $sdk "Build/Unity6-$([guid]::NewGuid().ToString('N').Substring(0,12))"
 New-Item -ItemType Directory -Path $work | Out-Null
 Write-Host "Unity check directory $work"
 
@@ -49,6 +50,9 @@ foreach ($rel in 'ProjectSettings/ProjectVersion.txt','Packages/manifest.json','
     if (!(Test-Path -LiteralPath "$project/$rel" -PathType Leaf)) { throw "Missing project input $rel" }
 }
 Write-Host "Copied $files SDK inputs"
+if (!(Select-String -LiteralPath "$project/ProjectSettings/ProjectVersion.txt" -Pattern '^m_EditorVersion: 6000\.5\.7f1$' -Quiet)) {
+    throw 'The copied project must target Unity 6000.5.7f1 before import.'
+}
 if ($RecipeEditor) {
     # Compile one local recipe at a time. Never import project settings, DLLs,
     # build targets, models or old runtime modules from the source project.
@@ -95,31 +99,13 @@ if (!$BuildBundles) {
 
 $method = if ($WithDance) { 'Build' } else { 'BuildCore' }
 $expected = if ($WithDance) { 'eight' } else { 'six' }
-$log = Join-Path $work 'editor.log'
-$arguments = "-batchmode -quit -accept-apiupdate -force-d3d11 -projectPath `"$project`" -executeMethod CharacterBridge.EditorTools.ClientResources.$method -logFile `"$log`""
-$process = Start-Process -FilePath $exe.FullName -ArgumentList $arguments -WindowStyle Hidden -PassThru
-if (!$process.WaitForExit($TimeoutSeconds * 1000)) {
-    throw "Unity timed out. PID $($process.Id) retained. Inspect $log before starting another editor."
-}
-if ($process.ExitCode -ne 0 -or !(Select-String -LiteralPath $log -SimpleMatch "Verified $expected CharacterBridge client bundles." -Quiet) -or
-    (Select-String -LiteralPath $log -Pattern 'Shader error|error CS[0-9]+' -Quiet)) {
-    if ((Test-Path -LiteralPath $log) -and
-        (Select-String -LiteralPath $log -SimpleMatch 'not registered because your license' -Quiet)) {
-        throw "Unity rejected package registration due to licensing. Check Unity Hub and $log"
-    }
-    throw "Unity resource verification failed. Inspect $log"
-}
+. "$PSScriptRoot/Unity6Checks.ps1"
+Invoke-CbUnity6 -Editor $exe.FullName -Workspace $work -Step editor -Method "CharacterBridge.EditorTools.ClientResources.$method" -Expected "Verified $expected CharacterBridge client bundles." -TimeoutSeconds $TimeoutSeconds
 $names = @('gear','edge','eyes','lens','scene','render')
 if ($WithDance) { $names += 'library','preview' }
 $hashes = foreach ($name in $names) {
     $file = Get-Item -LiteralPath "$work/Build/ClientResources/characterbridge-$name.bundle"
-    $stream = $file.OpenRead()
-    try {
-        $header = [byte[]]::new(64)
-        if ($stream.Read($header,0,64) -ne 64 -or [Text.Encoding]::ASCII.GetString($header) -cnotmatch '(?s)^UnityFS\x00.{4}[^\x00]*\x006000\.5\.7f1\x00') {
-            throw "Unexpected UnityFS version in $name"
-        }
-    } finally { $stream.Dispose() }
+    Assert-CbUnity6Bundle $file.FullName
     "$((Get-FileHash -LiteralPath $file.FullName).Hash)  $($file.Name)"
 }
 $hashes | Set-Content -LiteralPath "$work/Build/ClientResources/SHA256SUMS.txt" -Encoding utf8

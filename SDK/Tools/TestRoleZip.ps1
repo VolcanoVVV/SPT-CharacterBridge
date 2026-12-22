@@ -34,7 +34,9 @@ try{
    throw "禁止的角色包条目 $p"
   }
  }
- if($expected.Count){throw "缺少对应角色扩展或许可 $($expected.Keys -join ', ')"}
+ # An isolated data-only test may omit the entire client pair. A partial
+ # pair is always invalid, and release checks still require both files.
+ if($expected.Count -and !($DataOnly -and $expected.Count -eq 2)){throw "缺少对应角色扩展或许可 $($expected.Keys -join ', ')"}
  foreach($rel in @('bundles.json',('bundles/characterbridge/'+$Id.ToLowerInvariant()+'.bundle'),'CharacterBridge.Server.json')){
   if(!$set.Contains($root+$rel)){throw "缺少 $rel"}
  }

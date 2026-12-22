@@ -51,21 +51,35 @@ public static class Starter {
   string id=Path.GetFileNameWithoutExtension(Directory.GetFiles("../Profiles","*.json").Single());
   ValidateRole(id);
  }
+ static GameObject ReadPrefab(AssetBundle bundle,string label){
+  if(!bundle)throw new InvalidDataException("Cannot open bundle "+label);
+  var prefab=bundle.LoadAllAssets<GameObject>().Single();
+  foreach(var node in prefab.GetComponentsInChildren<Transform>(true)){
+   if(GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(node.gameObject)!=0)
+    throw new InvalidDataException("Missing script in "+label+" / "+node.name);
+  }
+  return prefab;
+ }
  internal static void ValidateRole(string id){
   var shared=AssetBundle.LoadFromFile(Path.GetFullPath(BuildBridge.Stage+"characterbridge-render.bundle"));
   var pack=AssetBundle.LoadFromFile(Path.GetFullPath(PackExporter.AssetPath(id)));
   var p=CharacterAsset.Read(pack,CharacterAsset.Key(id));
   Debug.Log("KIT CONTRACT "+id+" format="+p.package.packageFormat+" renderer="+p.renderApi);
-  var prefab=pack.LoadAllAssets<GameObject>().Single();
+  var prefab=ReadPrefab(pack,id);
   var paths=File.ReadAllLines("../Author/upper.paths");
   var root=new GameObject("test");
   var bones=paths.Select(x=>new GameObject(x.Split('/').Last()).transform).ToArray();
   var parts=new List<SkinnedMeshRenderer>();var sources=new List<AssetBundle>();
   foreach(var part in new[]{"head","top","bottom"}){
    var bundle=AssetBundle.LoadFromFile(Path.GetFullPath("../ServerStage/SPT_Runtime/user/mods/Volcano-"+id+"/bundles/volcano_"+id.ToLowerInvariant()+"/"+part+".bundle"));
-   sources.Add(bundle);var orig=bundle.LoadAllAssets<GameObject>().Single().GetComponentInChildren<SkinnedMeshRenderer>(true);
+   sources.Add(bundle);var orig=ReadPrefab(bundle,id+"/"+part).GetComponentInChildren<SkinnedMeshRenderer>(true);
    var sm=new GameObject(part).AddComponent<SkinnedMeshRenderer>();sm.sharedMesh=orig.sharedMesh;sm.bones=bones;sm.rootBone=bones[0];sm.sharedMaterials=orig.sharedMaterials;parts.Add(sm);
   }
+  var hands=AssetBundle.LoadFromFile(Path.GetFullPath("../ServerStage/SPT_Runtime/user/mods/Volcano-"+id+"/bundles/volcano_"+id.ToLowerInvariant()+"/hands.bundle"));
+  sources.Add(hands);
+  var handMesh=ReadPrefab(hands,id+"/hands").GetComponentInChildren<SkinnedMeshRenderer>(true).sharedMesh;
+  if(!handMesh||handMesh.name!=p.firstPerson)throw new InvalidDataException("First-person host mismatch "+id);
+  Debug.Log("KIT HOST PASS "+id+" hands="+handMesh.name+" rest="+(handMesh.GetBlendShapeIndex("PMX_Rest")>=0));
   var bind=parts[0].sharedMesh.bindposes;
   for(int i=0;i<bones.Length;i++){
    var m=bind[i].inverse;bones[i].SetParent(root.transform,false);bones[i].SetPositionAndRotation(m.GetColumn(3),m.rotation);
