@@ -4,6 +4,7 @@ param(
     [string]$Editor = $env:CB_UNITY,
     [switch]$VerifyInputs,
     [string]$RecipeEditor,
+    [switch]$PassThru,
     [switch]$BuildBundles,
     [switch]$WithDance,
     [ValidateRange(60,3600)][int]$TimeoutSeconds = 900
@@ -87,7 +88,10 @@ if ($RecipeEditor) {
 & dotnet build "$sdk/Tests/UnityApi/Editor.csproj" --nologo -c Release -v:q "-p:UnityEditorPath=$($exe.FullName)" "-p:ProjectRoot=$project" "-p:ApiOutputRoot=$work/" > "$work/managed.log"
 if ($LASTEXITCODE) { throw "Unity 6 managed API check failed. See $work/managed.log" }
 Write-Host "Unity 6 managed API check passed. See $work/managed.log"
-if (!$BuildBundles) { return }
+if (!$BuildBundles) {
+    if ($PassThru) { $work }
+    return
+}
 
 $method = if ($WithDance) { 'Build' } else { 'BuildCore' }
 $expected = if ($WithDance) { 'eight' } else { 'six' }
@@ -120,3 +124,4 @@ $hashes = foreach ($name in $names) {
 }
 $hashes | Set-Content -LiteralPath "$work/Build/ClientResources/SHA256SUMS.txt" -Encoding utf8
 Write-Host "Unity 6 PASS $expected bundles. The isolated output is not deployed."
+if ($PassThru) { $work }

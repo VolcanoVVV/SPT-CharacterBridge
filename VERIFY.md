@@ -31,6 +31,28 @@ dotnet run -c Release --project SDK/Tests/Compatibility/CompatibilityTests.cspro
 
 首次批处理使用的是 API 修复前的隔离副本。授权客户端连接被拒绝，包管理器明确报告授权原因并注册 0 个包，随后出现 CS1069，编辑器以代码 1 退出。未得到可用的 Unity 6 资源。确认授权恢复后用干净副本重新执行两种构建。不能把托管引用测试当作本次导入的复验结果。
 
+### P3c 隔离角色输入与网格检查
+
+从干净检出运行，需要 PowerShell 7、Python 3.10 以上、.NET SDK 与前述 Unity 6 编辑器引用。下列路径采用本地工作区布局。仅使用可信的自有角色工程。工具复制选定的输入和制作脚本，在 SDK/Build 下准备新工程，检查网格并编译编辑器代码。此步骤不启动编辑器，不调用 Blender，不重写原工程，不生成可安装包。
+
+```powershell
+python -B SDK/Tests/TestHostMeshes.py
+$tool = './SDK/Tools/New-Unity6RoleCheck.ps1'
+$perlica = & $tool -Id Perlica -RoleRoot ../CharacterBridge -ExtendedHost ../Characters/Perlica/Skin/OriginalLook -VerifyInputs
+$daniya = & $tool -Id Daniya -RoleRoot ../Characters/Daniya -LegacyRest -VerifyInputs
+```
+
+每个副本记录 role-inputs.sha256、role-sources.sha256、host-meshes.json 和 display-mesh.json。前两份列出附加输入及制作脚本，后两份记录宿主与展示网格。检查显示网格的顶点、骨骼层级、权重、三角形索引与形态键数据。读取形态键时使用二进制顶点数，不以源点数截断。合成负例覆盖越界、非有限值、循环父级、截断、错误布局与重复转换。
+
+| 角色 | 渲染顶点 | 三角形 | 骨骼 | 形态键 | 单顶点最大权重数 | 宿主 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Perlica | 25,718 | 40,459 | 323 | 82 | 8 | 96 字节顶点，4 件原样保留 |
+| Daniya | 78,285 | 100,440 | 642 | 193 | 4 | 72 字节顶点，手部含 16,207 个静止顶点 |
+
+佩丽卡原四件与 OriginalLook 的历史输出逐件核对 SHA-256，骨路径与 SDK 一致。扩展布局使用本地提供的专属 Build.Run，保留颜色、法线与分区数据，不能用 StarterHost 读取该布局。达妮娅的 -LegacyRest 仅适用于已确认的无头位置与法线流。只在副本插入 8 字节 CBH1 标识和顶点数，去除这 8 字节后验证与原件逐字节相同。已有 CBH1 的工程请省略此开关。
+
+隔离输入不包含旧宿主包或旧客户端 DLL。恢复编辑器授权通信后，先完成核心与 Dance 资源的独立回读。随后分别构建宿主，确认四件均为 Unity 6 且映射无误，再构建展示模型并用新的 Unity 进程运行 Starter.Validate。自定义宿主需将新构建的四件放入副本的 ServerTemplates 对应目录。实际渲染、角色插件与发布许可另行验收。
+
 ## 0.9.0 P2 · SPT 5.0.0 IL2CPP
 
 从项目根目录运行下列命令。常规构建含客户端、API 和独立服务端，`-CoreOnly` 仅含客户端与 API。验证 ZIP 在 `SDK/Build/Packages/0.9.0-P2-<编号>`。P2 不加载模型。请勿向 5.0 客户端安装旧角色 DLL。
