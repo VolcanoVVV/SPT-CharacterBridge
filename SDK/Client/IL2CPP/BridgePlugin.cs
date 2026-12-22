@@ -1,0 +1,93 @@
+using System;
+using System.Threading;
+using BepInEx;
+using BepInEx.Unity.IL2CPP;
+using UnityEngine;
+
+namespace CharacterBridge;
+
+[BepInPlugin(Id, "Volcano-CharacterBridge", BridgeRelease.Version)]
+[BepInDependency("com.sptushonka.custom", "5.0.0")]
+[BepInProcess("EscapeFromTarkov.exe")]
+public sealed class BridgePlugin : BasePlugin
+{
+    public const string Id = "com.volcano.characterbridge";
+    private static BridgePlugin owner;
+    private ClientSession session;
+    private Action detach;
+
+    public override void Load() => Start(AttachDriver, () => SptContent.Index.Count);
+
+    // BepInEx calls Load and Unload on the main thread. Tests replace only the native boundary.
+    internal void Start(Func<ClientSession, Action> attach, Func<int> bundleCount)
+    {
+        if (Interlocked.CompareExchange(ref owner, this, null) != null)
+            throw new InvalidOperationException("CharacterBridge already has an active session.");
+
+        try
+        {
+            if (ConfigMigration.CopyIfMissing(Config.ConfigFilePath))
+                Config.Reload();
+
+            session = new ClientSession(Config, bundleCount, message => Log.LogInfo(message), End);
+            API.Workshop.Report = message => Log.LogWarning(message);
+            detach = attach(session) ?? throw new InvalidOperationException("Missing driver cleanup.");
+            Log.LogInfo($"CharacterBridge {BridgeRelease.Version} IL2CPP P1 loaded. Diagnostics only, no character replacement.");
+        }
+        catch
+        {
+            Unload();
+            throw;
+        }
+    }
+
+    private Action AttachDriver(ClientSession client)
+    {
+        // AddComponent registers the injected type. Awake and OnEnable can run before it returns.
+        var driver = AddComponent<BridgeDriver>();
+        if (!driver) throw new InvalidOperationException("Could not attach CharacterBridge to Unity.");
+        driver.Session = client;
+        return () =>
+        {
+            driver.Session = null;
+            if (driver) UnityEngine.Object.Destroy(driver);
+        };
+    }
+
+    private void End()
+    {
+        if (!ReferenceEquals(owner, this)) return;
+        session = null;
+        detach = null;
+        try { API.Workshop.Clear(); }
+        finally { Interlocked.CompareExchange(ref owner, null, this); }
+    }
+
+    public override bool Unload()
+    {
+        var client = session;
+        try { detach?.Invoke(); }
+        finally
+        {
+            if (client != null) client.Dispose();
+            else End();
+        }
+        return true;
+    }
+}
+
+// A native proxy carries only the callback boundary. Configuration, timers and other
+// managed state live in a normal C# object and never require a native object lookup per frame.
+public sealed class BridgeDriver : MonoBehaviour
+{
+    public BridgeDriver(IntPtr pointer) : base(pointer) { }
+    internal ClientSession Session;
+    private void LateUpdate() => Session?.Tick();
+    private void OnDisable() => Session?.Suspend();
+    private void OnDestroy()
+    {
+        var client = Session;
+        Session = null;
+        client?.Dispose();
+    }
+}

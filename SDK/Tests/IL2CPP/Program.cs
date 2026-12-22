@@ -1,0 +1,188 @@
+using System.Reflection;
+using System.Runtime.Loader;
+using System.Diagnostics;
+using BepInEx;
+using BepInEx.Bootstrap;
+using BepInEx.Unity.IL2CPP;
+using CharacterBridge;
+using Mono.Cecil;
+
+// Use the target loader's real discovery and configuration code. Never write under GameDir.
+string root = Path.GetFullPath(args.Single());
+string[] dirs = ["core", "plugins/sptushonka", "interop"];
+AssemblyLoadContext.Default.Resolving += (context, name) =>
+{
+    foreach (var dir in dirs)
+    {
+        var path = Path.Combine(root, "BepInEx", dir, name.Name + ".dll");
+        if (File.Exists(path)) return context.LoadFromAssemblyPath(path);
+    }
+    return null;
+};
+Tests.Run(Path.Combine(root, "BepInEx", "core"));
+
+static class Tests
+{
+    static void Check(bool ok, string name)
+    {
+        if (!ok) throw new Exception(name);
+    }
+
+    static void Reject<T>(Action action) where T : Exception
+    {
+        try { action(); }
+        catch (T) { return; }
+        throw new Exception($"Expected {typeof(T).Name}");
+    }
+
+    internal static void Run(string core)
+    {
+        var dir = Directory.CreateTempSubdirectory("cb-p1-");
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        typeof(BepInEx.Paths).GetProperty("ConfigPath", flags).SetValue(null, dir.FullName);
+        typeof(BepInEx.Paths).GetProperty("BepInExConfigPath", flags).SetValue(null, Path.Combine(dir.FullName, "BepInEx.cfg"));
+        Discover(core);
+        Lifecycle(dir.FullName);
+        Timing();
+        Console.WriteLine("P1 PASS: managed loader, config, lifecycle, allocations and timing");
+    }
+
+    static void Discover(string core)
+    {
+        using var resolver = new DefaultAssemblyResolver();
+        resolver.AddSearchDirectory(core);
+        var path = typeof(BridgePlugin).Assembly.Location;
+        using var dll = AssemblyDefinition.ReadAssembly(path, new ReaderParameters { AssemblyResolver = resolver });
+        var plugins = dll.MainModule.Types
+            .Where(t => t.BaseType?.FullName == typeof(BasePlugin).FullName)
+            .Select(t => BaseChainloader<BasePlugin>.ToPluginInfo(t, path)).ToArray();
+        Check(plugins.Length == 2 && plugins.All(p => p != null), "BepInEx discovery");
+        var main = plugins.Single(p => p.Metadata.GUID == BridgePlugin.Id);
+        Check(main.Metadata.Version.ToString() == BridgeRelease.Version, "plugin version");
+        Check(main.Dependencies.Single().DependencyGUID == "com.sptushonka.custom", "5.0 dependency");
+        Check(plugins.Single(p => p.Metadata.GUID == "volcano.characterbridge")
+            .Dependencies.Single().DependencyGUID == BridgePlugin.Id, "legacy marker");
+        Check(main.Processes.Single().ProcessName == "EscapeFromTarkov.exe", "process filter");
+        var driver = dll.MainModule.GetType("CharacterBridge.BridgeDriver");
+        Check(driver.BaseType.FullName == "UnityEngine.MonoBehaviour" &&
+            driver.Methods.Any(m => m.IsConstructor && m.IsPublic && m.Parameters.Count == 1 &&
+                m.Parameters[0].ParameterType.FullName == "System.IntPtr"), "native driver constructor");
+        foreach (var callback in new[] { "LateUpdate", "OnDisable", "OnDestroy" })
+            Check(driver.Methods.Any(m => m.Name == callback && !m.IsStatic && !m.HasParameters &&
+                m.ReturnType.FullName == "System.Void"), callback);
+        Console.WriteLine($"BepInEx discovered {main.Metadata.GUID} {main.Metadata.Version} + legacy marker");
+    }
+
+    static void Lifecycle(string dir)
+    {
+        string old = Path.Combine(dir, "volcano.characterbridge.cfg");
+        string current = Path.Combine(dir, BridgePlugin.Id + ".cfg");
+        const string legacy = "[General]\nEnabled = false\n[Workshop]\nkeep = preserved\n";
+        File.WriteAllText(old, legacy);
+        var plugin = new BridgePlugin();
+        Check(plugin.Config.ConfigFilePath == current, "isolated config");
+        ClientSession session = null;
+        int attaches = 0, detaches = 0, reads = 0;
+        Action Attach(ClientSession client)
+        {
+            session = client;
+            attaches++;
+            return () => detaches++;
+        }
+        int Bundles() => ++reads;
+
+        plugin.Start(Attach, Bundles);
+        var enabled = plugin.Config.Bind("General", "Enabled", true);
+        var capture = plugin.Config.Bind("诊断", "空载采样", false);
+        Check(!enabled.Value && File.ReadAllText(current) == legacy, "migration and disabled state");
+        Reject<InvalidOperationException>(() => plugin.Start(Attach, Bundles));
+        var other = new BridgePlugin();
+        Reject<InvalidOperationException>(() => other.Start(Attach, Bundles));
+        other.Unload();
+        Check(attaches == 1 && detaches == 0, "duplicate ownership");
+        Measure("disabled", session);
+        enabled.Value = true;
+        Measure("idle", session);
+        Check(reads == 0, "idle bundle access");
+        capture.Value = true;
+        session.Tick();
+        enabled.Value = false;
+        session.Tick();
+        enabled.Value = true;
+        session.Tick();
+        Check(reads == 2, "restart after disabling in mid-capture");
+        session.Suspend();
+        session.Tick();
+        Check(reads == 3, "restart after suspension");
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < IdleSample.Warmup + IdleSample.Capacity - 1; i++) session.Tick();
+        Check(GC.GetAllocatedBytesForCurrentThread() == before, "managed sampling loop allocations");
+        session.Tick();
+        Measure("after capture", session);
+        Check(reads == 4, "completed once");
+        capture.Value = false;
+        session.Tick();
+        capture.Value = true;
+        session.Tick();
+        Check(reads == 5, "manual re-arm");
+        plugin.Unload();
+        plugin.Unload();
+        session.Tick();
+        Check(detaches == 1 && reads == 5, "unload idempotence");
+        Check(File.ReadAllText(old) == legacy && File.ReadAllText(current).Contains("keep = preserved"),
+            "user settings retained");
+
+        Reject<ApplicationException>(() => plugin.Start(_ => throw new ApplicationException(), Bundles));
+        Reject<InvalidOperationException>(() => plugin.Start(_ => null, Bundles));
+        var reloaded = new BridgePlugin();
+        int failedReads = 0;
+        reloaded.Start(Attach, () => { failedReads++; throw new InvalidOperationException("not ready"); });
+        Check(reloaded.Config.Bind("General", "Enabled", false).Value, "prefer existing config");
+        for (int i = 0; i < 100; i++) session.Tick();
+        Check(failedReads == 1, "no per-frame retries on unavailable bundle index");
+        File.WriteAllText(current, "[General]\nEnabled = false\n[诊断]\n空载采样 = true\n");
+        reloaded.Config.Reload();
+        session.Tick();
+        Check(!reloaded.Config.Bind("General", "Enabled", true).Value, "config reload");
+        session.Dispose(); // Simulate Unity destroying the component before loader shutdown.
+        reloaded.Unload();
+        Check(detaches == 1, "already destroyed");
+        File.Delete(current);
+        File.Delete(old);
+        var fresh = new BridgePlugin();
+        fresh.Start(Attach, Bundles);
+        Check(File.Exists(current) && fresh.Config.Bind("General", "Enabled", false).Value, "fresh install");
+        fresh.Unload();
+        File.Delete(current);
+        File.Delete(Path.Combine(dir, "BepInEx.cfg"));
+        Directory.Delete(dir);
+    }
+
+    static void Measure(string mode, ClientSession client)
+    {
+        for (int i = 0; i < 100000; i++) client.Tick();
+        const int n = 1000000;
+        long start = Stopwatch.GetTimestamp();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < n; i++) client.Tick();
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        double ns = Stopwatch.GetElapsedTime(start).TotalNanoseconds / n;
+        Console.WriteLine($"{mode} {n} managed ticks: {bytes} B, {ns:F2} ns/tick");
+        Check(bytes == 0, "steady-state managed allocations");
+    }
+
+    static void Timing()
+    {
+        var sample = new IdleSample();
+        Reject<InvalidOperationException>(() => sample.Report());
+        long now = 0;
+        for (int i = 0; i < IdleSample.Warmup; i++) Check(!sample.Record(now += Stopwatch.Frequency), "warmup");
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 1; i <= IdleSample.Capacity; i++)
+            Check(sample.Record(now += i * Stopwatch.Frequency / 1000) == (i == IdleSample.Capacity), "window");
+        Check(GC.GetAllocatedBytesForCurrentThread() == before, "sampling allocations");
+        Check(!sample.Record(now), "bounded capture");
+        string result = sample.Report();
+        Check(result.Contains("mean=300.500 ms P50=300.000 P95=570.000 P99=594.000 max=600.000"), result);
+    }
+}

@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using SPT.Custom.Models;
-using SPT.Custom.Utils;
+using SPTushonka.Custom.Models;
+using SPTushonka.Custom.Utils;
 
 namespace CharacterBridge {
  // Do not resolve unrelated SPT bundles. Materialize paths only for accepted keys.

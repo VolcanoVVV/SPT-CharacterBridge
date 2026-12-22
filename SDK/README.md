@@ -1,4 +1,8 @@
-# Volcano-CharacterBridge 开发套件 · 0.8.68.34 · Environment 1.0
+# Volcano-CharacterBridge 开发套件 · 0.9.0 · SPT 5.0.0 IL2CPP
+
+当前处于 P1。运行 `./Kit.ps1 -Step Client -GameDir $env:CB_GAME` 构建诊断插件及 API。见[客户端构建与验证](../VERIFY.md)。P1 不包含角色替换、服务端或 Unity 6 资源。请保留原有 Unity 2022 工程，继续使用 4.1-legacy 制作旧版角色。
+
+## 4.1.6 历史说明 · 0.8.68.34
 
 先从仓库根目录运行 `./Build.ps1` 生成资源与独立服务端。编译依赖、角色模型及玩家设置需自行准备。
 

@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory)][string]$Directory,
     [string]$GameDir=$env:CB_GAME,
+    [switch]$Foundation,
     [switch]$WithDance,
     [switch]$WithFika,
     [switch]$CoreOnly
@@ -19,6 +20,10 @@ if($WithDance){$expected.Dance=@("$dance/CharacterBridge.Dance.dll","$dance/char
 if($WithFika){
     $expected.Fika=@("$core/CharacterBridge.Fika.dll")
     if($WithDance){$expected.DanceFika=@("$dance/CharacterBridge.Dance.Fika.dll")}
+}
+if ($Foundation) {
+    if ($WithDance -or $WithFika) { throw 'Unexpected P1 add-on' }
+    $expected = @{'IL2CPP-P1' = @("$core/CharacterBridge.dll","$core/CharacterBridge.API.dll")}
 }
 if(@(Get-ChildItem -LiteralPath $Directory -File -Filter '*.zip').Count -ne $expected.Count){throw 'Unexpected package count'}
 foreach($name in $expected.Keys){
@@ -50,7 +55,23 @@ foreach($name in $expected.Keys){
                         if($type -notin $types){throw "Missing $type"}
                     }
                 }elseif('CharacterBridge.Dance' -notin $refs -or 'DanceV3' -notin $types){throw "Missing dance relay in $entry"}
-                if($entry.Name -eq 'CharacterBridge.dll' -and $module.Resources.Count -ne 5){throw 'Invalid core resource count'}
+                if ($Foundation) {
+                    $source = "$PSScriptRoot/../Client/bin/Release/net10.0/$($entry.Name)"
+                    $buffer.Position = 0
+                    if ((Get-FileHash -InputStream $buffer -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $source).Hash) {
+                        throw "Archive differs from tested assembly $entry"
+                    }
+                    if ($entry.Name -eq 'CharacterBridge.dll') {
+                        foreach ($ref in 'BepInEx.Core','BepInEx.Unity.IL2CPP','CharacterBridge.API','SPTushonka.Custom') {
+                            if ($ref -notin $refs) { throw "Missing IL2CPP reference $ref" }
+                        }
+                        if ($module.Resources.Count -or 'BepInEx' -in $refs -or
+                            $assembly.Name.Version.ToString(3) -ne $version -or
+                            $module.GetType('CharacterBridge.BridgePlugin').BaseType.FullName -ne 'BepInEx.Unity.IL2CPP.BasePlugin') {
+                            throw 'Invalid IL2CPP entry point, version or resources'
+                        }
+                    }
+                } elseif($entry.Name -eq 'CharacterBridge.dll' -and $module.Resources.Count -ne 5){throw 'Invalid core resource count'}
                 $assembly.Dispose()
             }finally{$stream.Dispose();$buffer.Dispose()}
         }

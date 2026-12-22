@@ -1,0 +1,99 @@
+using System;
+using System.Diagnostics;
+using BepInEx.Configuration;
+
+namespace CharacterBridge;
+
+internal sealed class ClientSession : IDisposable
+{
+    private readonly ConfigEntry<bool> enabled;
+    private readonly ConfigEntry<bool> capture;
+    private readonly Func<int> bundleCount;
+    private readonly Action<string> log;
+    private Action end;
+    private IdleSample sample;
+    private bool running;
+    private bool requested;
+    private int initialBundles;
+
+    internal ClientSession(ConfigFile config, Func<int> bundleCount, Action<string> log, Action end)
+    {
+        this.bundleCount = bundleCount;
+        this.log = log;
+        this.end = end;
+
+        // Bind once and apply changes only from LateUpdate, including after a config reload.
+        // Do not rewrite an existing file just because a new diagnostic was introduced.
+        bool save = config.SaveOnConfigSet;
+        try
+        {
+            config.SaveOnConfigSet = false;
+            enabled = config.Bind("General", "Enabled", true, "启用 CharacterBridge 客户端。");
+            capture = config.Bind("诊断", "空载采样", false,
+                "开启后预热 120 帧，记录 600 帧的 LateUpdate 间隔。关闭再开启可重新采样。");
+        }
+        finally { config.SaveOnConfigSet = save; }
+        if (save && !System.IO.File.Exists(config.ConfigFilePath)) config.Save();
+    }
+
+    internal void Tick()
+    {
+        if (end == null) return;
+        if (!enabled.Value)
+        {
+            if (running) Suspend();
+            return;
+        }
+        if (!running)
+        {
+            running = true;
+            log("CharacterBridge LateUpdate active");
+        }
+
+        // No timer, allocation, scene scan or bundle lookup while collection is off or complete.
+        bool collect = capture.Value;
+        if (collect != requested)
+        {
+            requested = collect;
+            sample = null;
+            if (requested)
+            {
+                try
+                {
+                    initialBundles = bundleCount();
+                    sample = new IdleSample();
+                    log("Idle sample started");
+                }
+                catch (Exception ex) { log("Idle sample unavailable: " + ex.Message); }
+            }
+            return;
+        }
+
+        var current = sample;
+        if (current == null || !current.Record(Stopwatch.GetTimestamp())) return;
+        sample = null;
+        try
+        {
+            int finalBundles = bundleCount();
+            log($"{current.Report()} SPT bundles={initialBundles}->{finalBundles}");
+        }
+        catch (Exception ex) { log("Idle sample failed: " + ex.Message); }
+    }
+
+    internal void Suspend()
+    {
+        if (!running) return;
+        running = requested = false;
+        sample = null;
+        log("CharacterBridge suspended");
+    }
+
+    public void Dispose()
+    {
+        var finish = end;
+        if (finish == null) return;
+        end = null;
+        try { Suspend(); }
+        finally { finish(); }
+    }
+}

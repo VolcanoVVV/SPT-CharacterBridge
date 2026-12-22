@@ -1,6 +1,12 @@
 # Volcano-CharacterBridge
 
-**第一作者 / Lead author**　[VolcanoVVV](https://github.com/VolcanoVVV)　·　**源码基线**　0.8.68.34　·　**目标环境**　SPT 4.1.6 / EFT 40743
+**第一作者 / Lead author**　[VolcanoVVV](https://github.com/VolcanoVVV)　·　**开发版**　0.9.0 P1　·　**目标环境**　SPT 5.0.0 / EFT 1.3.5.48982
+
+当前 main 提供 IL2CPP 客户端启动、配置迁移和空载诊断。[构建与验证](VERIFY.md) · [移植计划](MIGRATION-5.0.md)
+
+P1 包仅供开发验证，尚不能显示角色。它与旧版共用插件 GUID，请在独立的 5.0 测试环境使用。4.1.6 的完整功能保留在 `4.1-legacy` 分支。
+
+## 4.1.6 历史功能与构建说明
 
 Volcano-CharacterBridge 让 SPT 角色包使用独立的展示骨架、表情、服装和渲染效果。客户端负责运行时加载与动画，服务端负责角色注册、换装和语音保存，Unity SDK 提供从 PMX 检查、材质与物理配置到导出验证的制作流程。
 

@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup>
+    <GameDir Condition="'$(GameDir)' == ''">$(CB_GAME)</GameDir>
+    <BepInExDir>$(GameDir)/BepInEx</BepInExDir>
+    <Interop>$(BepInExDir)/interop</Interop>
+    <LoaderCore>$(BepInExDir)/core</LoaderCore>
+    <SptPlugins>$(BepInExDir)/plugins/sptushonka</SptPlugins>
+  </PropertyGroup>
+  <ItemGroup>
+    <BridgeReference Include="$(LoaderCore)/BepInEx.Core.dll;$(LoaderCore)/BepInEx.Unity.IL2CPP.dll;$(LoaderCore)/Il2CppInterop.Runtime.dll;$(LoaderCore)/Il2CppInterop.Common.dll;$(LoaderCore)/0Harmony.dll" />
+    <BridgeReference Include="$(SptPlugins)/SPTushonka.Custom.dll;$(SptPlugins)/SPTushonka.Common.dll" />
+    <BridgeReference Include="$(Interop)/UnityEngine.CoreModule.dll;$(Interop)/Il2Cppmscorlib.dll;$(Interop)/Assembly-CSharp.dll;$(Interop)/Assembly-CSharp-firstpass.dll" />
+    <Reference Include="@(BridgeReference)" Private="false" />
+  </ItemGroup>
+  <Target Name="CheckBridgeReferences" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(GameDir)' == ''" Text="Pass -p:GameDir or set CB_GAME to the SPT 5.0.0 root." />
+    <Error Condition="!Exists('%(BridgeReference.FullPath)')" Text="Missing IL2CPP reference %(BridgeReference.FullPath). Check the SPT 5.0 installation and generated interop assemblies." />
+  </Target>
+</Project>

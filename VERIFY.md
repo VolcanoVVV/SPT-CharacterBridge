@@ -1,5 +1,37 @@
 # 构建与验证
 
+## 0.9.0 P1 · SPT 5.0.0 IL2CPP
+
+需要 Windows x64、PowerShell 7、支持 .NET 10 的 SDK 与 .NET 10 运行时。使用已完成首次启动的 SPT 5.0.0 正式版，EFT 1.3.5.48982、Unity Player 6000.5.7f1。请从同一次安装读取 BepInEx 6、Il2CppInterop、SPTushonka 和 interop。构建过程不会启动 Unity 编辑器、服务端或游戏。
+
+```powershell
+$env:CB_GAME = 'D:\SPT-5.0.0'
+./Build.ps1 -GameDir $env:CB_GAME
+dotnet run --project SDK/Tests/Compatibility -c Release
+dotnet run --project SDK/Tests/OutfitTests.csproj -c Release
+```
+
+构建会运行 [ClientLifecycleTests](SDK/Tests/IL2CPP/Program.cs)。测试使用实际 BepInEx 插件元数据解析和配置文件，临时目录承载测试配置，托管测试替代 Unity 组件挂载与 SPT 索引访问。覆盖重复初始化、绑定失败后的恢复、旧配置迁移、禁用、重载、销毁和采样统计。计时只包含托管循环，检查当前线程的分配，不推算游戏 FPS。
+
+在 `SDK/Build/Packages/0.9.0-P1-<编号>` 找到 ZIP 和 SHA256.txt。包中包含客户端、API 与许可。构建脚本从测试输出取 DLL，再与客户端编译输出比对。手工复验可运行 `./SDK/Tools/TestClientPackages.ps1 -Foundation -GameDir $env:CB_GAME -Directory <本次输出目录>`，使用同一份构建产物。
+
+### 游戏验收
+
+1. 关闭游戏，在独立 5.0 测试副本中确认没有其他 CharacterBridge 核心或旧角色扩展。将 P1 ZIP 解压至测试游戏根目录。无需安装角色或修改档案。
+2. 启动后在本次 BepInEx 日志中核对 `CharacterBridge 0.9.0 IL2CPP P1 loaded` 和 `CharacterBridge LateUpdate active`。前者确认挂载，后者确认原生回调。若原配置的 `[General] Enabled` 为 false，启用后再核对第二条。
+3. 在固定菜单场景开启 `[诊断] 空载采样`。预热 120 帧后统计 600 个连续 LateUpdate 间隔，查看日志 `P1 LateUpdate n=600`，记录 P50、P95、P99、最大值及前后 SPT 资源索引总数。索引包含所有模组。加载、切换场景、失焦或限帧都会影响结果。关闭再开启可重新测试。
+4. 采样期间禁用客户端，确认出现 `CharacterBridge suspended`。重新启用应重新预热，旧窗口不计入新结果。检查退出和再次启动时没有重复组件或异常。回退时退出游戏，仅移出本次安装的两个 DLL，保留配置。
+
+也可在启动游戏前保存 `$start = Get-Date`，在主菜单运行以下只读核验。将 `$archive` 设为本次安装的 ZIP 路径。若未开启采样，省略 `-RequireSample`。脚本核对两份 DLL、日志修改时间、最后一段启动记录和回调顺序。菜单是否显示、画面是否正确仍需人工确认。
+
+```powershell
+./SDK/Tools/TestClientStartup.ps1 -GameDir $env:CB_GAME -Archive $archive -StartedAfter $start -RequireSample
+```
+
+P1 不包含角色替换、Unity 6 资源、服务端、Dance、角色扩展和 Fika。请勿混装旧 Core。SDK 的 Scan 仍可离线使用，旧版 Unity 制作及下列历史流程请使用 `4.1-legacy`。
+
+## 4.1.6 历史验证说明
+
 公开版基于 Volcano-CharacterBridge 0.8.68.34，使用独立工作目录构建。`-WithRoles` 编译并检查已登记的扩展，客户端构建不生成扩展合集。每个角色 ZIP 由 `SDK/Tools/TestRoleZip.ps1` 校验对应的扩展与许可。首次编译请运行根目录的 Build.ps1。它会调用 Unity 生成资源，然后编译 C# 项目。对比验证以资源名称、可加载性和测试结果为准，重新构建的 Unity 二进制文件可能有不同的哈希值。
 
 ## 资源回读

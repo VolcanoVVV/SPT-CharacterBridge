@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <NuGetAudit>false</NuGetAudit>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <Import Project="../../Il2Cpp.props" />
+  <ItemGroup>
+    <ProjectReference Include="../../Client/CharacterBridge.csproj" />
+    <Reference Include="$(LoaderCore)/Mono.Cecil.dll;$(LoaderCore)/SemanticVersioning.dll" Private="false" />
+  </ItemGroup>
+</Project>
