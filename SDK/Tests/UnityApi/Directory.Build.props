@@ -1,0 +1,25 @@
+<Project>
+  <!-- Compile with editor reference assemblies only. No Unity process, player build,
+       API updater, asset import, licence check or AssetBundle verification occurs here. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NuGetAudit>false</NuGetAudit>
+    <UnityEditorPath Condition="'$(UnityEditorPath)' == ''">$(CB_UNITY)</UnityEditorPath>
+    <ManagedDir Condition="'$(UnityEditorPath)' != ''">$([System.IO.Path]::GetDirectoryName('$(UnityEditorPath)'))/Data/Managed/UnityEngine</ManagedDir>
+    <ProjectRoot>$(MSBuildThisFileDirectory)../../Unity</ProjectRoot>
+    <BaseOutputPath>$(ApiOutputRoot)bin/$(MSBuildProjectName)/</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(ApiOutputRoot)obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+    <DefineConstants>UNITY_EDITOR;UNITY_EDITOR_WIN;UNITY_STANDALONE;UNITY_STANDALONE_WIN;UNITY_2022_3_OR_NEWER;UNITY_6000_0_OR_NEWER;UNITY_6000_5_OR_NEWER</DefineConstants>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Assignments from serialization, JSON and the external game client are invisible here. -->
+    <WarningsNotAsErrors>CS0649</WarningsNotAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(ManagedDir)/Unity.Scripting.dll;$(ManagedDir)/UnityEngine*.dll;$(ManagedDir)/UnityEditor*.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="ValidateUnity" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(UnityEditorPath)') Or !Exists('$(ManagedDir)/Unity.Scripting.dll')" Text="Set UnityEditorPath to the Unity 6000.5.7f1 editor executable." />
+  </Target>
+</Project>

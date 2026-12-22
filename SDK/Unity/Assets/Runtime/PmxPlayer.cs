@@ -70,7 +70,11 @@ public sealed class PmxPlayer:IDisposable {
  public PmxPlayer(PmxPerformance data,SkinnedMeshRenderer renderer,Portrait rendererFx){
   d=data;skin=renderer;fx=rendererFx;
   pupil=Array.Find(data.emotions,e=>e.id=="pupil");
+#if UNITY_6000_5_OR_NEWER || CB_IL2CPP
+  fixations=new System.Random(renderer.GetEntityId().GetHashCode()^0x41c3);
+#else
   fixations=new System.Random(renderer.GetInstanceID()^0x41c3);
+#endif
   percentile=(float)fixations.NextDouble();
   d.Bind(skin);
   if(d.emitters.Length>0&&!d.particles)throw new InvalidOperationException("Particle shader missing");

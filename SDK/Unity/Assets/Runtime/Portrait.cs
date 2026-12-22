@@ -454,7 +454,11 @@ public sealed partial class Portrait : IDisposable {
    float intensity=planes.w>=1?planes.w-1:wet;
    if(!attempted&&intensity>0){
     attempted=true;
+#if UNITY_6000_5_OR_NEWER || CB_IL2CPP
+    rain=ActorRain.Create(paint,skin.GetEntityId().GetHashCode());
+#else
     rain=ActorRain.Create(paint,skin.GetInstanceID());
+#endif
    }
    rain?.Air(drift);
    rain?.Tick(intensity,planes.z>=0?planes.z:Time.time);

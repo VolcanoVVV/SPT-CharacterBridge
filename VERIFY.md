@@ -1,5 +1,22 @@
 # 构建与验证
 
+## 0.9.0 P3a · Unity 6 API 预检
+
+从全新检出的仓库根目录用 PowerShell 7 运行。指定 6000.5.7f1 的 Unity.exe 和 .NET SDK。第一条测试只读编辑器引用，不启动 Unity。后两条需要编辑器授权与可用的 D3D11 设备，分别在新的副本中构建并回读资源。
+
+```powershell
+$env:CB_UNITY = 'D:\Unity\6000.5.7f1\Editor\Unity.exe'
+./SDK/Tools/TestUnity6.ps1 -VerifyInputs
+./SDK/Tools/TestUnity6.ps1 -VerifyInputs -BuildBundles
+./SDK/Tools/TestUnity6.ps1 -VerifyInputs -BuildBundles -WithDance
+```
+
+脚本按 SDK/SHA256SUMS.txt 中的路径复制 Unity 输入到独立的 SDK/Build/Unity6-<编号>，不打开源工程。-VerifyInputs 会逐字节核对输入，换行差异也会导致校验失败。开发中可省略该开关以检查有改动的已列出文件。新文件需要先加入输入清单才能参与检查。托管编译输出和 managed.log 保存在副本目录。构建模式另存 editor.log，检查退出码、回读结果、Shader 错误与 UnityFS 版本，成功后在副本的 Build/ClientResources 下写入校验清单。超时保留进程和日志，检查状态后再决定是否重试。
+
+### P3a 验证记录
+
+763 个工程输入，JigglePhysics、运行时、编辑器三个程序集使用 Unity 6000.5.7f1 托管引用编译通过。31 条 CS0649 来自序列化、JSON 读入或客户端赋值的字段。已检查版本误选、输入不符及旧包版本拒绝。原工程仍为 2022.3.43f1。首次独立导入时编辑器连接授权客户端反复超时。尚缺 Unity 内的编译、核心 6 包与含 Dance 的 8 包回读、两名角色重新导出及游戏内验证。预检不能证明着色器、IL2CPP 运行时或模型显示正确。
+
 ## 0.9.0 P2 · SPT 5.0.0 IL2CPP
 
 从项目根目录运行下列命令。常规构建含客户端、API 和独立服务端，`-CoreOnly` 仅含客户端与 API。验证 ZIP 在 `SDK/Build/Packages/0.9.0-P2-<编号>`。P2 不加载模型。请勿向 5.0 客户端安装旧角色 DLL。

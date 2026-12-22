@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><AssemblyName>Assembly-CSharp</AssemblyName></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="Jiggle.csproj" />
+    <Compile Include="$(ProjectRoot)/Assets/**/*.cs" Exclude="$(ProjectRoot)/Assets/**/Editor/**/*.cs" />
+  </ItemGroup>
+</Project>

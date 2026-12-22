@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><AssemblyName>Assembly-CSharp-Editor</AssemblyName></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="Runtime.csproj" />
+    <Compile Include="$(ProjectRoot)/Assets/**/Editor/**/*.cs" />
+  </ItemGroup>
+</Project>

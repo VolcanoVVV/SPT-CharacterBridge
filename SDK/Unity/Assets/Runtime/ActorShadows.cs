@@ -35,7 +35,11 @@ internal sealed class ActorShadows {
  internal static Light[] SceneLights(){
   float now=Time.unscaledTime;
   if(lights==null||now>=refresh||now<refresh-1){
+#if UNITY_6000_5_OR_NEWER || CB_IL2CPP
+   lights=Object.FindObjectsByType<Light>();
+#else
    lights=Object.FindObjectsByType<Light>(FindObjectsSortMode.None);
+#endif
    refresh=now+.24f;
   }
   return lights;

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><AssemblyName>Naelstrof.JigglePhysics</AssemblyName></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(ProjectRoot)/Packages/com.naelstrof.jigglephysics/Scripts/**/*.cs" />
+  </ItemGroup>
+</Project>

@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEditor;
 
 public sealed class FoundationWindow:EditorWindow {
@@ -162,16 +163,18 @@ public sealed class FoundationWindow:EditorWindow {
   slot=EditorGUILayout.IntSlider("材质序号",slot,0,mats.Length-1);
   var mat=Current;var shader=mat.shader;
   GUILayout.Label(mat.name+" / "+shader.name);
-  for(int i=0;i<ShaderUtil.GetPropertyCount(shader);i++){
-   if(ShaderUtil.IsShaderPropertyHidden(shader,i))continue;
-   string key=ShaderUtil.GetPropertyName(shader,i);
-   var label=new GUIContent(CBLabels.Local(ShaderUtil.GetPropertyDescription(shader,i),"材质参数 "+(i+1)),key);
-   switch(ShaderUtil.GetPropertyType(shader,i)){
-    case ShaderUtil.ShaderPropertyType.Range:
-     mat.SetFloat(key,EditorGUILayout.Slider(label,mat.GetFloat(key),ShaderUtil.GetRangeLimits(shader,i,1),ShaderUtil.GetRangeLimits(shader,i,2)));break;
-    case ShaderUtil.ShaderPropertyType.Float:mat.SetFloat(key,EditorGUILayout.FloatField(label,mat.GetFloat(key)));break;
-    case ShaderUtil.ShaderPropertyType.Color:mat.SetColor(key,EditorGUILayout.ColorField(label,mat.GetColor(key)));break;
-    case ShaderUtil.ShaderPropertyType.Vector:mat.SetVector(key,EditorGUILayout.Vector4Field(label,mat.GetVector(key)));break;
+  int propertyCount=shader.GetPropertyCount();
+  for(int i=0;i<propertyCount;i++){
+   if((shader.GetPropertyFlags(i)&ShaderPropertyFlags.HideInInspector)!=0)continue;
+   string key=shader.GetPropertyName(i);
+   var label=new GUIContent(CBLabels.Local(shader.GetPropertyDescription(i),"材质参数 "+(i+1)),key);
+   switch(shader.GetPropertyType(i)){
+    case ShaderPropertyType.Range:
+     var limits=shader.GetPropertyRangeLimits(i);
+     mat.SetFloat(key,EditorGUILayout.Slider(label,mat.GetFloat(key),limits.x,limits.y));break;
+    case ShaderPropertyType.Float:mat.SetFloat(key,EditorGUILayout.FloatField(label,mat.GetFloat(key)));break;
+    case ShaderPropertyType.Color:mat.SetColor(key,EditorGUILayout.ColorField(label,mat.GetColor(key)));break;
+    case ShaderPropertyType.Vector:mat.SetVector(key,EditorGUILayout.Vector4Field(label,mat.GetVector(key)));break;
    }
   }
   EditorGUILayout.EndScrollView();
