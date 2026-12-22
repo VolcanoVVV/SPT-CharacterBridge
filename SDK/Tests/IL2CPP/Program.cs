@@ -5,6 +5,7 @@ using BepInEx;
 using BepInEx.Bootstrap;
 using BepInEx.Unity.IL2CPP;
 using CharacterBridge;
+using CharacterBridge.Tests;
 using Mono.Cecil;
 
 // Use the target loader's real discovery and configuration code. Never write under GameDir.
@@ -50,6 +51,24 @@ static class Tests
 
     internal static void Run(string core, string fixture)
     {
+        var menu = new MenuGate(100);
+        Check(menu.SearchDue(100) && !menu.SearchDue(1099) && menu.SearchDue(1100), "menu scan throttle");
+        Check(menu.Observe(1100, false) == MenuGate.State.Waiting &&
+              menu.Observe(1200, true) == MenuGate.State.Waiting &&
+              menu.Observe(1699, true) == MenuGate.State.Waiting &&
+              menu.Observe(1700, true) == MenuGate.State.Running, "stable menu entry");
+        Check(menu.Observe(1800, false) == MenuGate.State.Waiting &&
+              menu.Observe(2100, true) == MenuGate.State.Waiting &&
+              menu.Observe(2200, false) == MenuGate.State.Waiting &&
+              menu.Observe(3000, true) == MenuGate.State.Waiting &&
+              menu.Observe(3500, true) == MenuGate.State.Running, "menu loss and recovery");
+        long initialBytes = GC.GetAllocatedBytesForCurrentThread();
+        for (int frame = 0; frame < 10000; frame++)
+            Check(menu.Observe(3501 + frame, true) == MenuGate.State.Running, "menu stability");
+        Check(GC.GetAllocatedBytesForCurrentThread() == initialBytes, "menu gate allocated");
+        Check(menu.Observe(300100, true) == MenuGate.State.TimedOut &&
+              new MenuGate(100).Observe(300100, false) == MenuGate.State.TimedOut, "menu deadline");
+        Console.WriteLine("PASS menu entry, pause, resume, timeout, 10000 steady observations 0 B");
         var dir = Directory.CreateTempSubdirectory("cb-p1-");
         const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
         typeof(BepInEx.Paths).GetProperty("GameRootPath", flags).SetValue(null, fixture ?? dir.FullName);

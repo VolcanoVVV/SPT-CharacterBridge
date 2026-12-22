@@ -17,7 +17,7 @@ internal sealed class HandExercise : IDisposable
     private readonly int shape;
     private Vector3[] open;
     internal float Distance { get; private set; }
-    internal float Error { get; private set; }
+    internal float? Error { get; private set; }
 
     internal HandExercise(GameObject root, string[] paths, Mesh mesh, SkinnedMeshRenderer avatar,
         Profile profile, string expected)
@@ -55,6 +55,8 @@ internal sealed class HandExercise : IDisposable
         try
         {
             if (route != expected || !fit.Valid) throw new InvalidDataException($"Expected {expected}, got {route}");
+            if ((fit.Driver is FirstPersonHands.Binding) != (expected == "rest"))
+                throw new InvalidDataException("Unexpected hand driver");
             fit.ContactQuality = MotionContacts.Quality.High;
             baked = new Mesh();
         }
@@ -76,7 +78,7 @@ internal sealed class HandExercise : IDisposable
                 var result = binding.Markers(side);
                 float error = Vector3.Distance(result.target, result.actual);
                 if (!(error <= .0001f) || result.digits != 5) throw new InvalidOperationException("Palm drift");
-                Error = Math.Max(Error, error);
+                Error = Math.Max(Error.GetValueOrDefault(), error);
             }
         }
         if (frame != 0 && frame != 30) return;

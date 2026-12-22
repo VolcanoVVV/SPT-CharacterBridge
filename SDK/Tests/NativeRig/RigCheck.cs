@@ -52,8 +52,9 @@ internal sealed class MenuCheck : IDisposable
 {
     private readonly Action<string> log, fail;
     private readonly string root;
-    private readonly long started = Environment.TickCount64;
-    private long next;
+    private readonly MenuGate gate = new(Environment.TickCount64);
+    private GameObject menu;
+    private bool running;
     private IEnumerator<int> steps;
 
     internal MenuCheck(string root, Action<string> log, Action<string> fail)
@@ -67,21 +68,29 @@ internal sealed class MenuCheck : IDisposable
     {
         try
         {
-            if (steps == null)
+            long now = Environment.TickCount64;
+            if (!menu && gate.SearchDue(now))
+                menu = Object.FindFirstObjectByType(Il2CppType.Of<EFT.UI.MenuScreen>())?.Cast<Component>().gameObject;
+            bool visible = menu && menu.activeInHierarchy;
+            if (!visible) menu = null;
+            switch (gate.Observe(now, visible))
             {
-                long now = Environment.TickCount64;
-                if (now < next) return true;
-                next = now + 1000;
-                if (now - started > 300000) throw new TimeoutException("Menu unavailable");
-                if (!Object.FindFirstObjectByType(Il2CppType.Of<EFT.UI.MenuScreen>())) return true;
-                log("P4 active MenuScreen, starting isolated checks");
-                steps = Run();
+                case MenuGate.State.TimedOut:
+                    throw new TimeoutException("Menu probe exceeded five minutes");
+                case MenuGate.State.Waiting:
+                    if (running) log("P4 paused, waiting for active MenuScreen");
+                    running = false;
+                    return true;
             }
+            if (!running) log(steps == null ? "P4 active MenuScreen, starting isolated checks" : "P4 resumed on MenuScreen");
+            running = true;
+            steps ??= Run();
             return steps.MoveNext();
         }
         catch (Exception e)
         {
             fail("P4 FAIL " + e);
+            Dispose();
             return false;
         }
     }
@@ -98,6 +107,9 @@ internal sealed class MenuCheck : IDisposable
         var pilots = File.ReadAllLines(Path.Combine(root, "pilots.txt"));
         var paths = File.ReadAllLines(Path.Combine(root, "hand.paths"));
         if (pilots.Length != 2 || paths.Length == 0) throw new InvalidDataException("Missing pilot input");
+        var routes = new HashSet<string>(pilots, StringComparer.Ordinal);
+        if (!routes.Contains("daniya rest") || !routes.Contains("perlica host"))
+            throw new InvalidDataException("Expected distinct Daniya/rest and Perlica/host inputs");
         foreach (string pilot in pilots)
         {
             string[] pair = pilot.Split(' ');
@@ -105,18 +117,19 @@ internal sealed class MenuCheck : IDisposable
                 throw new InvalidDataException("Invalid pilot");
             string id = pair[0];
             AssetBundle pack = null, hands = null;
+            AssetBundleCreateRequest request = null;
             try
             {
-                if (!Object.FindFirstObjectByType(Il2CppType.Of<EFT.UI.MenuScreen>()))
-                    throw new InvalidOperationException("Left menu");
                 log("P4 opening " + id);
-                var request = AssetBundle.LoadFromFileAsync(Path.Combine(root, id, "model.bundle"));
+                request = AssetBundle.LoadFromFileAsync(Path.Combine(root, id, "model.bundle"));
                 while (!request.isDone) yield return 0;
                 pack = request.assetBundle;
+                request = null;
                 if (!pack) throw new InvalidDataException("Missing display bundle");
                 request = AssetBundle.LoadFromFileAsync(Path.Combine(root, id, "hands.bundle"));
                 while (!request.isDone) yield return 0;
                 hands = request.assetBundle;
+                request = null;
                 if (!hands) throw new InvalidDataException("Missing hand bundle");
                 var (profile, avatar) = RigMetadata.FromBundle(pack, "characterbridge/" + id + ".bundle");
                 string address = hands.GetAllAssetNames().Single(a => a.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase));
@@ -135,15 +148,21 @@ internal sealed class MenuCheck : IDisposable
                         test.Step(i);
                         yield return 0;
                     }
-                    log($"P4 {profile.id} {pair[1]} motion={test.Distance:F6}m palm={test.Error:F7}m frames=31");
+                    string palm = test.Error.HasValue ? $"{test.Error.Value:F7}m" : "n/a";
+                    log($"P4 {profile.id} {pair[1]} motion={test.Distance:F6}m palm={palm} frames=31");
                 }
                 finally { Object.Destroy(sample); }
                 yield return 0;
             }
             finally
             {
-                try { if (hands) hands.Unload(true); }
-                finally { if (pack) pack.Unload(true); }
+                // Aborted while loading. Unity cannot cancel a bundle request.
+                try { if (request != null && request.assetBundle is { } pending && pending) pending.Unload(true); }
+                finally
+                {
+                    try { if (hands) hands.Unload(true); }
+                    finally { if (pack) pack.Unload(true); }
+                }
             }
             log("P4 restored and unloaded " + id);
             yield return 0;
