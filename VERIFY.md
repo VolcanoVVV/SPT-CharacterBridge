@@ -101,6 +101,20 @@ dotnet run --project $tests -c Release --no-build -- $env:CB_GAME --rig $p $d
 - 仅缺少包描述时允许旧版格式。验证角色标识、版本依赖、必需功能、关节唯一性和骨骼引用。手部缓存与角色、尺度、网格或版本不匹配时，沿用按绑定姿态测量的路径。
 - 客户端可从已加载的角色包按地址读取数据，调用方持有包的生命周期。编辑器回读与托管解析分别通过。游戏内尚未执行这一入口，正常启动仍不接管玩家。
 
+## 0.9.0 P4 · 游戏内手部检查工具
+
+仅在本地使用。先运行带 HandRoute 的两条完整构建命令，随后在仓库根执行
+
+```powershell
+$check = & ./SDK/Tests/NativeRig/New-NativeRigCheck.ps1 -Workspaces $p,$d -GameDir $env:CB_GAME
+```
+
+脚本核对两份回读日志、手臂骨骼路径顺序、UnityFS 头及四个包的 SHA-256，输出独立目录。它使用同一套求解器和元数据解析源码，不含正常客户端入口和服务端模块。它不自动安装，不可分发或放入发布包。
+
+游戏退出后，仅将 SHA256SUMS.txt 所列 7 个文件按相对路径复制到 5.0debug 的独立 BepInEx/plugins/CharacterBridge.RigCheck 目录。保留现有插件和配置。插件在首次加载时创建 started 标记，只在主菜单使用独立的隐藏骨架，最长等待五分钟。查看 BepInEx/LogOutput.log 的 P4 记录，两次运动采样及释放成功后才会出现 `P4 PASS both isolated hand rigs`。仅有 started 或编译通过不能作为原生运行成功的证据。
+
+每次检查使用新目录。退出游戏后核对文件清单、散列和 started 标记，将本次独立目录移出插件路径并保留日志。不要同时安装多份。此测试不修改玩家对象、档案或服务端，不覆盖战局持枪和换弹。
+
 ## 0.9.0 P2 · SPT 5.0.0 IL2CPP
 
 从项目根目录运行下列命令。常规构建含客户端、API 和独立服务端，`-CoreOnly` 仅含客户端与 API。验证 ZIP 在 `SDK/Build/Packages/0.9.0-P2-<编号>`。P2 不加载模型。请勿向 5.0 客户端安装旧角色 DLL。

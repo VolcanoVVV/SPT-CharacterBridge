@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Local-only one-shot probe. No production plugin entry, patch, server or deployment target. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <DefineConstants>$(DefineConstants);CB_CLIENT;CB_IL2CPP</DefineConstants>
+    <NuGetAudit>false</NuGetAudit>
+    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../..'))=/_/Bridge</PathMap>
+  </PropertyGroup>
+  <Import Project="../../Il2Cpp.props" />
+  <ItemGroup>
+    <Compile Include="../../Client/Adapters/SptContent.cs;../../Client/IL2CPP/RoleDiscovery.cs;../../Client/IL2CPP/RigMetadata.cs" Link="Client/%(Filename)%(Extension)" />
+    <Compile Include="../../Unity/Assets/Runtime/BridgeRelease.cs;../../Unity/Assets/Runtime/PackageContract.cs;../../Unity/Assets/Runtime/RigAssets.cs;../../Unity/Assets/Runtime/ArmSize.cs;../../Unity/Assets/Runtime/PartRest.cs;../../Unity/Assets/Runtime/FirstPersonHands.cs;../../Unity/Assets/Runtime/HandValues.cs;../../Unity/Assets/Runtime/HandProfile.cs" Link="Runtime/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>
