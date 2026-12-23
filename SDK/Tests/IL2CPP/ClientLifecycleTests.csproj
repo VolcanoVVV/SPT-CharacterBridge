@@ -8,6 +8,7 @@
   <Import Project="../../Il2Cpp.props" />
   <ItemGroup>
     <Compile Include="../NativeRig/MenuGate.cs" Link="MenuGate.cs" />
+    <Compile Include="../NativeRig/ProbeJournal.cs" Link="ProbeJournal.cs" />
     <ProjectReference Include="../../Client/CharacterBridge.csproj" />
     <Reference Include="$(LoaderCore)/Mono.Cecil.dll;$(LoaderCore)/SemanticVersioning.dll" Private="false" />
   </ItemGroup>

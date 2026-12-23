@@ -101,7 +101,7 @@ dotnet run --project $tests -c Release --no-build -- $env:CB_GAME --rig $p $d
 - 仅缺少包描述时允许旧版格式。验证角色标识、版本依赖、必需功能、关节唯一性和骨骼引用。手部缓存与角色、尺度、网格或版本不匹配时，沿用按绑定姿态测量的路径。
 - 客户端可从已加载的角色包按地址读取数据，调用方持有包的生命周期。编辑器回读与托管解析分别通过。游戏内尚未执行这一入口，正常启动仍不接管玩家。
 
-## 0.9.0 P4 · 游戏内手部检查工具
+## 0.9.0 P4 · 游戏内手部和全身检查工具
 
 仅在本地使用。先运行带 HandRoute 的两条完整构建命令，随后在仓库根执行
 
@@ -109,9 +109,11 @@ dotnet run --project $tests -c Release --no-build -- $env:CB_GAME --rig $p $d
 $check = & ./SDK/Tests/NativeRig/New-NativeRigCheck.ps1 -Workspaces $p,$d -GameDir $env:CB_GAME
 ```
 
-脚本核对两份回读日志、手臂骨骼路径顺序、UnityFS 头及四个包的 SHA-256，输出独立目录。它使用同一套求解器和元数据解析源码，不含正常客户端入口和服务端模块。它不自动安装，不可分发或放入发布包。
+脚本核对两份回读日志、手部及全身骨骼路径顺序、UnityFS 头及十个包的 SHA-256，输出独立目录。它链接共享求解器、绑定和元数据解析源码，使用独立的扩展状态，不含正常客户端入口和服务端模块。它不自动安装，不可分发或放入发布包。
 
-游戏退出后，仅将 SHA256SUMS.txt 所列 7 个文件按相对路径复制到 5.0debug 的独立 BepInEx/plugins/CharacterBridge.RigCheck 目录。保留现有插件和配置。插件在首次加载时创建 started 标记，只在主菜单使用独立的隐藏骨架，最长等待五分钟。查看 BepInEx/LogOutput.log 的 P4 记录，两次运动采样及释放成功后才会出现 `P4 PASS both isolated hand rigs`。仅有 started 或编译通过不能作为原生运行成功的证据。
+游戏退出后，仅将 SHA256SUMS.txt 所列 14 个文件按相对路径复制到 5.0debug 的独立 BepInEx/plugins/CharacterBridge.RigCheck 目录。保留现有插件和配置。插件首次加载时以独占创建方式打开 started 文件，记录 UTC、模块版本标识和每个阶段的结果。再次启动跳过测试，保留原记录。只在主菜单使用独立的隐藏骨架，最长等待五分钟。
+
+对照 started 和 BepInEx/LogOutput.log。手部两次运动采样和释放成功后才会出现 `P4 PASS both isolated hand rigs`。随后每名角色使用三个实际宿主网格，连续 31 帧平移 60 毫米，检查绑定、根骨误差、可见性恢复、内置材质验证和资源卸载。全部完成后才会出现 `P4 PASS both isolated bodies restored and unloaded`。缺少结束记录时按未确认处理。材质检查不包含实际画面合成。
 
 每次检查使用新目录。退出游戏后核对文件清单、散列和 started 标记，将本次独立目录移出插件路径并保留日志。不要同时安装多份。此测试不修改玩家对象、档案或服务端，不覆盖战局持枪和换弹。
 

@@ -20,10 +20,14 @@ public sealed class RigCheck : BasePlugin
         var root = Path.GetDirectoryName(GetType().Assembly.Location);
         var marker = Path.Combine(root, "started");
         if (!File.Exists(Path.Combine(root, "pilots.txt")) || File.Exists(marker)) return;
-        using (File.Open(marker, FileMode.CreateNew, FileAccess.Write)) { }
-        driver = AddComponent<MenuDriver>();
-        driver.Session = new MenuCheck(root, s => Log.LogInfo(s), s => Log.LogError(s));
-        Log.LogInfo("P4 waiting for active MenuScreen");
+        var journal = new ProbeJournal(marker, GetType().Module.ModuleVersionId);
+        try
+        {
+            driver = AddComponent<MenuDriver>();
+            driver.Session = new MenuCheck(root, journal, s => Log.LogInfo(s), s => Log.LogError(s));
+            Log.LogInfo("P4 waiting for active MenuScreen");
+        }
+        catch { journal.Dispose(); throw; }
     }
 
     public override bool Unload()
@@ -51,17 +55,24 @@ public sealed class MenuDriver : MonoBehaviour
 internal sealed class MenuCheck : IDisposable
 {
     private readonly Action<string> log, fail;
+    private readonly ProbeJournal journal;
     private readonly string root;
     private readonly MenuGate gate = new(Environment.TickCount64);
     private GameObject menu;
     private bool running;
     private IEnumerator<int> steps;
 
-    internal MenuCheck(string root, Action<string> log, Action<string> fail)
+    internal MenuCheck(string root, ProbeJournal journal, Action<string> info, Action<string> error)
     {
         this.root = root;
-        this.log = log;
-        this.fail = fail;
+        this.journal = journal;
+        log = message => { info(message); journal.Write(message); };
+        fail = message =>
+        {
+            error(message);
+            try { journal.Write(message); }
+            catch (IOException e) { error("P4 journal " + e.Message); }
+        };
     }
 
     internal bool Tick()
@@ -100,6 +111,8 @@ internal sealed class MenuCheck : IDisposable
         try { steps?.Dispose(); }
         catch (Exception e) { fail("P4 cleanup " + e); }
         steps = null;
+        try { journal.Dispose(); }
+        catch (IOException e) { fail("P4 journal close " + e.Message); }
     }
 
     private IEnumerator<int> Run()
@@ -168,5 +181,56 @@ internal sealed class MenuCheck : IDisposable
             yield return 0;
         }
         log("P4 PASS both isolated hand rigs");
+        var upper = File.ReadAllLines(Path.Combine(root, "upper.paths"));
+        foreach (string pilot in pilots)
+            foreach (int step in RunBody(pilot.Split(' ')[0], upper)) yield return step;
+        log("P4 PASS both isolated bodies restored and unloaded");
+    }
+
+    private IEnumerable<int> RunBody(string id, string[] paths)
+    {
+        log("P4 opening body " + id);
+        var names = new[] { "model", "head", "top", "bottom" };
+        var bundles = new AssetBundle[names.Length];
+        AssetBundleCreateRequest request = null;
+        try
+        {
+            for (int i = 0; i < names.Length; i++)
+            {
+                request = AssetBundle.LoadFromFileAsync(Path.Combine(root, id, names[i] + ".bundle"));
+                while (!request.isDone) yield return 0;
+                bundles[i] = request.assetBundle;
+                request = null;
+                if (!bundles[i]) throw new InvalidDataException($"Missing {id}/{names[i]}");
+            }
+            var profile = CharacterAsset.ReadDisplay(bundles[0], CharacterAsset.Key(id), out var assets);
+            var parts = new Mesh[3];
+            for (int i = 0; i < parts.Length; i++)
+            {
+                var bundle = bundles[i + 1];
+                var address = bundle.GetAllAssetNames().Single(a => a.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase));
+                parts[i] = RigAssets.Load<GameObject>(bundle, address).GetComponentInChildren<SkinnedMeshRenderer>(true).sharedMesh;
+            }
+            foreach (int frame in BodyExercise.Run(profile, assets.Prefab, paths, parts)) yield return frame;
+            log($"P4 {profile.id} body motion=0.060m frames=31 host restored");
+            yield return 0; // Allow deferred Destroy on the body and host before unloading.
+            var shader = CharacterAsset.ResolveRenderer(profile, bundles[0], null, assets.Avatar);
+            log($"P4 {profile.id} renderer validated {shader.name}");
+            yield return 0;
+        }
+        finally
+        {
+            Exception failure = null;
+            try { if (request != null && request.assetBundle is { } pending && pending) pending.Unload(true); }
+            catch (Exception e) { failure = e; }
+            for (int i = bundles.Length - 1; i >= 0; i--)
+            {
+                try { if (bundles[i]) bundles[i].Unload(true); }
+                catch (Exception e) { failure ??= e; }
+            }
+            if (failure != null) throw new InvalidOperationException("Body unload " + id, failure);
+        }
+        log("P4 unloaded body " + id);
+        yield return 0;
     }
 }

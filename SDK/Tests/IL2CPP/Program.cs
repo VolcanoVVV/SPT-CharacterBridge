@@ -76,11 +76,34 @@ static class Tests
         typeof(BepInEx.Paths).GetProperty("ConfigPath", flags).SetValue(null, dir.FullName);
         typeof(BepInEx.Paths).GetProperty("BepInExConfigPath", flags).SetValue(null, Path.Combine(dir.FullName, "BepInEx.cfg"));
         Discover(core);
+        CheckJournal(dir.FullName);
         HandSettings();
         RigMetadataTests.Run();
         Lifecycle(dir.FullName);
         Timing();
         Console.WriteLine("PASS managed loader, config, lifecycle, allocations and timing");
+    }
+
+    static void CheckJournal(string root)
+    {
+        string path = Path.Combine(root, "started");
+        var id = Guid.NewGuid();
+        using (var journal = new ProbeJournal(path, id))
+        {
+            journal.Write("P4 opening daniya");
+            using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+            Check(reader.ReadLine()?.EndsWith(id.ToString()) == true &&
+                  reader.ReadLine()?.EndsWith("P4 opening daniya") == true && reader.EndOfStream,
+                "probe progress before shutdown");
+            journal.Write("P4 FAIL interrupted\r\nP4 PASS spoof");
+        }
+        var saved = File.ReadAllLines(path);
+        Check(saved.Length == 3 && saved[2].Contains("P4 FAIL interrupted | P4 PASS spoof"),
+            "multiline diagnostic");
+        Reject<IOException>(() => new ProbeJournal(path, Guid.NewGuid()).Dispose());
+        Check(File.ReadAllLines(path).SequenceEqual(saved), "restart overwrote evidence");
+        File.Delete(path);
+        Console.WriteLine("PASS single-use probe evidence, flush and restart");
     }
 
     static void HandSettings()

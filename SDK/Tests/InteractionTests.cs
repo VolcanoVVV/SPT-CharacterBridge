@@ -255,7 +255,12 @@ public static class InteractionTests {
   }
   var matcher=new Matcher(p);
   if(matcher.Groups(parts.Take(2)).Any())throw new Exception("不完整套装被错误识别");
-  if(!rifles&&!props&&!wrists){CheckRoster(p,matcher,parts);CheckBindings(p,prefab,parts);}
+  if(!rifles&&!props&&!wrists){
+   CheckRoster(p,matcher,parts);CheckBindings(p,prefab,parts);
+   int frames=CharacterBridge.Tests.BodyExercise.Run(p,prefab,paths,parts.Select(part=>part.sharedMesh).ToArray()).Count();
+   Check(frames==31,"incomplete body exercise");
+   Debug.Log("BODY PROBE PASS "+id+" frames="+frames);
+  }
   using(var rig=new Rig(p,prefab,matcher.Groups(parts).Single())){
 
    rig.Show();rig.SetPreview(true);rig.UpdatePose();

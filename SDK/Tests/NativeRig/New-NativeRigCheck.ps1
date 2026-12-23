@@ -22,7 +22,7 @@ foreach ($workspace in $Workspaces) {
     $route = $routes[$id]
     $routes.Remove($id)
     $stem = $id.ToLowerInvariant()
-    foreach ($file in 'grip.log','role-bundles.sha256','Author/hand.paths') {
+    foreach ($file in 'grip.log','role-bundles.sha256','Author/hand.paths','Author/upper.paths') {
         Assert-CbPlainPath "$workspace/$file" -IgnorePins
     }
     $log = Get-Content -LiteralPath "$workspace/grip.log"
@@ -31,7 +31,8 @@ foreach ($workspace in $Workspaces) {
     }
     $receipt = Get-Content -LiteralPath "$workspace/role-bundles.sha256"
     $files = @{model="characterbridge/$stem.bundle"; hands="volcano_$stem/hands.bundle"}
-    foreach ($kind in 'model','hands') {
+    foreach ($part in 'head','top','bottom') { $files[$part]="volcano_$stem/$part.bundle" }
+    foreach ($kind in 'model','hands','head','top','bottom') {
         $key = $files[$kind]
         $file = "$workspace/ServerStage/SPT_Runtime/user/mods/Volcano-$id/bundles/$key"
         Assert-CbUnity6Bundle $file
@@ -39,15 +40,17 @@ foreach ($workspace in $Workspaces) {
         if ($receipt -cnotcontains "$hash  $key") { throw "Bundle changed since verification: $key" }
         $inputs["$stem/$kind.bundle"] = @($file,$hash)
     }
-    $paths = "$workspace/Author/hand.paths"
-    $hash = (Get-FileHash -LiteralPath $paths).Hash
-    # Unity consumes lines. Compare the ordered paths even on a CRLF working tree.
-    $expected = [IO.File]::ReadAllLines((Resolve-Path -LiteralPath "$sdk/Author/hand.paths").Path)
-    $actual = [IO.File]::ReadAllLines((Resolve-Path -LiteralPath $paths).Path)
-    if (![Linq.Enumerable]::SequenceEqual[string]($expected,$actual,[StringComparer]::Ordinal)) {
-        throw "Mismatched armature $id"
+    foreach ($anatomy in 'hand.paths','upper.paths') {
+        $paths = "$workspace/Author/$anatomy"
+        $hash = (Get-FileHash -LiteralPath $paths).Hash
+        # Unity consumes lines. Compare the ordered paths even on a CRLF working tree.
+        $expected = [IO.File]::ReadAllLines((Resolve-Path -LiteralPath "$sdk/Author/$anatomy").Path)
+        $actual = [IO.File]::ReadAllLines((Resolve-Path -LiteralPath $paths).Path)
+        if (![Linq.Enumerable]::SequenceEqual[string]($expected,$actual,[StringComparer]::Ordinal)) {
+            throw "Mismatched $anatomy for $id"
+        }
+        $inputs[$anatomy] = @($paths,$hash)
     }
-    $inputs['hand.paths'] = @($paths,$hash)
     $pilots.Add("$stem $route")
 }
 & dotnet build "$PSScriptRoot/CharacterBridge.RigCheck.csproj" -c Release "-p:GameDir=$GameDir" -v:q --nologo | Out-Host

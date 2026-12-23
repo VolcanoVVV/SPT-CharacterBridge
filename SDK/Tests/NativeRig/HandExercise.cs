@@ -23,26 +23,9 @@ internal sealed class HandExercise : IDisposable
         Profile profile, string expected)
     {
         source = mesh;
-        var bind = mesh.bindposes;
-        if (paths.Length != bind.Length) throw new InvalidDataException("Wrong bone count");
-        bones = new Transform[paths.Length];
-        digits = new bool[paths.Length];
-        for (int i = 0; i < paths.Length; i++)
-        {
-            string name = paths[i].Split('/')[^1];
-            var t = bones[i] = new GameObject(name).transform;
-            t.SetParent(root.transform, false);
-            var m = bind[i].inverse;
-            t.SetPositionAndRotation(m.GetColumn(3), m.rotation);
-            digits[i] = name.Contains("Digit");
-        }
-        for (int i = 0; i < paths.Length; i++)
-        {
-            int separator = paths[i].LastIndexOf('/');
-            if (separator < 0) continue;
-            int parent = Array.IndexOf(paths, paths[i][..separator]);
-            if (parent >= 0) bones[i].SetParent(bones[parent], true);
-        }
+        bones = ProbeSkeleton.Create(root, paths, mesh);
+        digits = Array.ConvertAll(bones, bone => bone.name.Contains("Digit"));
+        if (digits.Count(isDigit => isDigit) != 30) throw new InvalidDataException("Incomplete finger map");
         rotations = bones.Select(t => t.localRotation).ToArray();
         skin = root.AddComponent<SkinnedMeshRenderer>();
         skin.enabled = false;

@@ -16,6 +16,8 @@ $receipt = Get-Content -LiteralPath "$sdk/SHA256SUMS.txt"
 $inputs = @{
     'Author/upper.paths'='upper.paths'
     'Tests/InteractionTests.cs'='Unity/Assets/InteractionTests.cs'
+    'Tests/NativeRig/BodyExercise.cs'='Unity/Assets/BodyExercise.cs'
+    'Tests/NativeRig/ProbeSkeleton.cs'='Unity/Assets/ProbeSkeleton.cs'
     'Tests/MeleeGripTests.cs'='Unity/Assets/MeleeGripTests.cs'
     'Tests/PreviewHeldTests.cs'='Unity/Assets/PreviewHeldTests.cs'
     'Client/IL2CPP/BodyBindings.cs'='Unity/Assets/BodyBindings.cs'
@@ -71,6 +73,7 @@ try {
                 Run {
                     "ROSTER PASS $id"
                     "BINDINGS PASS $id"
+                    "BODY PROBE PASS $id frames=31"
                     "ALLOC $id 120 updates=0"
                     foreach ($rate in 30,60,120) { "CHECK $id fps=$rate "; "GRIP $id fps=$rate " }
                 }
