@@ -281,7 +281,8 @@ static class Tests
             int key = PreviewIconKey.Version(original, 123);
             Check(key != original && key == PreviewIconKey.Version(original, 123) &&
                 key != PreviewIconKey.Version(original, 321) && key != PreviewIconKey.Version(~original, 123)
-                && PreviewIconKey.Version(original, 0x43425001) != original, "portrait cache revision");
+                && PreviewIconKey.Version(original, 0x43425002) != original
+                && key != (original ^ 0x43425001 ^ 123), "portrait cache revision");
         }
         var blob = new byte[] { 7, 6, 5, 4 };
         var path = PortraitResources.BundleCache(dir, blob);

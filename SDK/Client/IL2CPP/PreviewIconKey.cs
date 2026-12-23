@@ -19,7 +19,7 @@ internal static class PreviewIconKey
 
     internal static int Version(int original, uint crc)
     {
-        const uint portraitRevision = 0x43425001;
+        const uint portraitRevision = 0x43425002;
         uint salt = crc ^ portraitRevision;
         return original ^ unchecked((int)(salt == 0 ? portraitRevision : salt));
     }

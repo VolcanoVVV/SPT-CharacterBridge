@@ -31,7 +31,7 @@ internal static class PreviewStageTests {
             var style = new PortraitStyle();
             style.Apply(resources.Contour, 1);
             using var stage = new PreviewStage(p, pack, assets, assets.Avatar.sharedMaterials, shader, 0,
-                new EyeSettings(), new GazeSettings(), _ => allow, null, message => {
+                new EyeSettings(), new GazeSettings(), skin => allow && parts.Contains(skin), null, message => {
                     if (!message.StartsWith("Portrait ") && !message.StartsWith("Preview rig ")) errors.Add(message);
                     Debug.Log(message);
                 });
@@ -143,6 +143,30 @@ internal static class PreviewStageTests {
                 Require(stage.Actors == 1 && stage.Effect.LastHosts == 0 && stage.Effect.LastDraws == 1,
                     "Double draw or missing full preview " + string.Join(",", errors));
                 Require(parts.All(s => s.forceRenderingOff), "Host not suppressed");
+                // A face card may have the exact same three pieces as the
+                // active outfit. Its snapshot must never lose the host depth
+                // to a second animated clone, including during layer changes.
+                var card = new List<SkinnedMeshRenderer>();
+                try {
+                    foreach (var part in parts) {
+                        var copy = Object.Instantiate(part, part.transform.parent, false);
+                        card.Add(copy);
+                        copy.forceRenderingOff = false;
+                        copy.gameObject.layer = 23;
+                        stage.Observe(copy);
+                    }
+                    stage.Tick(1f / 60);
+                    camera.cullingMask = 1 << 23;
+                    var frame = Read("EquippedCard");
+                    Require(stage.Actors == 1 && stage.Effect.LastHosts == 3 && stage.Effect.LastDraws == 3 &&
+                        card.All(s => !s.forceRenderingOff) && parts.All(s => s.forceRenderingOff) &&
+                        frame.Count(c => c.r + 2 * c.g + c.b >= 480) > 200, "Equipped card lost its own hosts");
+                    camera.cullingMask = 1 << 22;
+                    camera.Render();
+                    Require(stage.Effect.LastHosts == 0 && stage.Effect.LastDraws == 1, "Card leaked into main view");
+                } finally {
+                    foreach (var copy in card) if (copy) Object.DestroyImmediate(copy.gameObject);
+                }
                 stage.Restore();
                 parts[1].enabled = false;
                 stage.Tick(1f / 60);

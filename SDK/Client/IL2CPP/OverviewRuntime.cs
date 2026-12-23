@@ -176,9 +176,11 @@ internal sealed class OverviewRuntime : IDisposable
 
     private static bool AllowRig(SkinnedMeshRenderer skin)
     {
+        // PlayerIconCreatorModelView also has MenuPlayerPoser, a PlayerBody
+        // and sometimes a complete outfit. Only a loaded PlayerModelView can
+        // grant ownership of its drivers. Camera compositing needs no grant.
         var view = skin.GetComponentInParent<EFT.UI.PlayerModelView>(true);
-        if (view) return view.LoadingComplete && view.PlayerBody && skin.transform.IsChildOf(view.PlayerBody.transform);
-        return Rig.IsPreview(skin.transform) && skin.GetComponentInParent<EFT.PlayerBody>(true);
+        return view && view.LoadingComplete && view.PlayerBody && skin.transform.IsChildOf(view.PlayerBody.transform);
     }
 
     private void Before(Camera camera)
