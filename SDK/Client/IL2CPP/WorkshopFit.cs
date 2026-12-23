@@ -75,7 +75,6 @@ internal sealed partial class WorkshopRuntime
 
     internal PreviewStage.IEquipment Fit(Rig rig, Portrait effect, Material[] templates)
     {
-        if (observer != this) return null;
         var view = rig.Drivers[0].GetComponentInParent<PlayerModelView>(true);
         if (!view || !view.PlayerBody || !tuning.TryGetValue(rig.P.id, out var values)) return null;
         var result = new Equipment(this, rig, view, values);
@@ -118,9 +117,11 @@ internal sealed partial class WorkshopRuntime
         WearableBinding cover;
         float armRoom;
         int lastCount = -1;
-        Transform held;
+        Transform held, heldParent;
         int mask;
         bool failed, layered;
+        float reportedScale = -1;
+        bool gripFailed;
         long next;
 
         internal Equipment(WorkshopRuntime owner, Rig rig, PlayerModelView view, Tuning values)
@@ -134,7 +135,7 @@ internal sealed partial class WorkshopRuntime
 
         public void Pose(float dt)
         {
-            if (failed || observer != owner || !view || !Body || view.PlayerBody != Body)
+            if (!view || !Body || view.PlayerBody != Body)
             {
                 if (fit != null) Reset();
                 held = null;
@@ -144,13 +145,15 @@ internal sealed partial class WorkshopRuntime
             try
             {
                 held = FindHeld();
+                heldParent = held ? held.parent : null;
                 if (held)
                 {
-                    int type = view.ModelPlayerPoser ? view.ModelPlayerPoser._weaponAnimationType : -1;
+                    int type = WeaponType();
                     weaponType = type;
                     var mode = type == PlayerModelLoader.MELEE_WEAPON ? HoldMotion.Melee :
                         type == PlayerModelLoader.THROWABLE_WEAPON ? HoldMotion.Throwable : HoldMotion.Shared;
-                    float strength = rig.ArmRatio < 1 && type is 0 or 1 ? owner.gunScale.Value : 0;
+                    float strength = PreviewGrip.Strength(type, PlayerModelLoader.TWO_HANDED_FIREARM,
+                        PlayerModelLoader.ONE_HANDED_FIREARM, rig.ArmRatio, owner.gunScale.Value);
                     rig.UpdateInteraction(held, mode, owner.handHeight.Value, strength, values.hands,
                         dt, 0, MotionContacts.Quality.High);
                 }
@@ -160,6 +163,19 @@ internal sealed partial class WorkshopRuntime
                     rig.UpdateRelaxedPose(owner.handHeight.Value, enabled ? values.equipment["arms"] : 0,
                         enabled ? values.equipment["clearance"] * .001f + armRoom : 0);
                 }
+                gripFailed = false;
+            }
+            catch (Exception e)
+            {
+                if (!gripFailed) owner.log("Workshop grip fallback " + rig.P.id + ": " + e);
+                gripFailed = true;
+                held = null;
+                rig.UpdatePose();
+            }
+            // Losing an optional clothing slot must not disable weapon scaling.
+            if (failed || observer != owner) return;
+            try
+            {
                 var adjustment = new Vector3(owner.width.Value, owner.height.Value, owner.depth.Value);
                 if (fit != null && (fit.Adjustment != adjustment || fit.Revision != values.equipment.Revision ||
                     strengthAtBind != owner.surface.Value) && !owner.Dragging) Reset();
@@ -178,7 +194,6 @@ internal sealed partial class WorkshopRuntime
                 failed = true;
                 Reset();
                 owner.log("Workshop equipment fallback " + rig.P.id + ": " + e);
-                rig.UpdatePose();
             }
         }
         float strengthAtBind;
@@ -320,10 +335,30 @@ internal sealed partial class WorkshopRuntime
 
         public void Before(Camera camera)
         {
+            if (!view || !Body || view.PlayerBody != Body) return;
+            if (held && !gripFailed)
+            {
+                try
+                {
+                    var original = held.localScale;
+                    if (PreviewGrip.Apply(offset, camera, rig, held, heldParent, FindHeld()) && !owner.Dragging &&
+                        reportedScale != owner.gunScale.Value)
+                    {
+                        reportedScale = owner.gunScale.Value;
+                        float applied = held.localScale.magnitude / Mathf.Max(original.magnitude, .0001f);
+                        owner.log($"Workshop grip {rig.P.id} type={weaponType} arm={rig.ArmRatio:F3} slider={reportedScale:F2} applied={applied:F3}");
+                    }
+                }
+                catch (Exception e)
+                {
+                    offset.Restore();
+                    if (!gripFailed) owner.log("Workshop grip draw fallback: " + e.Message);
+                    gripFailed = true;
+                }
+            }
+            else reportedScale = -1;
             if (failed || observer != owner) return;
             ShowCarried(camera);
-            if (held && !camera.transform.IsChildOf(held) && rig.MatchesGrip(held))
-                offset.Apply(camera, held, rig.ItemOffset, rig.ItemPivot, Mathf.Lerp(1, rig.ItemScale, rig.P.ik));
             foreach (var binding in bindings.Values) if (!binding.Skinned) binding.Apply(camera);
             Shade(camera);
         }

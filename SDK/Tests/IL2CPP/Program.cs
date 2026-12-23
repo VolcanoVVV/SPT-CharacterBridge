@@ -475,6 +475,7 @@ static class Tests
                 "IL2CPP workshop method missing " + owner.FullName + "." + method);
         }
         Expect(typeof(EFT.PlayerBody.SlotView), "DestroyCurrentModel");
+        Expect(typeof(EFT.UI.PlayerModelView), "OnLoadingCompleted");
         Expect(typeof(EFT.InputSystem.InputManager), "Update");
         Expect(typeof(EFT.InputSystem.InputPreset), "UpdateInput",
             typeof(Il2CppSystem.Collections.Generic.List<EFT.InputSystem.ECommand>),

@@ -42,7 +42,7 @@ internal static class PreviewStageTests {
         var oldBounds = parts.Select(s => s.localBounds).ToArray();
         var materials = parts.Select(s => s.sharedMaterials).ToArray();
         var errors = new List<string>();
-        bool allow = false;
+        bool? allow = false;
         using var resources = new PortraitResources(part => AssetBundle.LoadFromFile(
             Path.GetFullPath("../Build/ClientResources/characterbridge-" + part.ToLowerInvariant() + ".bundle")));
         try {
@@ -51,7 +51,7 @@ internal static class PreviewStageTests {
             var style = new PortraitStyle();
             style.Apply(resources.Contour, 1);
             using var stage = new PreviewStage(p, pack, assets, assets.Avatar.sharedMaterials, shader, 0,
-                new EyeSettings(), new GazeSettings(), skin => allow && parts.Contains(skin), null, message => {
+                new EyeSettings(), new GazeSettings(), skin => parts.Contains(skin) ? allow : false, null, message => {
                     if (!message.StartsWith("Portrait ") && !message.StartsWith("Preview rig ")) errors.Add(message);
                     Debug.Log(message);
                 });
@@ -162,10 +162,22 @@ internal static class PreviewStageTests {
                 var hosts = Read("AccountPortrait");
                 Require(stage.Effect.LastHosts == 3 && stage.Actors == 0 && hosts.Any(x => !x.Equals(hosts[0])),
                     "Incomplete account preview " + stage.Effect.LastHosts);
-                allow = true;
+                allow = null;
                 stage.Observe(head, true);
                 stage.Tick(1f / 60);
+                parts[1].forceRenderingOff = true;
+                stage.Prepare(camera);
+                Require(parts.All(s => s.forceRenderingOff) && stage.Actors == 0, "Host flashed while loading");
+                stage.After(camera);
+                Require(parts[1].forceRenderingOff && !head.forceRenderingOff, "Guard changed prehidden host");
+                parts[1].forceRenderingOff = false;
+                stage.Prepare(camera);
+                stage.Restore();
+                Require(parts.All(s => !s.forceRenderingOff), "Leaked assembly guard");
+                // Completion can happen after LateUpdate with no new skin event.
+                allow = true;
                 camera.Render();
+                Debug.Log("WORKSHOP FIRST CAMERA PASS " + p.id);
                 Require(stage.Actors == 1 && stage.Effect.LastHosts == 0 && stage.Effect.LastDraws == 1,
                     "Double draw or missing full preview " + string.Join(",", errors));
                 Require(parts.All(s => s.forceRenderingOff), "Host not suppressed");

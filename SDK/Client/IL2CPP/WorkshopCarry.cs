@@ -39,22 +39,49 @@ internal sealed partial class WorkshopRuntime
                 item.TryCast<Weapon>() != null && item.TryCast<Pistol>() == null);
         }
 
+        bool animatorUnavailable;
+        int WeaponType()
+        {
+            var poser = view.ModelPlayerPoser;
+            if (!poser) return -1;
+            var animator = poser.PlayerAnimatorController;
+            if (!animatorUnavailable && animator)
+            {
+                try
+                {
+                    if (animator.isInitialized) return animator.GetInteger(PlayerAnimator.WEAPON_TYPE);
+                }
+                catch (Exception error)
+                {
+                    animatorUnavailable = true;
+                    owner.log("Preview animator unavailable: " + error.Message);
+                }
+            }
+            return poser._weaponAnimationType;
+        }
+
         Transform FindHeld()
         {
-            var weapon = view._playerModelLoader?._weaponPrefab;
-            if (weapon && weapon.gameObject.activeInHierarchy && weapon.transform.IsChildOf(rig.Anchor))
-                return weapon.transform;
             var poser = view.ModelPlayerPoser;
             var chest = poser ? poser.PBones?.Ribcage?.Original : null;
-            if (!chest || !chest.IsChildOf(rig.Anchor)) return null;
+            if (!chest || !chest.IsChildOf(rig.Anchor))
+                chest = rig.Anchor.Find("Base HumanSpine1/Base HumanSpine2/Base HumanSpine3/Base HumanRibcage");
+            // The loader can retain the old prefab on a holster. Prefer the
+            // current chest attachment just as in the 4.1 preview path.
+            var weapon = view._playerModelLoader?._weaponPrefab;
+            if (weapon && weapon.gameObject.activeInHierarchy && weapon.transform.IsChildOf(rig.Anchor) &&
+                (!chest || weapon.transform.parent == chest)) return weapon.transform;
+            if (!chest) return null;
             if (held && held.parent == chest && held.gameObject.activeInHierarchy) return held;
-            if (Environment.TickCount64 < findAt) return null;
+            if (!held && Environment.TickCount64 < findAt) return null;
             findAt = Environment.TickCount64 + 250;
             for (int i = 0; i < chest.childCount; i++)
             {
                 var child = chest.GetChild(i);
                 if (child.gameObject.activeInHierarchy && child.GetComponent<WeaponPrefab>()) return child;
             }
+            if (weapon && weapon.gameObject.activeInHierarchy && weapon.transform.IsChildOf(chest))
+                return weapon.transform;
             return null;
         }
 

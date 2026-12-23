@@ -41,6 +41,7 @@ $inputs = @{
     'Client/IL2CPP/OverviewOptics.cs'='Unity/Assets/OverviewOptics.cs'
     'Client/IL2CPP/OverviewGaze.cs'='Unity/Assets/OverviewGaze.cs'
     'Client/IL2CPP/PreviewStage.cs'='Unity/Assets/PreviewStage.cs'
+    'Client/IL2CPP/PreviewGrip.cs'='Unity/Assets/PreviewGrip.cs'
     'Client/IL2CPP/PreviewHostTint.cs'='Unity/Assets/PreviewHostTint.cs'
     'Client/IL2CPP/HandBindings.cs'='Unity/Assets/HandBindings.cs'
     'Client/GearVisibility.cs'='Unity/Assets/GearVisibility.cs'
@@ -134,6 +135,7 @@ try {
                     "PREVIEW SURFACES PASS $id"
                     "WORKSHOP RESIZE PASS $id"
                     "WORKSHOP FIT PASS $id"
+                    "WORKSHOP FIRST CAMERA PASS $id"
                     "PORTRAIT EYES PASS $id"
                     "PORTRAIT GAZE PASS $id"
                     foreach ($rate in 30,60,120) { "OVERVIEW MOTION PASS $id managed=$([bool]$ManagedCloth) hz=$rate " }
@@ -142,7 +144,7 @@ try {
                     "ALLOC $id 120 updates=0"
                     foreach ($rate in 30,60,120) { "CHECK $id fps=$rate "; "GRIP $id fps=$rate " }
                 }
-                Rifles { foreach ($rate in 30,60,120) { "RIFLE $id hz=$rate " } }
+                Rifles { foreach ($rate in 30,60,120) { "RIFLE $id hz=$rate "; "WORKSHOP SCALE PASS $id hz=$rate " } }
                 Props { foreach ($rate in 30,60,120) { "PROPS $id hz=$rate " } }
                 Wrists { "WRIST $id seam=" }
             }

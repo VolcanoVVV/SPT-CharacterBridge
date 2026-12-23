@@ -5,7 +5,7 @@ using UnityEngine;
 namespace CharacterBridge {
 // One role can occur in multiple menus, pooled icons and character views at
 // once. The individual host surfaces and assembled rigs use one compositor.
-// Only LateUpdate may animate a clone or take ownership of host visibility.
+// A newly completed preview may need its first pose between LateUpdate and culling.
 internal sealed class PreviewStage : IDisposable {
     internal interface IEquipment : IDisposable {
         void Pose(float delta);
@@ -30,6 +30,7 @@ internal sealed class PreviewStage : IDisposable {
     sealed class Actor : IDisposable {
         internal IEquipment equipment;
         internal Camera fittedCamera;
+        internal bool posed;
         internal OverviewMotion motion;
         internal OverviewOptics optics;
         internal OverviewGaze gaze;
@@ -56,7 +57,12 @@ internal sealed class PreviewStage : IDisposable {
     readonly GazeSettings gaze;
     readonly Action<OverviewMotion> tune;
     readonly Action<string> log;
-    readonly Func<SkinnedMeshRenderer, bool> allowFull;
+    // null is a real, still assembling player view. false is a standalone
+    // surface (including account cards) which must remain visible.
+    readonly Func<SkinnedMeshRenderer, bool?> allowFull;
+    readonly List<Host> assembling = new List<Host>();
+    readonly List<SkinnedMeshRenderer> guarded = new List<SkinnedMeshRenderer>();
+    Camera guardCamera;
     readonly BodyBindings bodies;
     readonly Dictionary<Rig, Actor> actors = new Dictionary<Rig, Actor>();
     readonly Dictionary<SkinnedMeshRenderer, Host> index = new Dictionary<SkinnedMeshRenderer, Host>();
@@ -75,7 +81,7 @@ internal sealed class PreviewStage : IDisposable {
 
     internal PreviewStage(Profile profile, AssetBundle pack, RigAssets assets, Material[] templates,
                           Shader shader, uint crc, EyeSettings eyes, GazeSettings gaze,
-                          Func<SkinnedMeshRenderer, bool> allowFull, Action<OverviewMotion> tune, Action<string> log) {
+                          Func<SkinnedMeshRenderer, bool?> allowFull, Action<OverviewMotion> tune, Action<string> log) {
         this.profile = profile;
         this.pack = pack;
         this.assets = assets;
@@ -108,7 +114,7 @@ internal sealed class PreviewStage : IDisposable {
         dirty = true;
     }
 
-    void RefreshHosts(bool forCamera) {
+    void RefreshHosts() {
         Hosts = 0;
         for (int i = hosts.Count - 1; i >= 0; --i) {
             var entry = hosts[i];
@@ -141,7 +147,14 @@ internal sealed class PreviewStage : IDisposable {
                 entry.dirty = entry.tracked = entry.rejected = false;
                 dirty = true;
             }
-            if (!forCamera || entry.tracked || entry.rejected || !skin.enabled || skin.forceRenderingOff) continue;
+        }
+    }
+
+    void TrackVisible() {
+        foreach (var entry in hosts) {
+            if (!entry.active || entry.tracked || entry.rejected) continue;
+            var skin = entry.skin;
+            if (!skin.enabled || skin.forceRenderingOff) continue;
             try {
                 // The host supplies geometry/depth. _Region selects a slot on
                 // the verified avatar, including for a head with no torso.
@@ -152,7 +165,7 @@ internal sealed class PreviewStage : IDisposable {
             } catch (Exception error) {
                 Effect.Untrack(skin);
                 entry.rejected = true;
-                log?.Invoke("Skipped preview surface " + mesh.name + ": " + error.Message);
+                log?.Invoke("Skipped preview surface " + entry.mesh.name + ": " + error.Message);
             }
         }
     }
@@ -183,10 +196,29 @@ internal sealed class PreviewStage : IDisposable {
         if (actor.equipment == null) rig.UpdatePose();
         else actor.equipment.Pose(delta);
         actor.motion.Tick(delta, actor.optics, actor.gaze);
+        actor.posed = true;
     }
 
     internal void Restore() {
+        RestoreAssembly();
         foreach (var actor in actors.Values) actor.Restore();
+    }
+
+    void RestoreAssembly() {
+        foreach (var skin in guarded) if (skin) skin.forceRenderingOff = false;
+        guarded.Clear();
+        guardCamera = null;
+    }
+
+    void GuardAssembly(Camera camera) {
+        foreach (var entry in assembling) {
+            var skin = entry.skin;
+            if (!skin || !skin.enabled || skin.forceRenderingOff ||
+                (camera.cullingMask & (1 << skin.gameObject.layer)) == 0) continue;
+            guardCamera = camera;
+            guarded.Add(skin);
+            skin.forceRenderingOff = true;
+        }
     }
 
     internal void Retune() {
@@ -200,25 +232,42 @@ internal sealed class PreviewStage : IDisposable {
         dirty = true;
     }
 
-    internal void Tick(float dt) {
-        if (disposed) return;
-        delta = dt;
-        RefreshHosts(false);
-        // A renderer can be delivered before its bones or its view. Poll
-        // incomplete groups sparingly. Notifications bypass this interval.
-        if (dirty || (incomplete && --retry <= 0)) {
+    bool Reconcile(bool tick) {
+        if (!dirty) {
+            foreach (var pending in assembling)
+                if (allowFull(pending.skin).HasValue) { dirty = true; break; }
+        }
+        if (dirty || (tick && incomplete && --retry <= 0)) {
             dirty = false;
             retry = 60;
             visible.Clear();
+            assembling.Clear();
             foreach (var h in hosts) {
-                if (h.active && Hosts >= profile.selectors.Length && allowFull(h.skin)) visible.Add(h.skin);
+                if (!h.active) continue;
+                var ready = allowFull(h.skin);
+                if (!ready.HasValue) assembling.Add(h);
+                else if (ready.Value) visible.Add(h.skin);
             }
             try {
                 bodies.Reconcile(visible);
-                incomplete = Hosts >= profile.selectors.Length && bodies.Count * profile.selectors.Length != Hosts;
+                incomplete = visible.Count >= profile.selectors.Length && bodies.Count * profile.selectors.Length != visible.Count;
             }
             finally { visible.Clear(); }
+            return true;
         }
+        return false;
+    }
+
+    void FirstPose(Rig rig) {
+        if (!actors[rig].posed) Pose(rig);
+    }
+
+    internal void Tick(float dt) {
+        if (disposed) return;
+        RestoreAssembly();
+        delta = dt;
+        RefreshHosts();
+        Reconcile(true);
         int count = bodies.Count;
         bodies.Update(pose);
         if (bodies.Count != count) dirty = true;
@@ -235,11 +284,18 @@ internal sealed class PreviewStage : IDisposable {
             if (Effect.HasView(camera)) Effect.Detach(camera);
             return false;
         }
-        RefreshHosts(true);
+        RestoreAssembly();
+        RefreshHosts();
+        if (Reconcile(false) && bodies.Count != 0) {
+            if (delta <= 0) delta = Time.unscaledDeltaTime;
+            bodies.Update(FirstPose);
+        }
         if (Hosts == 0) {
             if (Effect.HasView(camera)) Effect.Detach(camera);
             return false;
         }
+        GuardAssembly(camera);
+        TrackVisible();
         if (!Effect.PrepareOverview(camera)) return false;
         foreach (var pair in actors) {
             var rig = pair.Key;
@@ -261,6 +317,7 @@ internal sealed class PreviewStage : IDisposable {
 
     internal void After(Camera camera) {
         if (disposed || !camera) return;
+        if (guardCamera == camera) RestoreAssembly();
         foreach (var actor in actors.Values) {
             if (actor.fittedCamera != camera) continue;
             actor.fittedCamera = null;
@@ -275,6 +332,8 @@ internal sealed class PreviewStage : IDisposable {
     public void Dispose() {
         if (disposed) return;
         disposed = true;
+        RestoreAssembly();
+        assembling.Clear();
         try { bodies.Dispose(); }
         finally {
             Effect.Dispose();

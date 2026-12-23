@@ -534,6 +534,24 @@ public static class InteractionTests {
      }
      Debug.Log($"RIFLE {id} hz={hz} pose={maxGrip*1000:F3} late={maxLate*1000:F3} support={maxSupport*1000:F3} mm");
      Check(maxGrip<.0001f&&maxLate<.0001f&&maxSupport<.001f,"shared grip "+id);
+     var gunStartScale=item.localScale;
+     var startPos=item.localPosition;
+     foreach(float slider in new[]{0f,1f,2.5f,1f,0f}){
+      float strength=PreviewGrip.Strength(7,7,8,rig.ArmRatio,slider);
+      rig.UpdateInteraction(item,HoldMotion.Shared,1,strength,settings,dt,0,q);
+      Check(!PreviewGrip.Apply(view,cam,rig,item,item.parent,chest),"changed preview target");
+      Check(!PreviewGrip.Apply(view,cam,rig,item,item,item),"changed preview parent");
+      Check(PreviewGrip.Apply(view,cam,rig,item,item.parent,item),"preview grip rejected");
+      float expected=ArmSize.DisplayFactor(rig.ArmRatio,slider,p.ik);
+      Check((item.localScale-gunStartScale*expected).sqrMagnitude<1e-9f,"preview scale "+slider);
+      if(slider>0&&rig.ArmRatio<1&&p.ik>0)Check(item.localScale.magnitude<gunStartScale.magnitude,"slider ineffective");
+      view.After(cam);
+      Check(item.localPosition.Equals(startPos)&&item.localScale.Equals(gunStartScale),"slider drift");
+     }
+     Check(PreviewGrip.Strength(8,7,8,.8f,1)==1&&PreviewGrip.Strength(9,7,8,.8f,1)==0,"weapon type");
+     Debug.Log($"WORKSHOP SCALE PASS {id} hz={hz} arm={rig.ArmRatio:F3}");
+     // Restore the anchored firearm state used by the following pooled-item checks.
+     rig.UpdateInteraction(item,HoldMotion.Firearm,1,1,settings,dt,0,q);
      using(var fit=new WearableFit(rig,Vector3.one)){
       var driver=fit.AnchorFor(chest);
       var socket=fit.Socket(driver,WearableFit.Region.Torso);

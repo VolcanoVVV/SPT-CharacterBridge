@@ -30,6 +30,7 @@ internal sealed class OverviewRuntime : IDisposable
     private readonly List<string> expired = new();
     private readonly HashSet<Camera> cameras = new();
     private readonly List<SkinnedMeshRenderer> pending = new();
+    private readonly HashSet<Component> assembling = new();
     private readonly Camera.CameraCallback before, after;
     private Harmony hooks;
     private bool subscribed, scanning, scanFailed, styleDirty, faulted, notifications;
@@ -78,7 +79,29 @@ internal sealed class OverviewRuntime : IDisposable
             hooks.Patch(method, postfix: new HarmonyMethod(typeof(OverviewRuntime), nameof(VersionIcon)));
         }
         catch (Exception error) { log("Preview icon cache unchanged: " + error.Message); }
+        HookAssembly(typeof(EFT.UI.PlayerModelView), "OnLoadingCompleted", nameof(ViewReady));
+        HookAssembly(typeof(EFT.PlayerBody), "SetSkin", nameof(BodyChanged));
+        HookAssembly(typeof(EFT.PlayerBody), "UpdatePlayerRenders", nameof(BodyChanged));
         log("Portrait preview cameras active, skin notifications=" + notifications);
+    }
+
+    void HookAssembly(Type type, string name, string callback)
+    {
+        try
+        {
+            var method = AccessTools.DeclaredMethod(type, name) ?? throw new MissingMethodException(type.Name, name);
+            hooks.Patch(method, postfix: new HarmonyMethod(typeof(OverviewRuntime), callback));
+        }
+        catch (Exception e) { log($"Preview notification {name} unavailable: {e.Message}"); }
+    }
+
+    static void BodyChanged(EFT.PlayerBody __instance) => Enqueue(__instance);
+    static void ViewReady(EFT.UI.PlayerModelView __instance) => Enqueue(__instance);
+    static void Enqueue(Component component)
+    {
+        var current = listener;
+        if (current != null && current.mainThread == Environment.CurrentManagedThreadId && component)
+            current.assembling.Add(component);
     }
 
     // Never edit or invalidate the game's memory/disk caches. A miss for the
@@ -150,6 +173,15 @@ internal sealed class OverviewRuntime : IDisposable
 
     private void Drain()
     {
+        if (assembling.Count != 0)
+        {
+            foreach (var root in assembling)
+            {
+                if (!root || !root.gameObject.activeInHierarchy || root.GetComponentInParent<EFT.Player>(true)) continue;
+                foreach (var skin in root.GetComponentsInChildren<SkinnedMeshRenderer>(true)) pending.Add(skin);
+            }
+            assembling.Clear();
+        }
         try
         {
             for (int i = 0; i < pending.Count; ++i) Observe(pending[i], true);
@@ -183,13 +215,15 @@ internal sealed class OverviewRuntime : IDisposable
         }
     }
 
-    private static bool AllowRig(SkinnedMeshRenderer skin)
+    private static bool? AllowRig(SkinnedMeshRenderer skin)
     {
         // PlayerIconCreatorModelView also has MenuPlayerPoser, a PlayerBody
         // and sometimes a complete outfit. Only a loaded PlayerModelView can
         // grant ownership of its drivers. Camera compositing needs no grant.
         var view = skin.GetComponentInParent<EFT.UI.PlayerModelView>(true);
-        return view && view.LoadingComplete && view.PlayerBody && skin.transform.IsChildOf(view.PlayerBody.transform);
+        if (!view) return false;
+        if (!view.LoadingComplete) return null;
+        return view.PlayerBody && skin.transform.IsChildOf(view.PlayerBody.transform);
     }
 
     private void Before(Camera camera)
@@ -313,6 +347,7 @@ internal sealed class OverviewRuntime : IDisposable
         foreach (var role in roles.Values)
             try { role.Dispose(); } catch (Exception e) { log("Preview release: " + e); }
         roles.Clear();
+        assembling.Clear();
         pending.Clear();
         cameras.Clear();
         iconReports.Clear();
@@ -381,6 +416,7 @@ internal sealed class OverviewRuntime : IDisposable
             owner.inspected[key] = file;
             stage = new PreviewStage(profile, bundle, assets, templates, shader, file.Crc, settings.Eyes,
                 owner.rendering.Gaze, AllowRig, settings.ApplyMotion, owner.log);
+            stage.Resize(settings.Size);
             if (owner.rendering.Workshop is { } workshop)
             {
                 var effect = stage.Effect;
