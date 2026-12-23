@@ -20,14 +20,9 @@ public sealed class RigCheck : BasePlugin
         var root = Path.GetDirectoryName(GetType().Assembly.Location);
         var marker = Path.Combine(root, "started");
         if (!File.Exists(Path.Combine(root, "pilots.txt")) || File.Exists(marker)) return;
-        var journal = new ProbeJournal(marker, GetType().Module.ModuleVersionId);
-        try
-        {
-            driver = AddComponent<MenuDriver>();
-            driver.Session = new MenuCheck(root, journal, s => Log.LogInfo(s), s => Log.LogError(s));
-            Log.LogInfo("P4 waiting for active MenuScreen");
-        }
-        catch { journal.Dispose(); throw; }
+        driver = AddComponent<MenuDriver>();
+        driver.Session = new MenuCheck(root, s => Log.LogInfo(s), s => Log.LogError(s));
+        Log.LogInfo("P4 waiting for a loaded OverallScreen character preview");
     }
 
     public override bool Unload()
@@ -55,22 +50,23 @@ public sealed class MenuDriver : MonoBehaviour
 internal sealed class MenuCheck : IDisposable
 {
     private readonly Action<string> log, fail;
-    private readonly ProbeJournal journal;
+    private ProbeJournal journal;
     private readonly string root;
     private readonly MenuGate gate = new(Environment.TickCount64);
-    private GameObject menu;
+    private EFT.UI.OverallScreen overview;
+    private EFT.UI.PlayerModelView preview;
+    private EFT.PlayerBody body;
     private bool running;
     private IEnumerator<int> steps;
 
-    internal MenuCheck(string root, ProbeJournal journal, Action<string> info, Action<string> error)
+    internal MenuCheck(string root, Action<string> info, Action<string> error)
     {
         this.root = root;
-        this.journal = journal;
-        log = message => { info(message); journal.Write(message); };
+        log = message => { info(message); journal?.Write(message); };
         fail = message =>
         {
             error(message);
-            try { journal.Write(message); }
+            try { journal?.Write(message); }
             catch (IOException e) { error("P4 journal " + e.Message); }
         };
     }
@@ -80,20 +76,40 @@ internal sealed class MenuCheck : IDisposable
         try
         {
             long now = Environment.TickCount64;
-            if (!menu && gate.SearchDue(now))
-                menu = Object.FindFirstObjectByType(Il2CppType.Of<EFT.UI.MenuScreen>())?.Cast<Component>().gameObject;
-            bool visible = menu && menu.activeInHierarchy;
-            if (!visible) menu = null;
+            if (!overview && gate.SearchDue(now))
+                overview = Object.FindFirstObjectByType(Il2CppType.Of<EFT.UI.OverallScreen>())?.Cast<EFT.UI.OverallScreen>();
+            if (overview && !overview.gameObject.activeInHierarchy) overview = null;
+            var window = overview ? overview.PlayerModelWithStatsWindow : null;
+            var current = window ? window._playerModelView : null;
+            var actor = current && current.gameObject.activeInHierarchy && current.LoadingComplete ? current.PlayerBody : null;
+            if (current != preview || actor != body)
+            {
+                gate.Observe(now, false);
+                preview = current;
+                body = actor;
+            }
+            bool visible = body && body.gameObject.activeInHierarchy;
             switch (gate.Observe(now, visible))
             {
                 case MenuGate.State.TimedOut:
-                    throw new TimeoutException("Menu probe exceeded five minutes");
+                    if (journal == null)
+                    {
+                        log("P4 skipped, no stable overview preview during this startup");
+                        return false;
+                    }
+                    throw new TimeoutException("Overview preview probe exceeded five minutes");
                 case MenuGate.State.Waiting:
-                    if (running) log("P4 paused, waiting for active MenuScreen");
+                    if (running) log("P4 paused, waiting for loaded OverallScreen preview");
                     running = false;
                     return true;
             }
-            if (!running) log(steps == null ? "P4 active MenuScreen, starting isolated checks" : "P4 resumed on MenuScreen");
+            if (!running)
+            {
+                journal ??= new ProbeJournal(Path.Combine(root, "started"), GetType().Module.ModuleVersionId);
+                var renderers = body.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                int bound = renderers.Count(s => s && s.sharedMesh && s.rootBone);
+                log($"P4 OverallScreen preview loaded, skinned renderers={renderers.Length} rooted={bound}, isolated checks follow");
+            }
             running = true;
             steps ??= Run();
             return steps.MoveNext();
@@ -111,7 +127,7 @@ internal sealed class MenuCheck : IDisposable
         try { steps?.Dispose(); }
         catch (Exception e) { fail("P4 cleanup " + e); }
         steps = null;
-        try { journal.Dispose(); }
+        try { journal?.Dispose(); }
         catch (IOException e) { fail("P4 journal close " + e.Message); }
     }
 
@@ -123,68 +139,69 @@ internal sealed class MenuCheck : IDisposable
         var routes = new HashSet<string>(pilots, StringComparer.Ordinal);
         if (!routes.Contains("daniya rest") || !routes.Contains("perlica host"))
             throw new InvalidDataException("Expected distinct Daniya/rest and Perlica/host inputs");
-        foreach (string pilot in pilots)
+        foreach (int step in ProbeBatch.Run(pilots, "both isolated hand rigs", pilot => RunHand(pilot, paths), log, fail))
+            yield return step;
+        var upper = File.ReadAllLines(Path.Combine(root, "upper.paths"));
+        foreach (int step in ProbeBatch.Run(pilots, "both isolated bodies restored and unloaded",
+                     pilot => RunBody(pilot.Split(' ')[0], upper), log, fail))
+            yield return step;
+    }
+
+    private IEnumerable<int> RunHand(string pilot, string[] paths)
+    {
+        string[] pair = pilot.Split(' ');
+        if (pair.Length != 2 || !RoleDiscovery.RoleKey("characterbridge/" + pair[0] + ".bundle"))
+            throw new InvalidDataException("Invalid pilot");
+        string id = pair[0];
+        AssetBundle pack = null, hands = null;
+        AssetBundleCreateRequest request = null;
+        try
         {
-            string[] pair = pilot.Split(' ');
-            if (pair.Length != 2 || !RoleDiscovery.RoleKey("characterbridge/" + pair[0] + ".bundle"))
-                throw new InvalidDataException("Invalid pilot");
-            string id = pair[0];
-            AssetBundle pack = null, hands = null;
-            AssetBundleCreateRequest request = null;
+            log("P4 opening " + id);
+            request = AssetBundle.LoadFromFileAsync(Path.Combine(root, id, "model.bundle"));
+            while (!request.isDone) yield return 0;
+            pack = request.assetBundle;
+            request = null;
+            if (!pack) throw new InvalidDataException("Missing display bundle");
+            request = AssetBundle.LoadFromFileAsync(Path.Combine(root, id, "hands.bundle"));
+            while (!request.isDone) yield return 0;
+            hands = request.assetBundle;
+            request = null;
+            if (!hands) throw new InvalidDataException("Missing hand bundle");
+            var (profile, avatar) = RigMetadata.FromBundle(pack, "characterbridge/" + id + ".bundle");
+            string address = hands.GetAllAssetNames().Single(a => a.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase));
+            var prefab = hands.LoadAsset(address, Il2CppType.Of<GameObject>()).Cast<GameObject>();
+            var mesh = prefab.GetComponentInChildren<SkinnedMeshRenderer>(true).sharedMesh;
+            if (!mesh || mesh.name != profile.firstPerson || profile.hands == null)
+                throw new InvalidDataException("Profile / mesh mismatch");
+            log($"P4 {profile.id} vertices={avatar.sharedMesh.vertexCount} hands={mesh.vertexCount} joints={profile.joints.Length}");
+            var sample = new GameObject("CharacterBridge isolated rig");
+            sample.SetActive(false);
             try
             {
-                log("P4 opening " + id);
-                request = AssetBundle.LoadFromFileAsync(Path.Combine(root, id, "model.bundle"));
-                while (!request.isDone) yield return 0;
-                pack = request.assetBundle;
-                request = null;
-                if (!pack) throw new InvalidDataException("Missing display bundle");
-                request = AssetBundle.LoadFromFileAsync(Path.Combine(root, id, "hands.bundle"));
-                while (!request.isDone) yield return 0;
-                hands = request.assetBundle;
-                request = null;
-                if (!hands) throw new InvalidDataException("Missing hand bundle");
-                var (profile, avatar) = RigMetadata.FromBundle(pack, "characterbridge/" + id + ".bundle");
-                string address = hands.GetAllAssetNames().Single(a => a.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase));
-                var prefab = hands.LoadAsset(address, Il2CppType.Of<GameObject>()).Cast<GameObject>();
-                var mesh = prefab.GetComponentInChildren<SkinnedMeshRenderer>(true).sharedMesh;
-                if (!mesh || mesh.name != profile.firstPerson || profile.hands == null)
-                    throw new InvalidDataException("Profile / mesh mismatch");
-                log($"P4 {profile.id} vertices={avatar.sharedMesh.vertexCount} hands={mesh.vertexCount} joints={profile.joints.Length}");
-                var sample = new GameObject("CharacterBridge isolated rig");
-                sample.SetActive(false);
-                try
+                using var test = new HandExercise(sample, paths, mesh, avatar, profile, pair[1]);
+                for (int i = 0; i <= 30; i++)
                 {
-                    using var test = new HandExercise(sample, paths, mesh, avatar, profile, pair[1]);
-                    for (int i = 0; i <= 30; i++)
-                    {
-                        test.Step(i);
-                        yield return 0;
-                    }
-                    string palm = test.Error.HasValue ? $"{test.Error.Value:F7}m" : "n/a";
-                    log($"P4 {profile.id} {pair[1]} motion={test.Distance:F6}m palm={palm} frames=31");
+                    test.Step(i);
+                    yield return 0;
                 }
-                finally { Object.Destroy(sample); }
-                yield return 0;
+                string palm = test.Error.HasValue ? $"{test.Error.Value:F7}m" : "n/a";
+                log($"P4 {profile.id} {pair[1]} motion={test.Distance:F6}m palm={palm} frames=31");
             }
-            finally
-            {
-                // Aborted while loading. Unity cannot cancel a bundle request.
-                try { if (request != null && request.assetBundle is { } pending && pending) pending.Unload(true); }
-                finally
-                {
-                    try { if (hands) hands.Unload(true); }
-                    finally { if (pack) pack.Unload(true); }
-                }
-            }
-            log("P4 restored and unloaded " + id);
+            finally { Object.Destroy(sample); }
             yield return 0;
         }
-        log("P4 PASS both isolated hand rigs");
-        var upper = File.ReadAllLines(Path.Combine(root, "upper.paths"));
-        foreach (string pilot in pilots)
-            foreach (int step in RunBody(pilot.Split(' ')[0], upper)) yield return step;
-        log("P4 PASS both isolated bodies restored and unloaded");
+        finally
+        {
+            // Aborted while loading. Unity cannot cancel a bundle request.
+            try { if (request != null && request.assetBundle is { } pending && pending) pending.Unload(true); }
+            finally
+            {
+                try { if (hands) hands.Unload(true); }
+                finally { if (pack) pack.Unload(true); }
+            }
+        }
+        log("P4 restored and unloaded " + id);
     }
 
     private IEnumerable<int> RunBody(string id, string[] paths)
@@ -231,6 +248,5 @@ internal sealed class MenuCheck : IDisposable
             if (failure != null) throw new InvalidOperationException("Body unload " + id, failure);
         }
         log("P4 unloaded body " + id);
-        yield return 0;
     }
 }

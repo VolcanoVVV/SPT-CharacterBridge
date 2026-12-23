@@ -77,11 +77,38 @@ static class Tests
         typeof(BepInEx.Paths).GetProperty("BepInExConfigPath", flags).SetValue(null, Path.Combine(dir.FullName, "BepInEx.cfg"));
         Discover(core);
         CheckJournal(dir.FullName);
+        CheckBatch();
         HandSettings();
         RigMetadataTests.Run();
         Lifecycle(dir.FullName);
         Timing();
         Console.WriteLine("PASS managed loader, config, lifecycle, allocations and timing");
+    }
+
+    static void CheckBatch()
+    {
+        var released = new List<string>();
+        var errors = new List<string>();
+        var passed = new List<string>();
+        IEnumerable<int> Exercise(string id)
+        {
+            try
+            {
+                yield return 1;
+                if (id == "bad") throw new InvalidOperationException("renderer");
+                yield return 2;
+            }
+            finally { released.Add(id); }
+        }
+        var result = ProbeBatch.Run(["bad", "good"], "body", Exercise, passed.Add, errors.Add).ToArray();
+        Check(released.SequenceEqual(["bad", "good"]) && result.Contains(2) && errors.Count == 2 &&
+              errors[0].Contains("renderer") && passed.Count == 0, "pilot failure isolation");
+        released.Clear();
+        ProbeBatch.Run(["a", "b"], "body", Exercise, passed.Add, errors.Add).Take(1).ToArray();
+        Check(released.SequenceEqual(["a"]) && passed.Count == 0, "cancelled pilot cleanup");
+        ProbeBatch.Run(["a", "b"], "body", Exercise, passed.Add, errors.Add).ToArray();
+        Check(passed.SequenceEqual(["P4 PASS body"]), "both pilots required");
+        Console.WriteLine("PASS independent pilot failures, cancellation and aggregate result");
     }
 
     static void CheckJournal(string root)
@@ -177,6 +204,9 @@ static class Tests
         foreach (var call in method.Body.Instructions)
         {
             if (call.Operand is not MethodReference target) continue;
+            Check(!(target.DeclaringType.FullName == "UnityEngine.Shader" && target.Name == "GetPropertyType") &&
+                  !(target.DeclaringType.FullName == "UnityEngine.Material" && target.Name == "HasVector"),
+                "unsupported shader introspection in " + method.FullName);
             var key = type.Name + "." + target.Name;
             // The target Unity 6 getter calls AsSpan even on omitted channels.
             // Check all reads, including any new ones outside the original two callers.

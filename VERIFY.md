@@ -111,19 +111,21 @@ $check = & ./SDK/Tests/NativeRig/New-NativeRigCheck.ps1 -Workspaces $p,$d -GameD
 
 脚本核对两份回读日志、手部及全身骨骼路径顺序、UnityFS 头及十个包的 SHA-256，输出独立目录。它链接共享求解器、绑定和元数据解析源码，使用独立的扩展状态，不含正常客户端入口和服务端模块。它不自动安装，不可分发或放入发布包。
 
-游戏退出后，仅将 SHA256SUMS.txt 所列 14 个文件按相对路径复制到 5.0debug 的独立 BepInEx/plugins/CharacterBridge.RigCheck 目录。保留现有插件和配置。插件首次加载时以独占创建方式打开 started 文件，记录 UTC、模块版本标识和每个阶段的结果。再次启动跳过测试，保留原记录。只在主菜单使用独立的隐藏骨架，最长等待五分钟。
+游戏退出后，仅将 SHA256SUMS.txt 所列 14 个文件按相对路径复制到 5.0debug 的独立 BepInEx/plugins/CharacterBridge.RigCheck 目录。保留现有插件和配置。在原生角色总览页读取 `OverallScreen.PlayerModelWithStatsWindow._playerModelView`，要求视图已加载且关联的 PlayerBody 处于活动状态。主菜单 UI 模组展示的模型不作为原生预览证据。总览就绪后才独占创建 started 文件，记录 UTC、模块版本标识和各阶段的结果。已有记录时跳过测试。未打开总览时不消耗测试机会。
 
 对照 started 和 BepInEx/LogOutput.log。手部两次运动采样和释放成功后才会出现 `P4 PASS both isolated hand rigs`。随后每名角色使用三个实际宿主网格，连续 31 帧平移 60 毫米，检查绑定、根骨误差、可见性恢复、内置材质验证和资源卸载。全部完成后才会出现 `P4 PASS both isolated bodies restored and unloaded`。缺少结束记录时按未确认处理。材质检查不包含实际画面合成。
 
 每次检查使用新目录。退出游戏后核对文件清单、散列和 started 标记，将本次独立目录移出插件路径并保留日志。不要同时安装多份。此测试不修改玩家对象、档案或服务端，不覆盖战局持枪和换弹。
 
-首次运行在佩丽卡完成 31 帧、恢复并卸载后失去 MenuScreen，旧探针直接报错退出，未执行达妮娅。新版按输入顺序检查两个不同的角色。主菜单连续可见 500 毫秒才开始或继续采样，隐藏时暂停，丢失对象时每秒最多重查一次。五分钟总时限覆盖首次等待和中途暂停。佩丽卡的 host 路径不测掌心误差，日志标注 `palm=n/a`。达妮娅的 rest 路径逐帧检查双侧掌心误差不超过 0.1 毫米和每侧五指。
+同一预览稳定 500 毫秒才开始或继续采样，隐藏或更换模型时暂停，丢失总览时每秒最多重查一次。五分钟总时限覆盖首次等待和中途暂停。探针只读总览宿主的渲染器数量，动作与材质测试使用独立隐藏骨架。各角色分开报告，单个失败后继续检查下一个，整组全部通过才记录 PASS。实际玩家模型替换和可见效果另行验收。佩丽卡的 host 路径不测掌心误差，日志标注 `palm=n/a`。达妮娅的 rest 路径逐帧检查双侧掌心误差不超过 0.1 毫米和每侧五指。
+
+旧探针在游戏中已通过两名角色的手部检查和达妮娅的全身平移与恢复。随后因缺少 `Shader.GetPropertyType_Injected` 中止，佩丽卡全身未执行。打包时仍严格检查 ShaderLab 类型。游戏端用临时材质检查属性存在、浮点和纹理类别、四通道向量读写。此检查验证可用性，不区分底层同样按四个分量存储的 Color 和 Vector。
 
 ### IL2CPP 形变缓冲区回归
 
 达妮娅若出现 `Expected rest, got host`，先核对前一条 `Hand rest fallback`。旧版仅记录了空引用异常消息。目标 5.0debug 的 UnityEngine.CoreModule 互操作程序集在 `Mesh.GetBlendShapeFrameVertices` 内对三个输出数组分别调用 `AsSpan()`，传入空引用会在进入 Unity 原生函数之前失败。手部和眼睑现在用零长度原生数组表示省略的法线与切线。袖口逐帧写入形变时复用读出的顶点缓冲区。
 
-客户端测试检查编译后的调用点及共享空数组的初始化。Unity 编辑器里的 `GripCheck.Run` 覆盖两名角色、三档帧率和宿主状态还原。两项检查均不能替代上述主菜单原生复验。独立探针走共享手部求解器，不加载旧版 LocalRole.Daniya 扩展。迁移该扩展时还需核对 `RolePacks/Daniya/DaniyaHands.cs` 中的同类读取。
+客户端测试检查编译后的调用点及共享空数组的初始化。Unity 编辑器里的 `GripCheck.Run` 覆盖两名角色、三档帧率和宿主状态还原。两项检查均不能替代游戏原生复验。独立探针走共享手部求解器，不加载旧版 LocalRole.Daniya 扩展。迁移该扩展时还需核对 `RolePacks/Daniya/DaniyaHands.cs` 中的同类读取。
 
 ## 0.9.0 P4 · 全身骨架与交互离线回归
 

@@ -77,6 +77,7 @@ try {
                     "BINDINGS PASS $id"
                     "BODY PROBE PASS $id frames=31"
                     "HAND BINDINGS PASS $id updates=120 bytes=0"
+                    "MATERIAL CHANNELS PASS $id controls="
                     "ALLOC $id 120 updates=0"
                     foreach ($rate in 30,60,120) { "CHECK $id fps=$rate "; "GRIP $id fps=$rate " }
                 }

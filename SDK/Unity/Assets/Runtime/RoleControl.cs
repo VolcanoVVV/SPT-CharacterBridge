@@ -61,6 +61,9 @@ namespace CharacterBridge {
   }
  }
  public static void ValidateShaders(RoleSettings role,Material[] materials,Shader portrait){
+#if CB_IL2CPP
+  ValidateChannels(role,materials,portrait);
+#else
   if(role?.controls==null)return;
   foreach(var c in role.controls){
    if(c.target=="eyeMotion"||c.target=="ambientRotation")continue;
@@ -75,6 +78,50 @@ namespace CharacterBridge {
      throw new InvalidDataException("Property type mismatch "+c.id);
    }
    }
+  }
+#endif
+ }
+ // Unity's editor validates the exact ShaderLab declarations above. The target
+ // player lacks Shader.GetPropertyType. HasVector also uses an optional icall.
+ // Exercise the float/vector API that Apply uses, without touching a live material.
+ internal static void ValidateChannels(RoleSettings role,Material[] materials,Shader portrait){
+  if(role?.controls==null||role.controls.Length==0)return;
+  var scratch=new Dictionary<Shader,Material>();
+  try{
+   foreach(var c in role.controls){
+    if(c.target=="eyeMotion"||c.target=="ambientRotation")continue;
+    Shader previous=null;
+    foreach(int index in c.Slots()){
+     if(index<0||index>=materials.Length||!materials[index])
+      throw new InvalidDataException("Unknown material slot "+c.id);
+     var shader=materials[index].shader;
+     if(!shader||shader!=previous)Check(shader,c);
+     previous=shader;
+    }
+    Check(portrait,c);
+   }
+  }finally{
+   foreach(var mat in scratch.Values){
+    if(Application.isPlaying)UnityEngine.Object.Destroy(mat);
+    else UnityEngine.Object.DestroyImmediate(mat);
+   }
+  }
+  void Check(Shader shader,RoleControl c){
+   if(!shader)throw new InvalidDataException("Missing shader for "+c.id);
+   if(!scratch.TryGetValue(shader,out var mat)){
+    mat=new Material(shader);
+    scratch.Add(shader,mat);
+   }
+   int key=c.PropertyId;
+   if(!mat.HasProperty(key))throw new InvalidDataException("Missing "+c.property+" on "+shader.name);
+   if(mat.HasFloat(key)!=(c.component<0)||mat.HasTexture(key))
+    throw new InvalidDataException("Property type mismatch "+c.id+" on "+shader.name);
+   if(c.component<0)return;
+   var value=new Vector4(.125f,.375f,.625f,.875f);
+   mat.SetVector(key,value);
+   var got=mat.GetVector(key);
+   if(got.x!=value.x||got.y!=value.y||got.z!=value.z||got.w!=value.w)
+    throw new InvalidDataException("Vector channel mismatch "+c.id+" on "+shader.name);
   }
  }
  public float Clamp(float input)=>float.IsNaN(input)||float.IsInfinity(input)?value:Mathf.Clamp(input,min,max);

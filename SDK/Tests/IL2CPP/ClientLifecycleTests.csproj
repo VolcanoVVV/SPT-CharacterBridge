@@ -9,6 +9,7 @@
   <ItemGroup>
     <Compile Include="../NativeRig/MenuGate.cs" Link="MenuGate.cs" />
     <Compile Include="../NativeRig/ProbeJournal.cs" Link="ProbeJournal.cs" />
+    <Compile Include="../NativeRig/ProbeBatch.cs" Link="ProbeBatch.cs" />
     <ProjectReference Include="../../Client/CharacterBridge.csproj" />
     <Reference Include="$(LoaderCore)/Mono.Cecil.dll;$(LoaderCore)/SemanticVersioning.dll" Private="false" />
   </ItemGroup>

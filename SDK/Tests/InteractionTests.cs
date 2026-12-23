@@ -292,6 +292,33 @@ public static class InteractionTests {
    if(bundle)bundle.Unload(true);
   }
  }
+ static void CheckMaterialChannels(Profile profile,GameObject prefab,AssetBundle bundle){
+  var settings=profile.art.role;
+  var slots=prefab.GetComponentInChildren<SkinnedMeshRenderer>(true).sharedMaterials;
+  var portrait=bundle.LoadAsset<Shader>("assets/portrait.shader");
+  RoleControl.ValidateShaders(settings,slots,portrait);
+  var controls=settings.controls;
+  var vector=controls.FirstOrDefault(c=>c.target=="vector");
+  var scalar=controls.FirstOrDefault(c=>c.target=="float");
+  Vector4 original=vector==null?default:slots[vector.slot].GetVector(vector.property);
+  RoleControl.ValidateChannels(settings,slots,portrait);
+  if(vector!=null&&scalar!=null){
+   Check(slots[vector.slot].GetVector(vector.property).Equals(original),"mutated source material");
+   void RejectChannel(RoleControl control,string property){
+    var bad=JsonUtility.FromJson<RoleControl>(JsonUtility.ToJson(control));
+    bad.property=property;
+    var sample=new RoleSettings{controls=new[]{bad}};
+    RoleControl.Validate(sample);
+    try{RoleControl.ValidateChannels(sample,slots,portrait);}
+    catch(InvalidDataException){return;}
+    throw new Exception("accepted incompatible material property "+property);
+   }
+   RejectChannel(vector,scalar.property);
+   RejectChannel(scalar,vector.property);
+   RejectChannel(vector,"_CBMissingChannel");
+  }
+  Debug.Log("MATERIAL CHANNELS PASS "+profile.id+" controls="+controls.Length);
+ }
  static void Test(string id,bool rifles,bool props,bool wrists,bool baseline){
   string dir=Path.Combine(Environment.GetEnvironmentVariable("CB_GAME"),"SPT_Runtime/user/mods/Volcano-"+id+"/bundles");
   var pack=AssetBundle.LoadFromFile(Path.Combine(dir,"characterbridge",id.ToLowerInvariant()+".bundle"));
@@ -319,6 +346,7 @@ public static class InteractionTests {
   if(!rifles&&!props&&!wrists){
    CheckRoster(p,matcher,parts);CheckBindings(p,prefab,parts);
    CheckHandBindings(p,prefab,dir);
+   CheckMaterialChannels(p,prefab,pack);
    int frames=CharacterBridge.Tests.BodyExercise.Run(p,prefab,paths,parts.Select(part=>part.sharedMesh).ToArray()).Count();
    Check(frames==31,"incomplete body exercise");
    Debug.Log("BODY PROBE PASS "+id+" frames="+frames);

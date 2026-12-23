@@ -1,6 +1,6 @@
 namespace CharacterBridge.Tests;
 
-// Require a continuously visible menu before starting or resuming the iterator.
+// Require a stable, loaded character preview on the native overview screen.
 internal sealed class MenuGate(long start)
 {
     internal enum State { Waiting, Running, TimedOut }
