@@ -15,6 +15,7 @@ internal sealed class PreviewStage : IDisposable {
     }
     internal Func<Rig, IEquipment> Fit;
 #if CB_IL2CPP
+    internal PortraitConfiguration SpeechConfig;
     internal Func<SkinnedMeshRenderer, EFT.Player> PlayerOwner;
 #endif
     sealed class Host {
@@ -31,6 +32,9 @@ internal sealed class PreviewStage : IDisposable {
     }
 
     sealed class Actor : IDisposable {
+#if CB_IL2CPP
+        internal PlayerSpeech speech;
+#endif
         internal IEquipment equipment;
         internal Camera fittedCamera;
         internal bool posed, weatherFailed;
@@ -39,6 +43,9 @@ internal sealed class PreviewStage : IDisposable {
         internal OverviewOptics optics;
         internal OverviewGaze gaze;
         internal void Restore() {
+#if CB_IL2CPP
+            speech?.Restore();
+#endif
             fittedCamera = null;
             equipment?.Restore();
             gaze.Restore();
@@ -46,6 +53,9 @@ internal sealed class PreviewStage : IDisposable {
             motion.Restore();
         }
         public void Dispose() {
+#if CB_IL2CPP
+            speech?.Stop();
+#endif
             try { try { equipment?.Dispose(); } finally { gaze?.Dispose(); } }
             finally {
                 try { optics?.Dispose(); }
@@ -264,6 +274,10 @@ internal sealed class PreviewStage : IDisposable {
 #if CB_IL2CPP
         actor.optics.PlayerOwner = PlayerOwner;
         actor.motion.PlayerOwner = PlayerOwner;
+        if (World && SpeechConfig != null) {
+            try { actor.speech = new PlayerSpeech(SpeechConfig, rig, log); }
+            catch (Exception error) { log?.Invoke("Speech setup skipped: " + error.Message); }
+        }
 #endif
         actor.gaze = new OverviewGaze(rig, gaze, log);
         actor.equipment = Fit?.Invoke(rig);
@@ -285,6 +299,9 @@ internal sealed class PreviewStage : IDisposable {
             var lower = rig.UpdateLower(LocalFirstPerson?.Invoke(rig.Drivers[0]) == true);
             if (lower) ChangedMesh(lower);
             if (!rig.Showing) {
+#if CB_IL2CPP
+                actor.speech?.Stop();
+#endif
                 rig.ClearContacts();
                 if (actor.posed) actor.equipment?.Pose(0);
                 actor.posed = false;
@@ -295,6 +312,9 @@ internal sealed class PreviewStage : IDisposable {
         else actor.equipment.Pose(delta);
         actor.motion.TerrainMask = TerrainMask;
         actor.motion.Tick(delta, actor.optics, actor.gaze);
+#if CB_IL2CPP
+        actor.speech?.Step(PlayerOwner?.Invoke(rig.Drivers[0]), delta);
+#endif
         if (World && Weather != null && !actor.weatherFailed) {
             try { EnvironmentStep(rig, actor); }
             catch (Exception error) {
@@ -352,6 +372,11 @@ internal sealed class PreviewStage : IDisposable {
         }
     }
 
+#if CB_IL2CPP
+    internal void StopSpeech() {
+        foreach (var actor in actors.Values) actor.speech?.Stop();
+    }
+#endif
     internal void Retune() {
         foreach (var actor in actors.Values) tune?.Invoke(actor.motion);
     }

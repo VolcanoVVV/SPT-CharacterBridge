@@ -27,7 +27,11 @@ internal sealed class ClientSession : IDisposable
         finally { config.SaveOnConfigSet = save; }
     }
     internal void Draw() => workshop?.Draw();
-    internal void Blur() => workshop?.Blur();
+    internal void Blur()
+    {
+        try { overview?.StopSpeech(); }
+        finally { workshop?.Blur(); }
+    }
     private Action end;
     private IdleSample sample;
     private bool running;

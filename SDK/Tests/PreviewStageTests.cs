@@ -85,6 +85,60 @@ internal static class PreviewStageTests {
         Debug.Log($"WORKSHOP MATERIAL PASS {profile.id} channels={count}");
     }
 
+    static void SpeechChecks(Profile p, SkinnedMeshRenderer skin) {
+        var input = new SceneSpeech(skin, p.art.role?.performance);
+        Require(input.Available, "No speech shapes " + p.id);
+        var audio = new float[1024];
+        Require(input.Analyze(audio, 48000, 1).Sum == 0, "Silence moved mouth");
+        for (int i = 0; i < audio.Length; ++i) {
+            float t = i * (2 * Mathf.PI / 48000);
+            audio[i] = .06f * Mathf.Sin(800 * t) + .04f * Mathf.Sin(1400 * t);
+        }
+        var vowel = input.Analyze(audio, 48000, 1);
+        Require(vowel.a > .5f && vowel.Sum <= 1.001f &&
+            SceneSpeech.Strongest(vowel, default).a == vowel.a &&
+            SceneSpeech.Strongest(default, vowel).a == vowel.a, "Phrase spectrum " + vowel.a);
+        var mesh = new Mesh();
+        var original = Enumerable.Range(0, skin.sharedMesh.blendShapeCount).Select(skin.GetBlendShapeWeight).ToArray();
+        try {
+            skin.BakeMesh(mesh);
+            var rest = mesh.vertices;
+            float Change() {
+                skin.BakeMesh(mesh);
+                var vertices = mesh.vertices;
+                float peak = 0;
+                for (int i = 0; i < vertices.Length; i++)
+                    peak = Mathf.Max(peak, Vector3.Distance(vertices[i], rest[i]));
+                return peak;
+            }
+            foreach (int hz in new[] { 30, 60, 120 }) {
+                for (int i = 0; i < hz/2; i++) input.Apply(vowel, 1f/hz, .8f);
+                float move = Change();
+                input.Reset();
+                float error = Change();
+                Require(move > .00001f && error < .000001f, $"No speech deformation {p.id} {move} / {error}");
+                Debug.Log($"WORLD SPEECH PASS {p.id} hz={hz} move={move:F6} reset={error:F6}");
+            }
+            input.Apply(vowel, 1f/30, 0);
+            Require(Change() < .000001f, "Muted speech");
+            input.Apply(vowel, .05f, 1);
+            int changed = Enumerable.Range(0, original.Length).First(i => Mathf.Abs(skin.GetBlendShapeWeight(i)-original[i]) > .01f);
+            skin.SetBlendShapeWeight(changed, 7.25f);
+            input.Reset();
+            Require(skin.GetBlendShapeWeight(changed) == 7.25f, "Overwrote an external expression");
+            skin.SetBlendShapeWeight(changed, original[changed]);
+            for (int i = 0; i < 5; ++i) input.Apply(input.Analyze(audio, 48000, 1), .016f, 1);
+            long prior = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 120; ++i) input.Apply(input.Analyze(audio, 48000, 1), .016f, 1);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - prior;
+            Require(allocated == 0, "Speech allocations " + allocated);
+            Debug.Log("SPEECH ALLOC PASS " + p.id + " 120 updates=0");
+        } finally {
+            input.Reset();
+            Object.DestroyImmediate(mesh);
+        }
+    }
+
     static void SceneChecks(Profile p, PreviewStage scene, Camera camera) {
         const UnityEngine.Rendering.CameraEvent heat = UnityEngine.Rendering.CameraEvent.AfterGBuffer;
         const UnityEngine.Rendering.CameraEvent late = UnityEngine.Rendering.CameraEvent.AfterImageEffects;
@@ -590,6 +644,7 @@ internal static class PreviewStageTests {
                     camera.targetTexture = target;
                     camera.rect = fullRect;
                 }
+                SpeechChecks(p, scene.Snapshots().Single().rig.Skin);
                 SceneChecks(p, scene, camera);
                 var firstRig = scene.Snapshots().Single().rig;
                 scene.CanResize = (rig, size) => false;

@@ -321,6 +321,23 @@ static class Tests
             }
             Check(rendering.Refresh() && rendering.Style.rig.studioGain == 1.31f &&
                 rendering.Style.shadows == .31f && rendering.Style.distance && rendering.Style.lighting, "legacy lighting defaults");
+            var hold = new SpeechHold();
+            Check(!hold.Update(true, false, true) && hold.Update(true, true, true) && hold.Update(true, false, true) &&
+                !hold.Update(false, false, true) && !hold.Update(true, false, true) && hold.Update(true, true, true) &&
+                !hold.Update(true, false, false), "Offline speech focus and release");
+            Check(rendering.Speech.Offline.MainKey == UnityEngine.KeyCode.None && rendering.Speech.Phrases &&
+                rendering.Speech.Voip && rendering.Speech.Strength == .8f && rendering.Speech.Gain == 1, "speech defaults");
+            var phrases = settings.Bind("语音口型", "角色台词", true);
+            var voip = settings.Bind("语音口型", "游戏语音", true);
+            var lip = settings.Bind("语音口型", "口型幅度", .8f);
+            var sensitivity = settings.Bind("语音口型", "声音灵敏度", 1f);
+            phrases.Value = false; lip.Value = 0; sensitivity.Value = 4;
+            Check(rendering.Refresh() && !rendering.Speech.Phrases && rendering.Speech.Voip &&
+                rendering.Speech.Strength == 0 && rendering.Speech.Gain == 4, "speech mute and gain");
+            phrases.Value = true; voip.Value = false; lip.Value = 1; sensitivity.Value = .25f;
+            Check(rendering.Refresh() && rendering.Speech.Phrases && !rendering.Speech.Voip &&
+                rendering.Speech.Strength == 1 && rendering.Speech.Gain == .25f, "speech input isolation");
+            Console.WriteLine("PASS speech focus, release, input isolation and gain");
             var sensor = settings.Bind("环境光照", "跟随夜视与热成像", true);
             var rainWind = settings.Bind("渲染", "雨滴随风偏转", true);
             var rainMotion = settings.Bind("渲染", "雨滴随移动偏转", true);

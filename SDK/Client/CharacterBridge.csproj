@@ -32,7 +32,7 @@
     <Compile Include="OutfitCatalog.cs;PreviewWeapons.cs" />
     <Compile Include="RoleBindings.cs;EyeTiming.cs;FaceControls.cs;ModuleParameters.cs;WorkshopMigration.cs" />
     <Compile Include="EquipmentControls.cs;HandControls.cs" />
-    <Reference Include="$(Interop)/BitPacking.dll;$(Interop)/Diz.Binding.dll;$(Interop)/AnimationSystem.Types.dll;$(Interop)/NetworkPackets.dll;$(Interop)/UnityEngine.XRModule.dll;$(Interop)/CoreServices.dll" Private="false" />
+    <Reference Include="$(Interop)/BitPacking.dll;$(Interop)/Diz.Binding.dll;$(Interop)/AnimationSystem.Types.dll;$(Interop)/NetworkPackets.dll;$(Interop)/UnityEngine.XRModule.dll;$(Interop)/CoreServices.dll;$(Interop)/DissonanceVoip.dll;$(Interop)/UnityEngine.AudioModule.dll" Private="false" />
     <Compile Include="Compatibility/**/*.cs;IL2CPP/**/*.cs;Adapters/SptContent.cs;ConfigMigration.cs;LegacyDependency.cs" />
     <Compile Include="GearPass.cs;GearVisibility.cs;GearRendering.cs;LensPass.cs" />
     <Compile Include="Diagnostics/*.cs" />

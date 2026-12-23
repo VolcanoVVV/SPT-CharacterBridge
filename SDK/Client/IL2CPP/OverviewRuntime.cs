@@ -164,7 +164,7 @@ internal sealed partial class OverviewRuntime : IDisposable
         var current = listener;
         if (current != null && current.mainThread == Environment.CurrentManagedThreadId && current.players.IsWorld(__instance))
         {
-            try { current.StopBodies(); current.rendering.Workshop?.ClearHands(); }
+            try { current.StopSpeech(); current.StopBodies(); current.rendering.Workshop?.ClearHands(); }
             catch (Exception error) { current.log("Player cleanup: " + error); }
             finally { current.players.End(__instance); }
         }
@@ -468,6 +468,11 @@ internal sealed partial class OverviewRuntime : IDisposable
         log("Portrait Unity 6 EdgeResolve and SceneReceiver ready");
     }
 
+    internal void StopSpeech()
+    {
+        foreach (var role in roles.Values) role.StopSpeech();
+    }
+
     internal void Suspend() => Dispose();
 
     public void Dispose()
@@ -522,6 +527,7 @@ internal sealed partial class OverviewRuntime : IDisposable
         private PortraitRoleSettings settings;
         internal PreviewStage stage;
         internal PreviewStage world;
+        internal void StopSpeech() => world?.StopSpeech();
         internal PreviewStage Current => owner.worldCamera ? world : stage;
         private Profile profile;
         private RigAssets assets;
@@ -602,6 +608,7 @@ internal sealed partial class OverviewRuntime : IDisposable
             {
                 if (player)
                 {
+                    next.SpeechConfig = owner.rendering;
                     next.Weather = owner.environment.Weather;
                     next.PlayerOwner = owner.players.Actor;
                     next.CanResize = owner.CanResize;

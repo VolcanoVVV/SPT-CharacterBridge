@@ -84,6 +84,8 @@ internal sealed partial class WorkshopRuntime : IDisposable
         return true;
     }
 
+    internal bool CanSpeak => !Blocks && !TypingInGame();
+
     static bool TypingInGame()
     {
         var system = EventSystem.current;

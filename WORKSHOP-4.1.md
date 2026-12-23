@@ -5,9 +5,9 @@
 ## 判读
 
 - **菜单** 98 条，能定位到菜单执行路径。**条件** 242 条，需要对应材质、装备、表情、动作或动态骨等输入。这两类均未逐项实机验收。
-- **场景** 49 条，当前菜单没有相应输入或维持预览专用策略。保留绑定不代表已在战局生效。
-- **待接** 24 条，仍缺宿主、模块或信号。**历史** 9 条，旧配置留存项，须查证迁移或停用情况。**暂缓** 2 条，Fika 不在本轮。
-- 129 个启动时通用绑定由 [WorkshopParity.cs](SDK/Tests/IL2CPP/WorkshopParity.cs) 检查。其余项包含窗口首次创建时注册的参数、角色动态参数、启用开关和待处理项。该测试只检查注册。控件的联动和渲染结果另见[验证步骤](VERIFY.md)。
+- **场景** 54 条，当前菜单没有相应输入或维持预览专用策略。保留绑定不代表已在战局生效。
+- **待接** 19 条，仍缺宿主、模块或信号。**历史** 9 条，旧配置留存项，须查证迁移或停用情况。**暂缓** 2 条，Fika 不在本轮。
+- 134 个启动时通用绑定由 [WorkshopParity.cs](SDK/Tests/IL2CPP/WorkshopParity.cs) 检查。其余项包含窗口首次创建时注册的参数、角色动态参数、启用开关和待处理项。该测试只检查注册。控件的联动和渲染结果另见[验证步骤](VERIFY.md)。
 - 代码入口按 [Client](SDK/Client)、[IL2CPP](SDK/Client/IL2CPP)、[Diagnostics](SDK/Client/Diagnostics) 和 [Runtime](SDK/Unity/Assets/Runtime) 下的文件名或类型标识。表中提到 4.1 的入口仅供追溯。
 
 ## P5.2 分工与复核
@@ -18,10 +18,10 @@
 | --- | ---: | --- |
 | P5.4 | 0 | 手臂倍率、双脚地形和身体模式已接入，游戏验收范围见 VERIFY.md |
 | P5.5 | 0 | 主相机和瞄具的传感器状态、风向、移动与降水已接入，实机设备和天气另验 |
-| P5.6 | 5 | 台词、游戏语音、离线按键、幅度及灵敏度，需要实际音频来源和释放检查 |
+| P5.6 | 0 | 台词、游戏语音、离线按键、幅度及灵敏度已接入，实际音频来源和释放另验 |
 | P5.7 | 19 | 动作开关、预览、音频、镜头、注视、装备隐藏、两名角色的表情模式与混合、手臂避让，需要可选动作模块 |
 
-这 24 项在对应运行时可用时绑定。不要用没有消费者的控件代替功能。外部插件适配见 [Compatibility](SDK/Client/Compatibility/README.md)。
+这 19 项在对应运行时可用时绑定。不要用没有消费者的控件代替功能。外部插件适配见 [Compatibility](SDK/Client/Compatibility/README.md)。
 
 ## 回归
 
@@ -82,7 +82,7 @@
 | 优化 | `局部合成` | 菜单 | OverviewRuntime.Before → Batch.LocalComposite → PortraitInput，需共享合成 |
 | 优化 | `暂停不可见模型的二次运动` | 场景 | OverviewMotion.Tick 对 rig.Preview 保持物理更新 |
 | 优化 | `Portrait 2.0` | 菜单 | OverviewRuntime.Before → PortraitPass → PreviewStage.Draw，共享异常时同帧改独立绘制 |
-| 语音口型 | `角色台词`、`口型幅度`、`离线口型按键`、`声音灵敏度`、`游戏语音` | 待接 | 需语音驱动与口型通道，换声请求不提供音频输入 |
+| 语音口型 | `角色台词`、`口型幅度`、`离线口型按键`、`声音灵敏度`、`游戏语音` | 场景 | PlayerSpeech → SceneSpeech → SpeechPose，要求可见的玩家角色、有效嘴型与独立语音源 |
 | 预览摄影棚 | `边缘光`、`柔光补偿`、`预览曝光`、`主光水平角`、`主光塑形`、`主光仰角`、`自阴影倍率` | 菜单 | PortraitConfiguration → PortraitStyle.Apply → 预览光照 |
 | 诊断 | `对照测试`、`对照项目`、`每轮采样秒数` | 菜单 | DiagnosticTick → FrameBench → UsePortrait2 / UseLocal → ExportBenchmark |
 | 诊断 | `骨骼与物理调试` | 菜单 | PreviewStage.Snapshots → FoundationTick → FoundationGUI |

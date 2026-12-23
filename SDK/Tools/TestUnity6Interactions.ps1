@@ -41,6 +41,7 @@ $inputs = @{
     'Client/IL2CPP/OverviewMotion.cs'='Unity/Assets/OverviewMotion.cs'
     'Client/IL2CPP/OverviewOptics.cs'='Unity/Assets/OverviewOptics.cs'
     'Client/IL2CPP/OverviewGaze.cs'='Unity/Assets/OverviewGaze.cs'
+    'Client/IL2CPP/SceneSpeech.cs'='Unity/Assets/SceneSpeech.cs'
     'Client/IL2CPP/SceneWeather.cs'='Unity/Assets/SceneWeather.cs'
     'Client/IL2CPP/PreviewStage.cs'='Unity/Assets/PreviewStage.cs'
     'Client/IL2CPP/PortraitPass.cs'='Unity/Assets/PortraitPass.cs'
@@ -158,6 +159,8 @@ try {
                     "HAND STAGE PASS $id"
                     "PLAYER MONO PASS $id"
                     "PLAYER VIEWPORT PASS $id"
+                    foreach ($rate in 30,60,120) { "WORLD SPEECH PASS $id hz=$rate " }
+                    "SPEECH ALLOC PASS $id 120 updates=0"
                     "WORLD SENSOR PASS $id"
                     "WORLD WEATHER PASS $id"
                     "WORLD SCREEN PASS $id"

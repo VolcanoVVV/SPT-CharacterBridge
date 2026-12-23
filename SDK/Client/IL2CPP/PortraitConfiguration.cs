@@ -3,14 +3,23 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 using BepInEx.Configuration;
+using BepInEx.Unity.IL2CPP.Configuration;
 
 namespace CharacterBridge;
+
+internal sealed class SpeechOptions
+{
+    internal bool Phrases = true, Voip = true;
+    internal float Strength = .8f, Gain = 1;
+    internal KeyboardShortcut Offline;
+}
 
 internal sealed class PortraitConfiguration : IDisposable
 {
     readonly ConfigFile file;
     readonly List<Action> read = new();
     int revision = 1, applied;
+    internal readonly SpeechOptions Speech = new();
     internal readonly PortraitStyle Style = new();
     internal readonly GazeSettings Gaze = new();
     internal WorkshopRuntime Workshop;
@@ -119,6 +128,12 @@ internal sealed class PortraitConfiguration : IDisposable
         Knob(render,"刘海阴影清晰度",1,0,1,"收窄双眼附近的阴影过渡。",v => Style.focus = v);
         Knob(render,"角色自阴影",.31f,0,.7f,"刘海、下巴和衣物的投影。",v => Style.shadows = v);
         Knob(render,"自阴影柔和度",.56f,0,1,"投影边缘柔和程度。",v => Style.softness = v);
+        const string voice = "语音口型";
+        Bind(voice,"角色台词",true,"只分析当前角色的台词声源。",v => Speech.Phrases = v);
+        Bind(voice,"游戏语音",true,"本机仅使用正在发话且未静音的游戏语音，其他角色使用各自的播放声源。",v => Speech.Voip = v);
+        Bind(voice,"离线口型按键",new KeyboardShortcut(UnityEngine.KeyCode.None),"默认未绑定。战局内按住才使用空闲的默认麦克风，仅驱动本地口型，松开或失焦停止。",v => Speech.Offline = v);
+        Knob(voice,"口型幅度",.8f,0,1,"0 关闭口型，保留原有表情。",v => Speech.Strength = v);
+        Knob(voice,"声音灵敏度",1,.25f,4,"仅调节口型识别灵敏度。",v => Speech.Gain = v);
         file.SettingChanged += Changed;
     }
 
