@@ -7,6 +7,22 @@ using CharacterBridge;
 using Object = UnityEngine.Object;
 
 internal static class PreviewStageTests {
+    // Fail after real commands have been submitted to the camera, not before creation.
+    sealed class BrokenAppend : IPortraitTarget {
+        internal PreviewStage stage;
+        internal int collected, detached, finished, independent;
+        public bool Collect(Camera camera) { collected++; return stage.Collect(camera); }
+        public bool Draw(Camera camera, Portrait.Batch group) {
+            if (!stage.Draw(camera, group)) return false;
+            if (group != null) throw new InvalidOperationException("injected append failure");
+            independent++;
+            return true;
+        }
+        public void Detach(Camera camera) { detached++; stage.Effect.Detach(camera); }
+        public void Finish(Camera camera) { finished++; stage.Finish(camera); }
+        public void Fault(Camera camera, Exception error) { throw new Exception("Unexpected target failure", error); }
+    }
+
     sealed class Fitting : PreviewStage.IEquipment {
         readonly Rig rig;
         internal Camera current;
@@ -134,8 +150,16 @@ internal static class PreviewStageTests {
             var originalFrame = Read("HeadHost");
             int count = 0;
             var batch = new Portrait.Batch();
-            bool shared = false;
+            bool shared = false, inject = false;
+            var pass = new PortraitPass();
+            var broken = new BrokenAppend { stage = stage };
+            var participants = new Dictionary<string, BrokenAppend> { { p.id, broken } };
+            Exception failure = null;
             void Before(Camera cam) {
+                if (inject && cam == camera) {
+                    pass.Run(participants, camera, batch, error => failure = error);
+                    return;
+                }
                 batch.Reset();
                 if (cam == camera && stage.Prepare(cam, shared ? batch : null)) count++;
             }
@@ -157,6 +181,16 @@ internal static class PreviewStageTests {
                     Debug.Log($"PREVIEW LIGHT {p.id} lit={lit} bright={bright}");
                     Require(lit > 1500 && bright > 150, "Pilot head missing lit surfaces " + p.id);
                 }
+                int buffers = camera.commandBufferCount;
+                inject = true;
+                var recovered = Read("HeadRecovered");
+                inject = false;
+                int differences = portrait.Zip(recovered, (a,b) => !a.Equals(b)).Count(x => x);
+                Require(failure?.Message == "injected append failure" && broken.collected == 1 &&
+                    broken.detached == 1 && broken.independent == 1 && broken.finished == 1 &&
+                    batch.Active == 0 && buffers > 0 && camera.commandBufferCount == buffers && differences == 0,
+                    $"Portrait fallback {p.id} pixels={differences} buffers={buffers}/{camera.commandBufferCount} error={failure}");
+                Debug.Log($"PORTRAIT RECOVERY PASS {p.id} differences={differences} buffers={buffers}");
                 var alternate = new GameObject("Thumbnail").AddComponent<Camera>();
                 var small = RenderTexture.GetTemporary(128, 128, 24, RenderTextureFormat.ARGB32);
                 try {

@@ -42,6 +42,7 @@ $inputs = @{
     'Client/IL2CPP/OverviewOptics.cs'='Unity/Assets/OverviewOptics.cs'
     'Client/IL2CPP/OverviewGaze.cs'='Unity/Assets/OverviewGaze.cs'
     'Client/IL2CPP/PreviewStage.cs'='Unity/Assets/PreviewStage.cs'
+    'Client/IL2CPP/PortraitPass.cs'='Unity/Assets/PortraitPass.cs'
     'Client/IL2CPP/PreviewGrip.cs'='Unity/Assets/PreviewGrip.cs'
     'Client/IL2CPP/PreviewHostTint.cs'='Unity/Assets/PreviewHostTint.cs'
     'Client/IL2CPP/HandBindings.cs'='Unity/Assets/HandBindings.cs'
@@ -150,6 +151,7 @@ try {
                     "PORTRAIT layout pixels $id"
                     "PORTRAIT CORE PASS $id"
                     "PREVIEW SURFACES PASS $id"
+                    "PORTRAIT RECOVERY PASS $id differences=0"
                     "WORKSHOP RESIZE PASS $id"
                     "WORKSHOP FIT PASS $id"
                     "WORKSHOP FIRST CAMERA PASS $id"

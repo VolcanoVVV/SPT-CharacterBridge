@@ -17,6 +17,7 @@ internal sealed class PortraitConfiguration : IDisposable
     internal MotionContacts.Quality Contacts { get; private set; } = MotionContacts.Quality.High;
     internal float BodyGain = 1, HairDrag = 1;
     internal bool Cull = true;
+    internal bool SharingFailed;
     internal bool Shared = true, Local = true, SmoothLenses = true;
     internal PortraitRoleSettings BindRole(Profile profile, UnityEngine.Material[] materials, UnityEngine.Mesh mesh)
     {

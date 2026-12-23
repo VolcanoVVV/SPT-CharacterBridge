@@ -30,7 +30,7 @@ internal sealed partial class WorkshopRuntime {
  volatile string writtenReport;
  volatile bool writing;
  internal bool ObserveFrames=>diagnosticsEnabled&&(bench!=null||liveStats?.Value==true);
- internal bool UsePortrait2=>(bench?.Shared??Rendering.Shared);
+ internal bool UsePortrait2=>!Rendering.SharingFailed&&(bench?.Shared??Rendering.Shared);
  internal bool UseLocal=>bench!=null&&bench.LocalOnly?bench.Optimized:Rendering.Local;
  void SetupDiagnostics(){
   liveStats=General("诊断","显示帧时间",false,"左上角显示实时 FPS、整帧耗时及角色合成数据。基准测试期间自动显示。");
@@ -100,7 +100,7 @@ internal sealed partial class WorkshopRuntime {
   }catch(Exception){timerUnavailable=true;}
  }
  void Notice(string text,float seconds=6){notice=text;noticeUntil=Time.unscaledTime+seconds;}
- void CancelBenchmark(string reason){
+ internal void CancelBenchmark(string reason){
   if(bench==null)return;
   bench=null;
   benchmarkViews.Clear();
@@ -122,6 +122,7 @@ internal sealed partial class WorkshopRuntime {
    if(bench!=null){CancelBenchmark("手动取消");return;}
    if(writing){Notice("Saving previous report");return;}
 
+   if(Rendering.SharingFailed){Notice("Shared composite unavailable after rendering fallback",10);return;}
    bool localOnly=comparison.Value=="仅局部合成";
    if(localOnly&&!PortraitPlatform.Scissor){
     Notice("Local composite unavailable in this player",10);

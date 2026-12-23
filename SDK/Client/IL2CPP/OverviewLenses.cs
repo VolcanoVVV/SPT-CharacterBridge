@@ -110,7 +110,7 @@ internal sealed partial class OverviewRuntime
             lenses.Stage(camera, lensTargets);
             if (lenses.Count == 0) return;
             RenderTexture shared = null;
-            if (rendering.Workshop?.UsePortrait2 ?? rendering.Shared)
+            if (!rendering.SharingFailed && (rendering.Workshop?.UsePortrait2 ?? rendering.Shared))
                 foreach (var role in roles.Values)
                 {
                     var fx = role.stage?.Effect;

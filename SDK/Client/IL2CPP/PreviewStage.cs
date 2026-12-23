@@ -313,6 +313,12 @@ internal sealed class PreviewStage : IDisposable {
     }
 
     internal bool Prepare(Camera camera, Portrait.Batch batch = null) {
+        if (!Collect(camera) || !Draw(camera, batch)) return false;
+        Finish(camera);
+        return true;
+    }
+
+    internal bool Collect(Camera camera) {
         if (disposed || !camera) return false;
         if (!camera.targetTexture || (camera.cameraType != CameraType.Game && camera.cameraType != CameraType.Preview)) {
             if (Effect.HasView(camera)) Effect.Detach(camera);
@@ -330,6 +336,10 @@ internal sealed class PreviewStage : IDisposable {
         }
         GuardAssembly(camera);
         TrackVisible();
+        return true;
+    }
+
+    internal bool Draw(Camera camera, Portrait.Batch batch) {
         if (!Effect.PrepareOverview(camera, batch)) {
             if (Trace != null && rejected.Count < 16 && !rejected.Contains(camera)) {
                 foreach (var entry in hosts) {
@@ -342,6 +352,10 @@ internal sealed class PreviewStage : IDisposable {
             return false;
         }
         if (Trace != null) rejected.Remove(camera);
+        return true;
+    }
+
+    internal void Finish(Camera camera) {
         foreach (var pair in actors) {
             var rig = pair.Key;
             if (rig.Showing && rig.Skin && (camera.cullingMask & (1 << rig.Skin.gameObject.layer)) != 0)
@@ -357,7 +371,6 @@ internal sealed class PreviewStage : IDisposable {
         }
         if (cameras.Add(camera))
             log?.Invoke($"Portrait prepared {profile.id} camera={camera.name} path={camera.actualRenderingPath} size={camera.pixelWidth}x{camera.pixelHeight} target={camera.targetTexture.width}x{camera.targetTexture.height} samples={Effect.LastSamples} draws={Effect.LastDraws} hosts={Effect.LastHosts} rigs={actors.Count} mode={Effect.Status}");
-        return true;
     }
 
     internal void After(Camera camera) {

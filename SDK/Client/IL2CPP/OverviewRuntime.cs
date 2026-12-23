@@ -13,6 +13,15 @@ namespace CharacterBridge;
 internal sealed partial class OverviewRuntime : IDisposable
 {
     readonly Portrait.Batch batch = new();
+    readonly PortraitPass pass = new();
+    readonly Action<Exception> fallback;
+
+    void DisableSharing(Exception error)
+    {
+        rendering.SharingFailed = true;
+        rendering.Workshop?.CancelBenchmark("共享合成失败");
+        log("Portrait shared draw failed, retrying independent targets in the same camera pass: " + error);
+    }
     private static OverviewRuntime listener;
     private readonly RoleDiscovery discovery;
     internal string FocusRole
@@ -63,6 +72,7 @@ internal sealed partial class OverviewRuntime : IDisposable
     internal OverviewRuntime(RoleDiscovery discovery, Action<string> log, PortraitConfiguration rendering)
     {
         this.discovery = discovery;
+        fallback = DisableSharing;
         this.log = log;
         this.rendering = rendering;
         string marker = Path.Combine(Path.GetDirectoryName(typeof(OverviewRuntime).Assembly.Location) ?? "", "PortraitTrace.enabled");
@@ -267,15 +277,11 @@ internal sealed partial class OverviewRuntime : IDisposable
             if (camera.targetTexture && (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.Preview))
                 Discover(camera);
             rendering.Workshop?.BeforeCamera(camera);
-            batch.Reset();
             var workshop = rendering.Workshop;
             long started = workshop?.ObserveFrames == true ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             batch.LocalComposite = workshop?.UseLocal ?? rendering.Local;
-            foreach (var role in roles.Values)
-            {
-                try { role.Before(camera); }
-                catch (Exception error) { role.Fault(camera, error); }
-            }
+            bool shared = !rendering.SharingFailed && (workshop?.UsePortrait2 ?? rendering.Shared);
+            pass.Run(roles, camera, shared ? batch : null, fallback);
             rendering.Workshop?.CommitShading(camera);
             if (started != 0) workshop.ObserveCamera(this, camera, started);
         }
@@ -386,6 +392,7 @@ internal sealed partial class OverviewRuntime : IDisposable
         }
         DisposeLenses();
         batch.Reset();
+        rendering.SharingFailed = false;
         foreach (var role in roles.Values)
             try { role.Dispose(); } catch (Exception e) { log("Preview release: " + e); }
         roles.Clear();
@@ -400,7 +407,7 @@ internal sealed partial class OverviewRuntime : IDisposable
         resources.Release();
     }
 
-    internal sealed class Role : IDisposable
+    internal sealed class Role : IDisposable, IPortraitTarget
     {
         private readonly OverviewRuntime owner;
         private readonly string key;
@@ -483,26 +490,29 @@ internal sealed partial class OverviewRuntime : IDisposable
             stage.Retune();
         }
 
-        internal void Before(Camera camera)
+        public bool Collect(Camera camera)
         {
-            if (failed || failure != null) return;
+            if (failed || failure != null) return false;
             if (stage == null)
             {
-                if (!camera.targetTexture || (camera.cameraType != CameraType.Game && camera.cameraType != CameraType.Preview)) return;
+                if (!camera.targetTexture || (camera.cameraType != CameraType.Game && camera.cameraType != CameraType.Preview)) return false;
                 // A one-shot icon has no second callback. Only finish a cold
                 // request here if this camera can actually see a waiting part.
                 bool candidate = false;
                 foreach (var skin in waiting)
                     if (skin && skin.enabled && skin.gameObject.activeInHierarchy && !skin.forceRenderingOff &&
                         (camera.cullingMask & (1 << skin.gameObject.layer)) != 0) { candidate = true; break; }
-                if (!candidate) return;
+                if (!candidate) return false;
                 Bind();
             }
-            bool shared = owner.rendering.Workshop?.UsePortrait2 ?? owner.rendering.Shared;
-            stage.Prepare(camera, shared ? owner.batch : null);
+            return stage.Collect(camera);
         }
 
-        internal void Fault(Camera camera, Exception error)
+        public bool Draw(Camera camera, Portrait.Batch group) => stage.Draw(camera, group);
+        public void Detach(Camera camera) => stage.Effect.Detach(camera);
+        public void Finish(Camera camera) => stage.Finish(camera);
+
+        public void Fault(Camera camera, Exception error)
         {
             failure ??= error;
             try { stage?.Effect.Detach(camera); } catch (Exception cleanup) { owner.log(cleanup.Message); }

@@ -101,6 +101,7 @@ static class Tests
         CheckJournal(dir.FullName);
         CheckBatch();
         OverviewTests.Run();
+        PortraitPassTests.Run();
         HandSettings();
         RigMetadataTests.Run();
         Lifecycle(dir.FullName);
