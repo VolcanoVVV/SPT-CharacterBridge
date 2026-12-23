@@ -98,7 +98,7 @@ internal sealed partial class WorkshopRuntime
     {
         var provider = stage;
         if (provider == null || !performanceEnabled) return false;
-        if (!provider.Active) return provider.Block();
+        if (!provider.Active) return provider.Capture(null, null);
         commands.Clear();
         if (source != null) for (int i = 0, count = source.Count; i < count; ++i) commands.Add(source[i]);
         int n = axes == null ? 0 : Math.Min(axes.Length, look.Length);

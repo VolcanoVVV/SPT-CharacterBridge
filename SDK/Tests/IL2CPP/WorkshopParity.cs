@@ -7,6 +7,33 @@ namespace CharacterBridge.Tests;
 // Presence is only a contract check. Effects need their own behavioural tests.
 internal static class WorkshopParity
 {
+    internal static void Migration(string dir)
+    {
+        var file = Path.Combine(dir, "old-names.cfg");
+        var labels = new[] { "安魂曲", "枫糖", "乌拉拉", "星姐", "伊冯" };
+        var keys = new[] { "描边宽度", "虹膜凹陷", "金瞳纵深" };
+        var lines = new List<string> { "# [ignored]", "[渲染]" };
+        foreach (var name in labels) lines.Add(name + keys[0] + " = 1.5");
+        lines.AddRange(["佩丽卡虹膜凹陷 = 0.35", "佩丽卡金瞳纵深 = 0.7", "[动作视线]",
+            "佩丽卡眼神微动强度 = 1.1", "[Role.Perlica]", "iris = 0.65"]);
+        File.WriteAllLines(file, lines);
+        var snapshot = new PreviousSettings();
+        foreach (string name in labels)
+            if (snapshot.Read(file, "渲染", name + keys[0]) != "1.5") throw new Exception("Old contour " + name);
+        if (snapshot.Read(file, "动作视线", "佩丽卡眼神微动强度") != "1.1" ||
+            snapshot.Read(file, "渲染", "佩丽卡金瞳纵深") != "0.7" ||
+            WorkshopMigration.Value(snapshot.Read(file, "Role.Perlica", "iris"),
+                snapshot.Read(file, "渲染", "佩丽卡虹膜凹陷"), 1, 0, 1) != 1 ||
+            WorkshopMigration.Value(null, snapshot.Read(file, "渲染", "佩丽卡虹膜凹陷"), 1, 0, 1) != .35f)
+            throw new Exception("Historical key or priority");
+        for (int i = 0; i < 1000; ++i) snapshot.Read(file, "Role.Perlica", "iris");
+        File.WriteAllText(file, "[Role.Perlica]\niris = 0.25");
+        if (snapshot.Reads != 1 || snapshot.Read(file, "Role.Perlica", "iris") != "0.65" ||
+            new PreviousSettings().Read(file, "Role.Perlica", "iris") != "0.25") throw new Exception("Config snapshot");
+        File.Delete(file);
+        Console.WriteLine("PASS 8 old names, current key priority, 1000 lookups with one file read, fresh reload");
+    }
+
     internal static void CheckEyes(ConfigFile config)
     {
         var profile = new Profile { id = "Fixture", art = new ArtistStyle() };

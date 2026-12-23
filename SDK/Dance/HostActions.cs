@@ -4,6 +4,7 @@ using System.Linq;
 using BepInEx.Configuration;
 using EFT;
 using EFT.UI;
+using Il2CppInterop.Runtime;
 using UnityEngine;
 
 namespace CharacterBridge {
@@ -54,13 +55,15 @@ public sealed partial class DancePlugin {
    // Only search active preview owners on key-down. Never guess from a global skin list.
    var view=LiveView(latestPreview)?latestPreview:null;
    if(!view){
-    var active=Object.FindObjectsByType<PlayerModelView>(FindObjectsSortMode.None).Where(LiveView).Take(2).ToArray();
+    var active=Object.FindObjectsByType(Il2CppType.Of<PlayerModelView>(),FindObjectsInactive.Exclude,FindObjectsSortMode.None)
+      .Select(item=>item.TryCast<PlayerModelView>()).Where(LiveView).Take(2).ToArray();
     if(active.Length==1)view=active[0];
    }
    if(view){wheelBody=view.PlayerBody;wheelView=view;}
    else{
     var local=Local;
-    var bodies=Object.FindObjectsByType<PlayerBody>(FindObjectsSortMode.None)
+    var bodies=Object.FindObjectsByType(Il2CppType.Of<PlayerBody>(),FindObjectsInactive.Exclude,FindObjectsSortMode.None)
+      .Select(item=>item.TryCast<PlayerBody>())
      .Where(b=>Live(b)&&(!local||local.PlayerBody!=b)&&Rig.IsPreview(b.transform)).Take(2).ToArray();
     if(bodies.Length==1)wheelBody=bodies[0];
    }

@@ -122,7 +122,7 @@ internal sealed class PortraitConfiguration : IDisposable
         Knob(render,"描边渐细起点",2,.4f,6,"按垂直视角换算的距离。",v => Style.start = v);
         Knob(render,"描边渐细终点",12,1,28,"达到远景倍率的距离。",v => Style.end = v);
         Knob(render,"远景描边倍率",0,0,1,"远景倍率。",v => Style.far = v);
-        Bind("优化","角色距离分级",true,"预览保留完整效果。",v => Style.lod = v);
+        Bind("优化","角色距离分级",true,"中距离降低其他角色动态骨和装备的更新频率，远处暂停次级物理。本人和预览保留全精度。",v => Style.lod = v);
         Bind(render,"自阴影精度","清晰","自阴影贴图精度。",v => Style.quality = v,
             new AcceptableValueList<string>("原有","清晰","超清"));
         Knob(render,"刘海阴影清晰度",1,0,1,"收窄双眼附近的阴影过渡。",v => Style.focus = v);

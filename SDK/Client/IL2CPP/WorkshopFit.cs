@@ -189,11 +189,11 @@ internal sealed partial class WorkshopRuntime
             try
             {
                 var adjustment = new Vector3(owner.width.Value, owner.height.Value, owner.depth.Value);
-                if (fit != null && (fit.Adjustment != adjustment || fit.Revision != values.equipment.Revision ||
+                if (fit != null && (fit.Detail != (int)rig.Detail || fit.Adjustment != adjustment || fit.Revision != values.equipment.Revision ||
                     strengthAtBind != owner.surface.Value) && !owner.Dragging) Reset();
                 if (fit == null)
                 {
-                    fit = new WearableFit(rig, adjustment, owner.surface.Value, values.equipment, 0);
+                    fit = new WearableFit(rig, adjustment, owner.surface.Value, values.equipment, (int)rig.Detail);
                     strengthAtBind = owner.surface.Value;
                 }
                 if (Environment.TickCount64 >= next || SelectedMask != mask || owner.stack.Value != layered ||
@@ -285,7 +285,7 @@ internal sealed partial class WorkshopRuntime
 
         void Refresh()
         {
-            next = Environment.TickCount64 + 850;
+            next = Environment.TickCount64 + (850L << (int)rig.Detail);
             mask = SelectedMask;
             layered = owner.stack.Value;
             requested.Clear();

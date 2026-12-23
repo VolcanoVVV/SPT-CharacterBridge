@@ -174,7 +174,7 @@ namespace CharacterBridge
                          (left || Reaching(actor));
                         rig.UpdateInteraction(item, motion, motion == HoldMotion.Shared && !resize ? 0 : height,
                          resize && rig.ArmRatio < 1 ? owner.gunScale.Value : 0, values.hands, dt,
-                         owner.Rendering.Cull && !rig.Skin.isVisible ? 2 : 0, owner.Rendering.Contacts, site, reaching);
+                         owner.Rendering.Cull && !rig.Skin.isVisible ? 2 : (int)rig.Detail, owner.Rendering.Contacts, site, reaching);
                         if (left && !rig.CaptureOffhand(left)) left = null;
                         return;
                     }
@@ -185,7 +185,7 @@ namespace CharacterBridge
                     if (!rig.CaptureOffhand(left)) left = null;
                 }
                 else if (free && Reaching(actor))
-                    rig.UpdateInteraction(null, HoldMotion.World, 0, 0, values.hands, dt, 0, owner.Rendering.Contacts);
+                    rig.UpdateInteraction(null, HoldMotion.World, 0, 0, values.hands, dt, (int)rig.Detail, owner.Rendering.Contacts);
                 else if (free)
                 {
                     bool enabled = owner.autoFit.Value;

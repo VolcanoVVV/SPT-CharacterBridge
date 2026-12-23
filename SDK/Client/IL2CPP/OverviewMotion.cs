@@ -13,7 +13,32 @@ internal sealed class OverviewMotion : IDisposable {
     SecondaryMotion secondary;
     internal PmxPlayer Performance => performance;
     internal SecondaryMotion Secondary => secondary;
-    internal bool Cull;
+    internal bool Cull, DistanceLod;
+    internal MotionContacts.Quality Quality = MotionContacts.Quality.High;
+    readonly CharacterDetail detail = new CharacterDetail();
+    float springDelta;
+    internal bool Far => rig.Detail == CharacterDetail.Level.Far;
+
+    // Render passes compute their own projected distance. Simulation uses a single
+    // stable camera per frame and never inherits the last icon or optic camera.
+    internal void PrepareDetail(float dt) {
+        float distance = 0;
+#if CB_IL2CPP
+        if (DistanceLod && !rig.Preview && PlayerOwner?.Invoke(rig.Drivers[0]) is { } actor &&
+            actor && !actor.IsYourPlayer && rig.Anchor)
+            distance = CharacterDetail.Distance(EFT.CameraControl.CameraManager.Instance?.Camera, rig.Anchor.position);
+#endif
+        AdvanceDetail(distance, dt);
+    }
+
+    internal float AdvanceDetail(float distance, float dt) {
+        springDelta = detail.Advance(DistanceLod && !rig.Preview ? distance : 0, dt);
+        rig.Detail = detail.Tier;
+        if (secondary != null)
+            secondary.CollisionQuality = detail.Tier == CharacterDetail.Level.Medium && Quality > MotionContacts.Quality.Medium
+                ? MotionContacts.Quality.Medium : Quality;
+        return springDelta;
+    }
     internal int TerrainMask;
 #if CB_IL2CPP
     internal WorkshopRuntime.RolePose Layer;
@@ -93,15 +118,15 @@ internal sealed class OverviewMotion : IDisposable {
         var art = rig.P.art;
         animation.BlinkRate = 1;
         animation.AmbientRotation = AmbientRotation;
-        animation.EyeMotionStrength = EyeMotion;
-        optics?.Prepare(dt, animation);
+        animation.EyeMotionStrength = Far ? 0 : EyeMotion;
+        if (!Far) optics?.Prepare(dt, animation);
         if (performance != null) animation.BlinkGain = art.role.performance.Get("blink", 1);
         int action = 0;
         float elapsed = 0, yaw = 0;
         float? heading = null;
         bool follow = false;
 #if CB_IL2CPP
-        if (Layer?.host.stage is { } stage) {
+        if (Layer?.host.stage is { } stage && (stage.Sampling || animation.ActionId != 0)) {
             if (Layer.actor) yaw = Layer.actor.Rotation.x;
             var pose = stage.Sample(Layer, yaw);
             action = pose.id;
@@ -118,17 +143,20 @@ internal sealed class OverviewMotion : IDisposable {
     internal void Animate(float dt, bool blink, bool ambient, int action, float elapsed, float? heading, float yaw,
                           bool follow, OverviewOptics optics = null, OverviewGaze gaze = null) {
         var art = rig.P.art;
-        animation.Animate(dt, blink, ambient, action, elapsed, heading, yaw);
+        animation.Animate(dt, blink && !Far, ambient && !Far, action, elapsed, heading, yaw);
         bool visible = rig.Preview || !Cull || rig.Skin.isVisible;
 #if CB_IL2CPP
-        Plant(dt, visible);
+        Plant(dt, visible && !Far);
 #endif
-        animation.Physics(dt, art.cloth, art.tissue, visible);
+        animation.Physics(dt, art.cloth, art.tissue, visible && !Far);
         if (secondary != null) {
-            if (visible) secondary.Step(sleeping ? .15f : dt, art.hair, art.cloth, art.ornaments, art.blink, art.ambient);
-            else secondary.ReducedPose(true, false);
-            sleeping = !visible;
+            bool sleep = !visible || Far;
+            float step = rig.Detail == CharacterDetail.Level.Full ? dt : springDelta;
+            if (sleep || !sleeping && step <= 0) secondary.ReducedPose(sleep, visible && dt > 0);
+            else secondary.Step(sleeping ? .15f : step, art.hair, art.cloth, art.ornaments, art.blink, art.ambient);
+            sleeping = sleep;
         }
+        if (Far) return;
         if (performance != null && visible) {
             performance.Face = animation.Face;
             performance.Mix = animation.FaceMix;

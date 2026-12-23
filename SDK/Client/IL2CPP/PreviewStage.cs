@@ -316,12 +316,14 @@ internal sealed class PreviewStage : IDisposable {
                 return;
             }
         }
+        actor.motion.PrepareDetail(delta);
         if (actor.equipment == null) rig.UpdatePose();
         else actor.equipment.Pose(delta);
         actor.motion.TerrainMask = TerrainMask;
         actor.motion.Tick(delta, actor.optics, actor.gaze);
 #if CB_IL2CPP
-        actor.speech?.Step(PlayerOwner?.Invoke(rig.Drivers[0]), delta);
+        if (actor.motion.Far) actor.speech?.Stop();
+        else actor.speech?.Step(PlayerOwner?.Invoke(rig.Drivers[0]), delta);
 #endif
         if (World && Weather != null && !actor.weatherFailed) {
             try { EnvironmentStep(rig, actor); }
@@ -334,17 +336,17 @@ internal sealed class PreviewStage : IDisposable {
     }
 
     void EnvironmentStep(Rig rig, Actor actor) {
-        bool moving = Weather.Movement;
+        bool moving = Weather.Movement && !actor.motion.Far;
         var position = rig.Anchor.position;
         float yaw = rig.BodyHeading ?? rig.Anchor.eulerAngles.y;
-        bool distant = false;
+        bool distant = actor.motion.Far;
 #if CB_IL2CPP
         var player = PlayerOwner?.Invoke(rig.Drivers[0]);
         if (player) {
             moving &= player.IsYourPlayer || rig.Skin.isVisible;
             yaw = rig.BodyHeading ?? player.Rotation.x;
             if (moving) position = player.Position;
-            distant = !player.IsYourPlayer && !rig.Skin.isVisible;
+            distant |= !player.IsYourPlayer && !rig.Skin.isVisible;
         }
 #endif
         Effect.RainMotion(rig.Skin, position, yaw, Weather.Drift, moving);
@@ -442,7 +444,7 @@ internal sealed class PreviewStage : IDisposable {
     internal void Tick(float dt) {
         if (disposed) return;
         RestoreAssembly();
-        delta = dt;
+        delta = CharacterDetail.PresentationDelta(!World, dt);
         RefreshHosts();
         Reconcile(true);
         UpdateHands(null);
@@ -482,7 +484,7 @@ internal sealed class PreviewStage : IDisposable {
         RestoreAssembly();
         RefreshHosts();
         if (Reconcile(false) && bodies.Count != 0) {
-            if (delta <= 0) delta = Time.unscaledDeltaTime;
+            if (delta <= 0) delta = CharacterDetail.PresentationDelta(!World, Time.unscaledDeltaTime);
             bodies.Update(FirstPose);
         }
         if (Hosts == 0) {

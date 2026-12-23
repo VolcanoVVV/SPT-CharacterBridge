@@ -8,9 +8,12 @@ using UnityEngine;
 namespace CharacterBridge {
 public sealed partial class DancePlugin {
  readonly Dictionary<string,(AssetBundle bundle,Library catalog)> books=new Dictionary<string,(AssetBundle,Library)>();
- readonly HashSet<string> loadedPaths=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
- float manifestCheck;
- int previousCount=-1,previousModels=-1;
+ RoleDiscovery actionFiles;
+ AssetBundleCreateRequest loading;
+ RoleDiscovery.FileStamp loadingStamp;
+ string loadingKey;
+ int scanned=-1,previousModels=-1;
+ float nextRetry;
  readonly RetryFiles retryFiles=new RetryFiles();
  readonly HashSet<string> notices=new HashSet<string>();
  sealed class Actions {
@@ -45,33 +48,67 @@ public sealed partial class DancePlugin {
    if(previewOnly)EndDance();
   }
   catalogRevision=previousModels=-1;
+  foreach(var cached in catalogs.Values)cached.loadedBooks=-1;
  }
  int catalogRevision=-1;
+ // Never wait for a bundle in the wheel, input handler or camera callbacks.
+ // Check the raw SPT CRC off-thread, then admit only one Unity request at a time.
+ void ReleasePendingBook(){
+  var pending=loading;
+  loading=null;
+  if(pending==null)return;
+  var book=pending.assetBundle;
+  if(book)book.Unload(true);
+ }
  void ScanActions(){
-  if(Time.unscaledTime<manifestCheck&&previousModels==packs.Count)return;
-  previousModels=packs.Count;
-  manifestCheck=Time.unscaledTime+2;
-  var index=SptContent.Index;
-  int count=index.Count;
-  if(retryFiles.Count==0&&previousCount==count&&catalogRevision==books.Count+packs.Count)return;
-  previousCount=count;
-  foreach(var key in index.Keys.Where(Library.IsKey).OrderBy(x=>x,StringComparer.Ordinal)){
-   if(loadedPaths.Contains(key)||!index.TryGet(key,out var row))continue;
-   AssetBundle book=null;
-   try{
-    string path=row.Path();
-    if(!retryFiles.Probe(key,path,row.Crc,Time.unscaledTime))continue;
-    book=AssetBundle.LoadFromFile(path);
-    if(!book)throw new InvalidDataException("Missing action library");
-    var pluginFolder=Path.GetDirectoryName(Location);
-    var travel=Path.Combine(pluginFolder,"Travel");
-    if(!Directory.Exists(travel))travel=Path.Combine(Path.GetDirectoryName(typeof(BridgePlugin).Assembly.Location),"Travel");
-    var catalog=Library.Read(book,travel);
-    books.Add(key,(book,catalog));book=null;loadedPaths.Add(key);retryFiles.Loaded(key);
-   }catch(Exception ex){Log.LogWarning("Skipping optional actions "+key+" / "+ex.Message);}
-   finally{if(book)book.Unload(true);}
+  actionFiles.Tick();
+  if(loading!=null){
+   if(!loading.isDone)return;
+   FinishBook();
+   scanned=-1;
+   return;
   }
-  if(catalogRevision==books.Count+packs.Count)return;
+  if(actionFiles.HasVerified&&(scanned!=actionFiles.Revision||
+     retryFiles.Count!=0&&Time.unscaledTime>=nextRetry)){
+   var entries=actionFiles.Entries();
+   while(entries.MoveNext()){
+    var (key,result)=entries.Current;
+    if(!result.Ready||books.ContainsKey(key))continue;
+    var stamp=result.File;
+    try{
+     if(!retryFiles.Probe(key,stamp.Path,stamp.Crc,Time.unscaledTime)||
+        !RoleDiscovery.StillCurrent(key,stamp))continue;
+     loadingKey=key;loadingStamp=stamp;
+     loading=AssetBundle.LoadFromFileAsync(stamp.Path)??throw new IOException("Cannot load "+key);
+     return;
+    }catch(Exception error){Log.LogWarning("Action request "+key+" / "+error.Message);}
+   }
+   scanned=actionFiles.Revision;
+   nextRetry=Time.unscaledTime+5;
+  }
+  if(previousModels!=packs.Count||catalogRevision!=books.Count+packs.Count)RebuildCatalogs();
+ }
+ void FinishBook(){
+  string key=loadingKey;
+  AssetBundle book=null;
+  var request=loading;
+  loading=null;
+  try{
+   book=request.assetBundle;
+   if(!book||!RoleDiscovery.StillCurrent(key,loadingStamp))
+    throw new InvalidDataException("Missing or changed action library");
+   var travel=Path.Combine(Path.GetDirectoryName(Location),"Travel");
+   if(!Directory.Exists(travel))travel=Path.Combine(Path.GetDirectoryName(typeof(BridgePlugin).Assembly.Location),"Travel");
+   var catalog=Library.Read(book,travel);
+   books.Add(key,(book,catalog));
+   book=null;
+   retryFiles.Loaded(key);
+   Log.LogInfo($"Action library ready {key} items={catalog.items.Length}");
+  }catch(Exception ex){Log.LogWarning("Skipping optional actions "+key+" / "+ex.Message);}
+  finally{if(book)book.Unload(true);}
+ }
+ void RebuildCatalogs(){
+  previousModels=packs.Count;
   var libraries=books.Select(x=>new KeyValuePair<string,Library>(x.Key,x.Value.catalog)).ToList();
   foreach(var source in packs){
    var embedded=Catalog(source).builtIn;

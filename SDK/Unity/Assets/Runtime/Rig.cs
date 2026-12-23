@@ -53,6 +53,7 @@ public sealed partial class Rig : IDisposable {
  internal OutfitGeometry.Baker GearJob;
  internal RoleMotion motion;
  internal UpperContactSolver contact;
+ internal CharacterDetail.Level Detail;
  internal float contactDance;
  public readonly GameObject Model;
  public readonly SkinnedMeshRenderer Skin;

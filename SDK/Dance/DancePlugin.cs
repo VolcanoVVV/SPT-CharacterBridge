@@ -42,10 +42,16 @@ public sealed partial class DancePlugin:BasePlugin,IPerformance {
  ConfigEntry<T> General<T>(string section,string key,T initial,string help)=>core.General(section,key,initial,help);
  ConfigEntry<T> General<T>(string section,string key,T initial,ConfigDescription desc)=>core.General(section,key,initial,desc);
  public override void Load(){
-  core=BridgePlugin.Workshop??throw new InvalidOperationException("CharacterBridge core unavailable");
-  if(core.stage!=null)throw new InvalidOperationException("Duplicate performance provider");
-  transition=General("动作镜头","视角过渡时长（秒）",.42f,new ConfigDescription("第一和第三人称之间的视角过渡。0 为立即切换。",new AcceptableValueRange<float>(0,1.2f)));
+  var host=BridgePlugin.Workshop??throw new InvalidOperationException("CharacterBridge core unavailable");
+  if(host.stage!=null)throw new InvalidOperationException("Duplicate performance provider");
   occlusionMask=LayerMask.GetMask("HighPolyCollider","LowPolyCollider","Terrain","Default");
+  actionFiles=new RoleDiscovery(message=>Log.LogInfo("Dance "+message),Library.IsKey);
+  host.RegisterPerformance(this,BindControls);
+  Log.LogInfo("Dance add-on ready");
+ }
+ internal void BindControls(WorkshopRuntime host){
+  core=host;
+  transition=General("动作镜头","视角过渡时长（秒）",.42f,new ConfigDescription("第一和第三人称之间的视角过渡。0 为立即切换。",new AcceptableValueRange<float>(0,1.2f)));
   SetupParty();SetupActionPreview();
   compatibleDances=General("动作","原版与兼容骨架",true,"允许本地玩家与角色预览使用动作库。支持标准人体骨架和兼容的独立蒙皮，停止时恢复原绑定。");
   danceKey=General("动作","切换舞步",new KeyboardShortcut(KeyCode.N),"长按打开动作转盘，滚轮换页，R 编辑，再选当前动作停止。");
@@ -55,14 +61,13 @@ public sealed partial class DancePlugin:BasePlugin,IPerformance {
   gazeMenu=General("动作视线","主界面舞蹈注视",true,"主界面及角色预览播放动作时看向镜头，受跳舞总开关控制。");
   gazeRaid=General("动作视线","战局舞蹈注视",true,"战局中播放动作时看向主相机，不改变角色移动方向。");
   gazeDance=General("动作视线","跳舞时看向摄像机",true,"主界面和战局跳舞时注视镜头的总开关。");
-  core.stage=this;
-  Log.LogInfo("Dance add-on ready");
  }
  public override bool Unload(){
   if(core==null||!ReferenceEquals(core.stage,this))return true;
   core.stage=null;
   try{Suspend();}
   finally{
+   ReleasePendingBook();
    foreach(var book in books.Values)if(book.bundle)book.bundle.Unload(false);
    books.Clear();catalogs.Clear();
   }
@@ -70,21 +75,26 @@ public sealed partial class DancePlugin:BasePlugin,IPerformance {
  }
  void IPerformance.Suspend()=>Suspend();
  void Suspend(){
+  actionFiles?.Suspend();
   StopRenderedView();ReleaseWheel(true);EndDance();ClearParty();
   wheelPress=default;blockedClick=false;lastView=null;
   DisposeActionPreview();DisposeBackground();SaveLayout();painter?.Dispose();painter=null;
   ActionBus.Step(false);ActionBus.Reset();
  }
  bool IPerformance.Active=>ActionBus.Active;
+ bool IPerformance.Sampling=>ActionBus.Active||ActionBus.HasPeers;
  bool IPerformance.Observing=>observing||returning;
  bool IPerformance.OwnsCursor=>ownsCursor;
  bool IPerformance.HideCarried=>hideCarried.Value;
  bool IPerformance.Gaze(bool preview)=>gazeDance.Value&&(preview?gazeMenu.Value:gazeRaid.Value);
  bool IPerformance.Showing(Player actor)=>(observing||returning)&&actor&&actor==dancer;
- bool IPerformance.Block()=>Block();
  bool IPerformance.Capture(List<ECommand> commands,float[] axes){
   try{return Block()||DanceCapture(commands,axes);}
-  catch(Exception e){EndDance();Note(e);return false;}
+  catch(Exception e){
+   try{ReleaseWheel(true);EndDance();}catch(Exception cleanup){Note(cleanup);}
+   Once("Dance input unavailable: "+e.Message);
+   return false;
+  }
  }
  void IPerformance.CancelInput(){ReleaseWheel(true);blockedClick=false;}
  void IPerformance.Focus(bool focused){

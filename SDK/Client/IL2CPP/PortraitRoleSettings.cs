@@ -90,6 +90,8 @@ internal sealed class PortraitRoleSettings
     internal void ApplyMotion(OverviewMotion motion)
     {
         motion.Cull = config.Cull;
+        motion.DistanceLod = config.Style.lod;
+        motion.Quality = config.Contacts;
         if (motion.Secondary is { } secondary)
         {
             secondary.CollisionQuality = config.Contacts;

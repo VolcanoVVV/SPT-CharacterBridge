@@ -15,7 +15,54 @@ internal static class OverviewMotionTests {
         if (!valid) throw new InvalidDataException(message);
     }
 
+    static void Distance(Profile p, AssetBundle bundle, RigAssets assets, List<SkinnedMeshRenderer> parts) {
+        using var rig = new Rig(p, assets.Prefab, new Matcher(p).Groups(parts).Single());
+        rig.SetPreview(true);
+        rig.Show();
+        using var motion = new OverviewMotion(rig, bundle, assets, 77) { DistanceLod = true };
+        const float dt = 1f / 120;
+        Check(motion.AdvanceDetail(100, dt) == dt && rig.Detail == CharacterDetail.Level.Full, "preview detail");
+        Check(CharacterDetail.PresentationDelta(true, .8f) == .05f &&
+            CharacterDetail.PresentationDelta(false, .8f) == .8f, "streaming delta");
+        rig.SetPreview(false);
+        foreach (int rate in new[] { 30, 60, 120 }) {
+            float step = 1f / rate, elapsed = 0;
+            int updates = 0;
+            motion.AdvanceDetail(0, step);
+            for (int frame = 0; frame < rate; ++frame) {
+                float sample = motion.AdvanceDetail(frame == 0 ? 12 : 11, step);
+                if (sample > 0) { updates++; elapsed += sample; }
+                rig.UpdatePose();
+                motion.Tick(step);
+            }
+            Check(updates == 30 && Mathf.Abs(elapsed - 1) < .00001f && rig.Detail == CharacterDetail.Level.Medium,
+                "medium detail cadence or hysteresis");
+            Check(motion.AdvanceDetail(28, step) == 0 && motion.Far, "far transition");
+            rig.UpdatePose();
+            motion.Tick(step);
+            Check(motion.AdvanceDetail(25, step) == 0 && motion.Far, "far hysteresis");
+            motion.AdvanceDetail(23, step);
+            Check(!motion.Far && rig.Detail == CharacterDetail.Level.Medium, "far wake");
+            rig.UpdatePose();
+            motion.Tick(step);
+            Check(motion.AdvanceDetail(9, step) == step && rig.Detail == CharacterDetail.Level.Full, "full recovery");
+        }
+        var camera = new GameObject("LOD test").AddComponent<Camera>();
+        try {
+            camera.enabled = false;
+            camera.fieldOfView = 60;
+            float normal = CharacterDetail.Distance(camera, Vector3.forward * 30);
+            camera.fieldOfView = 15;
+            float zoom = CharacterDetail.Distance(camera, Vector3.forward * 30);
+            Check(normal > 28 && zoom < 10, "zoom protection");
+        } finally { UnityEngine.Object.DestroyImmediate(camera.gameObject); }
+        motion.DistanceLod = false;
+        Check(motion.AdvanceDetail(100, dt) == dt && !motion.Far, "distance option off");
+        Debug.Log("DETAIL PASS " + p.id + " medium=30 far=sleep wake zoom preview override");
+    }
+
     internal static void Run(Profile p, AssetBundle bundle, RigAssets assets, List<SkinnedMeshRenderer> parts) {
+        Distance(p, bundle, assets, parts);
 #if CB_DANCE_TEST
         PlaybackTests.Run(p, bundle, assets, parts);
 #endif

@@ -70,6 +70,7 @@ internal static class PlaybackTests {
             var bones = rig.Skin.bones.Where(b => move.data.bone.Contains(b.name)).ToArray();
             Require(bones.Length > 0 && animation.Presentation.Supports(move.id), "unbound track");
             float peak = 0, expression = 0;
+            int faceFrame = 0, channel = -1;
             int channels = rig.Skin.sharedMesh.blendShapeCount;
             const float dt = 1f / 60;
             for (int frame = -1; frame <= 60; frame++) {
@@ -77,13 +78,32 @@ internal static class PlaybackTests {
                 var prior = bones.Select(b => b.localRotation).ToArray();
                 animation.Animate(dt, false, false, move.id, frame * dt, 0, 0, true);
                 Require(animation.Presentation.BodyAction == (frame >= 0), "lead-in or action");
-                for (int i = 0; i < channels; ++i)
-                    expression = Mathf.Max(expression, rig.Skin.GetBlendShapeWeight(i));
+                for (int i = 0; i < channels; ++i) {
+                    float value = rig.Skin.GetBlendShapeWeight(i);
+                    if (frame >= 12 && value > expression) { expression = value; channel = i; faceFrame = frame; }
+                }
                 for (int i = 0; i < bones.Length; ++i)
                     peak = Mathf.Max(peak, Quaternion.Angle(prior[i], bones[i].localRotation));
             }
             if (requireCommon) Require(expression > .001f, "no expression weights");
             Require(peak > 1f, "no visible rotation");
+            if (requireCommon) {
+                var policy = new FacePose(rig.Skin.sharedMesh, p.art.role?.performance) { selected = true };
+                animation.Presentation.Face = policy;
+                float SampleFace(FacePose.Policy mode, float gain) {
+                    policy.mode = mode;
+                    policy.animation = gain;
+                    rig.UpdatePose();
+                    animation.Animate(dt, false, false, move.id, faceFrame * dt, 0, 0, true);
+                    return rig.Skin.GetBlendShapeWeight(channel);
+                }
+                float manual = SampleFace(FacePose.Policy.DefaultOnly, 1);
+                float full = SampleFace(FacePose.Policy.AnimationOnly, 0);
+                float mixed = SampleFace(FacePose.Policy.Blend, .25f);
+                Require(Mathf.Abs(full-expression) < .01f && Mathf.Abs(manual) < .01f &&
+                    Mathf.Abs(mixed - .25f * full) < .01f, $"face mix manual={manual} full={full} quarter={mixed}");
+                animation.Presentation.Face = null;
+            }
             for (int i = 0; i < 15; i++) {
                 rig.UpdatePose();
                 animation.Animate(dt, false, false, 0, 0, null, 0, false);

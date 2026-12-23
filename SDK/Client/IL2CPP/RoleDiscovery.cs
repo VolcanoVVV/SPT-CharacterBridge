@@ -19,6 +19,8 @@ internal sealed class RoleDiscovery
     }
 
     private readonly Action<string> log;
+    private readonly Func<string, bool> accepts;
+    internal int Revision { get; private set; }
     private Dictionary<string, Result> known = new(StringComparer.Ordinal);
     private Task<Dictionary<string, Result>> pending;
     private CancellationTokenSource cancel;
@@ -26,7 +28,11 @@ internal sealed class RoleDiscovery
     private long due;
     private bool failed;
 
-    internal RoleDiscovery(Action<string> log) => this.log = log;
+    internal RoleDiscovery(Action<string> log, Func<string, bool> accepts = null)
+    {
+        this.log = log;
+        this.accepts = accepts ?? RoleKey;
+    }
 
     internal bool HasVerified { get; private set; }
     internal Dictionary<string, Result>.Enumerator Entries() => known.GetEnumerator();
@@ -58,16 +64,19 @@ internal sealed class RoleDiscovery
             {
                 var next = pending.GetAwaiter().GetResult();
                 bool ready = false;
+                bool changed = failed || next.Count != known.Count;
                 foreach (var (key, entry) in next)
                 {
                     ready |= entry.Ready;
                     if (known.TryGetValue(key, out var previous) && previous == entry) continue;
+                    changed = true;
                     log(entry.Ready
                         ? $"Verified {key} CRC={entry.File.Crc:X8} bytes={entry.File.Length}"
                         : $"Skipped {key}: {entry.Problem}");
                 }
                 foreach (var key in known.Keys)
                     if (!next.ContainsKey(key)) log($"Removed from manifest: {key}");
+                if (changed) ++Revision;
                 known = next;
                 HasVerified = ready;
                 failed = false;
@@ -111,7 +120,7 @@ internal sealed class RoleDiscovery
         cancel = new CancellationTokenSource();
         var token = cancel.Token;
         var previous = known;
-        pending = Task.Run(() => Scan(previous, token), token);
+        pending = Task.Run(() => Scan(previous, token, accepts), token);
     }
 
     private void Fail(Exception error)
@@ -133,18 +142,20 @@ internal sealed class RoleDiscovery
             pending = null;
             cancel = null;
         }
+        ++Revision;
         known = new(StringComparer.Ordinal);
         countdown = 0;
         due = 0;
     }
 
-    internal static Dictionary<string, Result> Scan(Dictionary<string, Result> previous, CancellationToken token)
+    internal static Dictionary<string, Result> Scan(Dictionary<string, Result> previous, CancellationToken token,
+        Func<string, bool> accepts = null)
     {
         var next = new Dictionary<string, Result>(StringComparer.Ordinal);
         foreach (var row in SptContent.Index.Rows())
         {
             token.ThrowIfCancellationRequested();
-            if (!RoleKey(row.Key)) continue;
+            if (!(accepts ?? RoleKey)(row.Key)) continue;
             try
             {
                 var file = new FileInfo(row.Path());

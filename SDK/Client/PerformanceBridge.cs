@@ -8,12 +8,12 @@ namespace CharacterBridge {
 // Only the client owns the EFT hooks and render order. An absent provider is a no-op.
 internal interface IPerformance {
  bool Active {get;}
+ bool Sampling {get;}
  bool Observing {get;}
  bool OwnsCursor {get;}
  bool HideCarried {get;}
  bool Gaze(bool preview);
  bool Showing(Player actor);
- bool Block();
  bool Capture(List<ECommand> commands,float[] axes);
  void CancelInput();
  void Focus(bool focused);
@@ -81,6 +81,15 @@ internal sealed partial class WorkshopRuntime {
  }
  internal void ReleaseActions(CharacterModel pack){
   if(pack!=null&&Models.Remove(pack))stage?.Forget(pack);
+ }
+ internal void RegisterPerformance(IPerformance provider,System.Action<WorkshopRuntime> bind){
+  if(provider==null||stage!=null)throw new System.InvalidOperationException("Invalid performance registration");
+  bool save=Config.SaveOnConfigSet;
+  try{
+   Config.SaveOnConfigSet=false;
+   bind(this);
+  }finally{Config.SaveOnConfigSet=save;}
+  stage=provider;
  }
  internal IPerformance stage;
  internal readonly List<RolePose> targets=new();

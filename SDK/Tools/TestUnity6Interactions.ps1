@@ -195,6 +195,7 @@ try {
                     "WORKSHOP FIT PASS $id"
                     "WORKSHOP FIRST CAMERA PASS $id"
                     "PORTRAIT SCISSOR PASS $id"
+                    "DETAIL PASS $id "
                     if ($WithDance) { "PLAYBACK PASS $id " }
                     "WORKSHOP MOTION PASS $id"
                     "PORTRAIT EYES PASS $id"

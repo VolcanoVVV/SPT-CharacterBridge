@@ -104,6 +104,7 @@ static class Tests
         typeof(BepInEx.Paths).GetProperty("ConfigPath", flags).SetValue(null, dir.FullName);
         typeof(BepInEx.Paths).GetProperty("BepInExConfigPath", flags).SetValue(null, Path.Combine(dir.FullName, "BepInEx.cfg"));
         Discover(core);
+        WorkshopParity.Migration(dir.FullName);
         CheckJournal(dir.FullName);
         CheckBatch();
         OverviewTests.Run();
@@ -706,6 +707,6 @@ static class Tests
         Check(GC.GetAllocatedBytesForCurrentThread() == before, "sampling allocations");
         Check(!sample.Record(now), "bounded capture");
         string result = sample.Report();
-        Check(result.Contains("mean=300.500 ms P50=300.000 P95=570.000 P99=594.000 max=600.000"), result);
+        Check(result.Contains("mean=300.500 ms P50=300.000 P95=570.000 P99=594.000 max=600.000 low1=1.67 fps"), result);
     }
 }

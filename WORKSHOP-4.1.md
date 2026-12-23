@@ -6,7 +6,7 @@
 
 - **菜单** 98 条，能定位到菜单执行路径。**条件** 261 条，需要对应材质、装备、表情、动作或动态骨等输入。这两类均未逐项实机验收。
 - **场景** 54 条，当前菜单没有相应输入或维持预览专用策略。保留绑定不代表已在战局生效。
-- **待接** 0 条。**历史** 9 条，旧配置留存项，须查证迁移或停用情况。**暂缓** 2 条，Fika 不在本轮。
+- **待接** 0 条。**历史** 9 条，旧配置留存项，其中 8 项使用旧名称迁移，另 1 项在 4.1-legacy 中已无同名绑定。**暂缓** 2 条，Fika 不在本轮。
 - 134 个启动时通用绑定由 [WorkshopParity.cs](SDK/Tests/IL2CPP/WorkshopParity.cs) 检查。其余项包含窗口首次创建时注册的参数、角色动态参数、启用开关和待处理项。该测试只检查注册。控件的联动和渲染结果另见[验证步骤](VERIFY.md)。
 - 代码入口按 [Client](SDK/Client)、[IL2CPP](SDK/Client/IL2CPP)、[Diagnostics](SDK/Client/Diagnostics) 和 [Runtime](SDK/Unity/Assets/Runtime) 下的文件名或类型标识。表中提到 4.1 的入口仅供追溯。
 
@@ -22,6 +22,10 @@
 | P5.7 | 0 | 动作开关、预览、音频、镜头、注视、装备隐藏、两名角色的表情模式与混合、手臂避让，需要可选动作模块 |
 
 P5.7 的 19 项随 Dance 加载和角色能力注册。远端距离衰减已有音频消费者和曲线测试，本地独舞距离恒为零，等待联机后实测多人距离。外部插件适配见 [Compatibility](SDK/Client/Compatibility/README.md)。
+
+## P5.8 复核范围
+
+表中 98 个菜单键、261 个条件键和 54 个场景键合计 413 项。数字表示源码已经接入的选项范围。按键注册、离线行为和实机表现分别验收。旧版菜单或装备插件提供的额外入口等待 5.0 版本，当前只通过兼容目录接入。旧配置的五个描边键按角色标签迁移，佩丽卡三个键依赖角色包的 legacySection 声明。已有新键时优先使用新键。
 
 ## 回归
 
@@ -52,7 +56,7 @@ P5.7 的 19 项随 Dance 加载和角色能力注册。远端距离衰减已有�
 | 动作 | `眨眼回弹` | 菜单 | PortraitConfiguration → OverviewGaze.Step → recoil |
 | 动作仓库 | `白模缩略图`、`悬停预览` | 条件 | LibraryPreview.UpdateActionPreview → ActionPreview.Step / Capture，需编辑模式和预览资源 |
 | 动作镜头 | `第三人称舞蹈沿用游戏镜头`、`视角过渡时长（秒）`、`跳舞朝向` | 条件 | DanceSession.DanceTick / StageDanceView → DanceOrbit.Stage，BridgeDriver 在帧尾还原 |
-| 动作视线 | `跟随速度`、`开始转头的夹角（度）`、`启用镜头注视`、`所有场景看向摄像机`、`头部跟随强度`、`眼球跟随强度`、`主界面待机注视`、`最大转头角度（度）` | 菜单 | PortraitConfiguration.Gaze → OverviewGaze.Step / Observed，限预览待机 |
+| 动作视线 | `跟随速度`、`开始转头的夹角（度）`、`启用镜头注视`、`所有场景看向摄像机`、`头部跟随强度`、`眼球跟随强度`、`主界面待机注视`、`最大转头角度（度）` | 菜单 | PortraitConfiguration.Gaze → OverviewGaze.Step / Observed，含预览待机、全场景和可选动作策略 |
 | 动作视线 | `佩丽卡眼神微动强度` | 历史 | V8 legacySection → Role.Perlica.motion → OverviewMotion.EyeMotion |
 | 动作视线 | `跳舞时看向摄像机`、`战局舞蹈注视`、`主界面舞蹈注视` | 条件 | IPerformance.Gaze → OverviewMotion.Animate → OverviewGaze.Step，受总注视策略控制 |
 | 动作音频 | `静音距离 (米)`、`开始衰减距离 (米)`、`音量 (%)` | 条件 | PartyTick → Sound → DanceTime.Gain / LoopVoice.Sync，距离衰减需要远端动作输入 |
@@ -72,12 +76,12 @@ P5.7 的 19 项随 Dance 加载和角色能力注册。远端距离衰减已有�
 | 身体适配 | `模式` | 场景 | PlayerSizing.TickBody / RenderLift，完整身体需本地碰撞区、头部、武器及位移控制器通过检查 |
 | 室内与夜间 | `暗部反射`、`暗处曝光`、`暗处最低可见度`、`灯光倍率` | 场景 | WorldEnvironment 与 PortraitStyle → BindWeather，需兼容材质，冬季降雪按表面积累 |
 | 外轮廓 | `发束与折线`、`混合强度`、`宽度`、`色块分界`、`受光淡化`、`线条抗锯齿`、`颜色`、`颜色模式`、`折线宽度` | 菜单 | PortraitConfiguration → PortraitStyle.Apply → Portrait，依赖材质通道 |
-| 渲染 | `安魂曲描边宽度`、`枫糖描边宽度`、`乌拉拉描边宽度`、`星姐描边宽度`、`伊冯描边宽度` | 历史 | 旧名称参数，需核对目标角色包与 WorkshopMigration |
+| 渲染 | `安魂曲描边宽度`、`枫糖描边宽度`、`乌拉拉描边宽度`、`星姐描边宽度`、`伊冯描边宽度` | 历史 | RoleBindings.Migrate → Outline.<角色 ID>.width，要求标签匹配且角色声明 outline |
 | 渲染 | `佩丽卡虹膜凹陷`、`佩丽卡金瞳纵深` | 历史 | V8 legacySection → Role.Perlica.iris / pupil → Portrait.SetControl |
 | 渲染 | `分材质描边宽度`、`角色自阴影`、`近景描边倍率`、`刘海透眼强度`、`刘海阴影清晰度`、`描边渐细起点`、`描边渐细终点`、`描边随距离变化`、`远景描边倍率`、`自阴影精度`、`自阴影柔和度` | 菜单 | PortraitConfiguration → PortraitStyle.Apply → Portrait，依赖材质通道 |
 | 渲染 | `平滑眼镜镜片` | 条件 | OverviewLenses.SubmitLenses → LensPass.Stage / Submit / End，限延迟渲染及匹配材质 |
 | 渲染 | `雨滴随风偏转`、`雨滴随移动偏转` | 场景 | WorldEnvironment.Refresh → PreviewStage.EnvironmentStep → RainMotion，输入为降雨风速和玩家位置变化 |
-| 优化 | `角色距离分级` | 场景 | PortraitStyle.lod，菜单保留全精度 |
+| 优化 | `角色距离分级` | 场景 | PortraitStyle.lod → Portrait.DistanceLod 与 OverviewMotion.AdvanceDetail，控制次级物理、接触和装备更新，菜单与本人保留全精度 |
 | 优化 | `角色碰撞精度` | 条件 | PortraitRoleSettings.ApplyMotion → SecondaryMotion.CollisionQuality / WorkshopFit |
 | 优化 | `局部合成` | 菜单 | OverviewRuntime.Before → Batch.LocalComposite → PortraitInput，需共享合成 |
 | 优化 | `暂停不可见模型的二次运动` | 场景 | OverviewMotion.Tick 对 rig.Preview 保持物理更新 |

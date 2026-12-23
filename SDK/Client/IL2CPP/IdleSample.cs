@@ -29,6 +29,11 @@ internal sealed class IdleSample
         double Percentile(int p) => Milliseconds(intervals[(Capacity * p + 99) / 100 - 1]);
         long sum = 0;
         foreach (long ticks in intervals) sum += ticks;
-        return FormattableString.Invariant($"P2 LateUpdate n={Capacity} mean={Milliseconds(sum) / Capacity:F3} ms P50={Percentile(50):F3} P95={Percentile(95):F3} P99={Percentile(99):F3} max={Milliseconds(intervals[^1]):F3}");
+        // 1% low is the reciprocal of the mean duration of the slowest six frames.
+        const int slow = Capacity / 100;
+        long tail = 0;
+        for (int i = Capacity - slow; i < Capacity; ++i) tail += intervals[i];
+        double low = tail > 0 ? slow * (double)Stopwatch.Frequency / tail : 0;
+        return FormattableString.Invariant($"P2 LateUpdate n={Capacity} mean={Milliseconds(sum) / Capacity:F3} ms P50={Percentile(50):F3} P95={Percentile(95):F3} P99={Percentile(99):F3} max={Milliseconds(intervals[^1]):F3} low1={low:F2} fps");
     }
 }

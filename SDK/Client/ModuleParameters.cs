@@ -29,19 +29,7 @@ public sealed partial class Plugin {
   readonly List<(string id,ConfigEntry<float> entry)> moduleSlots=new List<(string,ConfigEntry<float>)>();
   RoleModule module;
 
-  static string Previous(string path,string section,string key){
-   if(!File.Exists(path))return null;
-   bool active=false;
-   foreach(string line in File.ReadLines(path)){
-    var x=line.Trim();
-    if(x.Length==0||x[0]=='#')continue;
-    if(x[0]=='['){active=x=="["+section+"]";continue;}
-    int cut=x.IndexOf('=');
-    if(active&&cut>0&&x.Substring(0,cut).Trim()==key)return x.Substring(cut+1).Trim();
-   }
-   return null;
-  }
-  void BindModule(ConfigFile cfg,string id,string title){
+  void BindModule(ConfigFile cfg,string id,string title,PreviousSettings previous){
    module=RoleModule.Find(id);
    if(module==null)return;
    try{
@@ -70,8 +58,8 @@ public sealed partial class Plugin {
     int order=-70;
     foreach(var s in doc.controls){
      string old=null;
-     if(s.legacyFile!=null&&Previous(cfg.ConfigFilePath,section,s.id)==null)
-      old=Previous(Path.Combine(Path.GetDirectoryName(cfg.ConfigFilePath),s.legacyFile),s.legacySection,s.legacyKey);
+     if(s.legacyFile!=null&&previous.Read(cfg.ConfigFilePath,section,s.id)==null)
+      old=previous.Read(Path.Combine(Path.GetDirectoryName(cfg.ConfigFilePath),s.legacyFile),s.legacySection,s.legacyKey);
      var attr=new ConfigurationManagerAttributes{Category=title,DispName=s.group+"●"+s.name,Order=order--,ShowRangeAsPercent=s.percent};
      var e=cfg.Bind(section,s.id,s.value,new ConfigDescription(s.description??s.name,new AcceptableValueRange<float>(s.min,s.max),attr));
      if(float.TryParse(old,NumberStyles.Float,CultureInfo.InvariantCulture,out float v)&&v>=s.min&&v<=s.max)e.Value=v;

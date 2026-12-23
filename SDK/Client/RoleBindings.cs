@@ -72,7 +72,8 @@ public sealed partial class Plugin {
 #endif
     return entry;
    }
-   BindModule(cfg,id,title);
+   var previous=new PreviousSettings();
+   BindModule(cfg,id,title,previous);
    performance=role.performance;
    if(performance!=null){
     stage=new ConfigEntry<float>[performance.sliders.Length];
@@ -105,11 +106,8 @@ public sealed partial class Plugin {
    }
    float Migrate(string section,string key,string oldSection,string oldKey,float initial,float min,float max){
     if(string.IsNullOrEmpty(oldSection))return initial;
-    try{
-     return WorkshopMigration.Value(Previous(cfg.ConfigFilePath,section,key),
-      Previous(cfg.ConfigFilePath,oldSection,oldKey),initial,min,max);
-    }catch(System.IO.IOException){return initial;}
-     catch(UnauthorizedAccessException){return initial;}
+    var current=previous.Read(cfg.ConfigFilePath,section,key);
+    return current==null?WorkshopMigration.Value(null,previous.Read(cfg.ConfigFilePath,oldSection,oldKey),initial,min,max):initial;
    }
    var line=role.outline;
    if(line!=null){
