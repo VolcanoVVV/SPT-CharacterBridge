@@ -60,7 +60,7 @@ internal sealed partial class WorkshopRuntime
     {
         const string section = "装备适配";
         looseWearables = Config.Bind(section, "识别独立腰腿挂件", true, "匹配角色骨盆和腿部的小型独立挂件。");
-        autoFit = Config.Bind(section, "自动适配穿戴装备", true, "按展示骨架调整角色预览穿戴物。关闭后恢复原骨骼。");
+        autoFit = Config.Bind(section, "自动适配穿戴装备", true, "按展示骨架调整角色穿戴物。关闭后恢复原骨骼。");
         stack = Config.Bind(section, "胸挂叠穿留量", false, "有可见的护甲时，为外层胸挂留出空间。");
         ConfigEntry<float> Slider(string group, string key, string help, float min, float max) =>
             Config.Bind(group, key, 1f, new ConfigDescription(help, new AcceptableValueRange<float>(min, max)));
@@ -69,8 +69,8 @@ internal sealed partial class WorkshopRuntime
         height = Axis("上下高度");
         depth = Axis("前后厚度");
         surface = Slider(section, "躯干轮廓修正", "按角色静止网格调整装备轮廓。", 0, 1);
-        handHeight = Slider("动作", "手部高度适配", "角色预览按肩线、臂长和可达范围调整双手与手持物。", 0, 1.5f);
-        gunScale = Slider("动作", "第三人称枪模缩放", "按臂展缩放预览手持枪械。", 0, ArmSize.MaxStrength);
+        handHeight = Slider("动作", "手部高度适配", "按肩线、臂长和可达范围调整双手与手持物。", 0, 1.5f);
+        gunScale = Slider("动作", "第三人称枪模缩放", "按臂展缩放第三人称和预览的手持枪械。", 0, ArmSize.MaxStrength);
     }
 
     void RegisterTuning(string id, string label)
@@ -78,11 +78,14 @@ internal sealed partial class WorkshopRuntime
         if (!tuning.ContainsKey(id)) tuning.Add(id, new Tuning(Config, id, label, Schedule));
     }
 
-    internal PreviewStage.IEquipment Fit(Rig rig, Portrait effect, Material[] templates)
+    internal HandValues Hands(string id) => tuning.TryGetValue(id, out var values) ? values.hands : null;
+
+    internal PreviewStage.IEquipment Fit(Rig rig, Portrait effect, Material[] templates, Player actor = null)
     {
-        var view = Previews.FindView(rig.Drivers[0]);
-        if (!view || !view.PlayerBody || !tuning.TryGetValue(rig.P.id, out var values)) return null;
-        var result = new Equipment(this, rig, view, values);
+        var view = rig.Preview ? Previews.FindView(rig.Drivers[0]) : null;
+        if (rig.Preview ? !view || !view.PlayerBody : !actor || !actor.PlayerBody) return null;
+        if (!tuning.TryGetValue(rig.P.id, out var values)) return null;
+        var result = new Equipment(this, rig, view, values, actor);
         result.effect = effect;
         rig.GearPortrait = effect;
         try { result.look = GearPass.Look.From(templates); }
@@ -124,35 +127,39 @@ internal sealed partial class WorkshopRuntime
         int lastCount = -1;
         Transform held, heldParent;
         int mask;
+        int SelectedMask => rig.Preview || actor && actor.IsYourPlayer ? owner.mask : 0;
         bool failed, layered;
         float reportedScale = -1;
         bool gripFailed;
         long next;
 
-        internal Equipment(WorkshopRuntime owner, Rig rig, PlayerModelView view, Tuning values)
+        internal Equipment(WorkshopRuntime owner, Rig rig, PlayerModelView view, Tuning values, Player actor)
         {
             this.owner = owner;
             this.rig = rig;
             this.view = view;
             this.values = values;
-            Body = view.PlayerBody;
+            this.actor = actor;
+            Body = actor ? actor.PlayerBody : view.PlayerBody;
         }
 
         public void Pose(float dt)
         {
-            if (!view || !Body || view.PlayerBody != Body)
+            if (!ValidOwner || !External || !rig.Showing)
             {
+                walk = default;
+                rig.WalkWeight = 0;
                 if (fit != null) Reset();
                 held = null;
-                rig.UpdatePose();
+                if (rig.Showing) rig.UpdatePose();
                 return;
             }
             try
             {
-                held = FindHeld();
-                heldParent = held ? held.parent : null;
-                if (held)
+                if (!rig.Preview) PlayerPose(dt);
+                else if ((held = FindHeld()) != null)
                 {
+                    heldParent = held.parent;
                     int type = WeaponType();
                     weaponType = type;
                     var mode = type == PlayerModelLoader.MELEE_WEAPON ? HoldMotion.Melee :
@@ -189,7 +196,7 @@ internal sealed partial class WorkshopRuntime
                     fit = new WearableFit(rig, adjustment, owner.surface.Value, values.equipment, 0);
                     strengthAtBind = owner.surface.Value;
                 }
-                if (Environment.TickCount64 >= next || owner.mask != mask || owner.stack.Value != layered ||
+                if (Environment.TickCount64 >= next || SelectedMask != mask || owner.stack.Value != layered ||
                     previousHand != held || loose != owner.looseWearables.Value || dressing != owner.autoFit.Value) Refresh();
                 foreach (var binding in bindings.Values) binding.Update();
                 ApplySurface();
@@ -256,10 +263,30 @@ internal sealed partial class WorkshopRuntime
             foreach (var item in root.GetComponentsInChildren<Renderer>(true)) Collect(item, bone, zone);
         }
 
+        void Skip(Renderer renderer)
+        {
+            if (!renderer || renderer == rig.Skin || renderer.isPartOfStaticBatch ||
+                Array.IndexOf(rig.Drivers, renderer) >= 0 || fit.Owns(renderer.transform) ||
+                GearVisibility.Held(renderer.transform, held)) return;
+            var typed = MeshRendererOf(renderer);
+            if (!typed || typed is SkinnedMeshRenderer skin && skin.sharedMesh &&
+                skin.sharedMesh.name == rig.P.firstPerson) return;
+            excluded.Add(typed.transform);
+            ignored.Add(typed);
+        }
+
+        void SkipRoot(Transform root)
+        {
+            if (!root || root == rig.Anchor || rig.Anchor.IsChildOf(root) ||
+                fit.AnchorFor(root) == root || GearVisibility.Held(root, held)) return;
+            excluded.Add(root);
+            foreach (var renderer in root.GetComponentsInChildren<Renderer>(true)) Skip(renderer);
+        }
+
         void Refresh()
         {
             next = Environment.TickCount64 + 850;
-            mask = owner.mask;
+            mask = SelectedMask;
             layered = owner.stack.Value;
             requested.Clear();
             SnapshotWeapons();
@@ -296,8 +323,9 @@ internal sealed partial class WorkshopRuntime
                     }
                     if ((mask & bit) != 0)
                     {
-                        if (slot.Renderers is { } off) foreach (var item in off) if (item) excluded.Add(item.transform);
-                        if (slot.Dresses is { } clothing) foreach (var dress in clothing) if (dress) excluded.Add(dress.transform);
+                        if (slot.Renderers is { } off) foreach (var item in off) Skip(item);
+                        if (slot.Model) SkipRoot(slot.Model.transform);
+                        if (slot.Dresses is { } clothing) foreach (var dress in clothing) if (dress) SkipRoot(dress.transform);
                     }
                     continue;
                 }
@@ -316,6 +344,7 @@ internal sealed partial class WorkshopRuntime
                 if (slot.Dresses is { } dresses) foreach (var dress in dresses) if (dress) CollectRoot(dress.transform, bone, zone);
             }
             InspectAttachments();
+            foreach (var item in ignored) requested.Remove(item);
             foreach (var (renderer, binding) in bindings)
                 if (!requested.TryGetValue(renderer, out var target) || !binding.Matches(renderer, target.bone, target.zone))
                 {
@@ -347,8 +376,19 @@ internal sealed partial class WorkshopRuntime
 
         public void Before(Camera camera)
         {
-            if (!view || !Body || view.PlayerBody != Body) return;
-            if (held && !gripFailed)
+            if (!ValidOwner || !External) return;
+            if (rig.Skin.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly) return;
+            if (!rig.Preview && !gripFailed)
+            {
+                try { DrawPlayer(camera); }
+                catch (Exception e)
+                {
+                    Restore();
+                    owner.log("Player item draw fallback: " + e.Message);
+                    gripFailed = true;
+                }
+            }
+            else if (rig.Preview && held && !gripFailed)
             {
                 try
                 {
@@ -377,6 +417,8 @@ internal sealed partial class WorkshopRuntime
 
         public void After(Camera camera)
         {
+            magazine.After(camera);
+            auxiliary.After(camera);
             offset.After(camera);
             extras.Restore(camera);
             foreach (var entry in carried) entry.visual.Restore(camera);
@@ -385,6 +427,8 @@ internal sealed partial class WorkshopRuntime
 
         public void Restore()
         {
+            magazine.Restore();
+            auxiliary.Restore();
             offset.Restore();
             extras.Restore();
             foreach (var entry in carried) entry.visual.Restore();
@@ -393,6 +437,7 @@ internal sealed partial class WorkshopRuntime
 
         internal void Reset()
         {
+            Restore();
             DropCarried();
             armRoom = rig.GearDamping = 0;
             rig.GearJob = null;

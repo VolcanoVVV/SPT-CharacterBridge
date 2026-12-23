@@ -5,9 +5,9 @@
 ## 判读
 
 - **菜单** 98 条，能定位到菜单执行路径。**条件** 242 条，需要对应材质、装备、表情、动作或动态骨等输入。这两类均未逐项实机验收。
-- **场景** 43 条，当前菜单没有相应输入或维持预览专用策略。保留绑定不代表已在战局生效。
-- **待接** 30 条，仍缺宿主、模块或信号。**历史** 9 条，旧配置留存项，须查证迁移或停用情况。**暂缓** 2 条，Fika 不在本轮。
-- 123 个启动时通用绑定由 [WorkshopParity.cs](SDK/Tests/IL2CPP/WorkshopParity.cs) 检查。其余项包含窗口首次创建时注册的参数、角色动态参数、启用开关和待处理项。该测试只检查注册。控件的联动和渲染结果另见[验证步骤](VERIFY.md)。
+- **场景** 46 条，当前菜单没有相应输入或维持预览专用策略。保留绑定不代表已在战局生效。
+- **待接** 27 条，仍缺宿主、模块或信号。**历史** 9 条，旧配置留存项，须查证迁移或停用情况。**暂缓** 2 条，Fika 不在本轮。
+- 126 个启动时通用绑定由 [WorkshopParity.cs](SDK/Tests/IL2CPP/WorkshopParity.cs) 检查。其余项包含窗口首次创建时注册的参数、角色动态参数、启用开关和待处理项。该测试只检查注册。控件的联动和渲染结果另见[验证步骤](VERIFY.md)。
 - 代码入口按 [Client](SDK/Client)、[IL2CPP](SDK/Client/IL2CPP)、[Diagnostics](SDK/Client/Diagnostics) 和 [Runtime](SDK/Unity/Assets/Runtime) 下的文件名或类型标识。表中提到 4.1 的入口仅供追溯。
 
 ## P5.2 分工与复核
@@ -16,12 +16,12 @@
 
 | 负责阶段 | 待接键数 | 验证条件 |
 | --- | ---: | --- |
-| P5.4 | 3 | 第一人称手臂倍率、双脚地形和身体模式，需要真实玩家与独立的恢复检查 |
+| P5.4 | 0 | 手臂倍率、双脚地形和身体模式已接入，游戏验收范围见 VERIFY.md |
 | P5.5 | 3 | 夜视热成像、风向与移动对雨滴的影响，需要游戏画面及天气输入 |
 | P5.6 | 5 | 台词、游戏语音、离线按键、幅度及灵敏度，需要实际音频来源和释放检查 |
 | P5.7 | 19 | 动作开关、预览、音频、镜头、注视、装备隐藏、两名角色的表情模式与混合、手臂避让，需要可选动作模块 |
 
-这 30 项在对应运行时可用时绑定。不要用没有消费者的控件代替功能。外部插件适配见 [Compatibility](SDK/Client/Compatibility/README.md)。
+这 27 项在对应运行时可用时绑定。不要用没有消费者的控件代替功能。外部插件适配见 [Compatibility](SDK/Client/Compatibility/README.md)。
 
 ## 回归
 
@@ -42,13 +42,13 @@
 | 分组 | 键 | 状态 | 生效入口或缺口 |
 | --- | --- | --- | --- |
 | 场景切换 | `多光源响应`、`过渡时间`、`兼容旧角色`、`三场景光照`、`屋顶遮光` | 场景 | PortraitConfiguration → PortraitStyle.Apply → Portrait，需实际场景采样或兼容材质 |
-| 动作 | `第三人称枪模缩放` | 菜单 | WorkshopFit.Pose → WeaponType / FindHeld → PreviewGrip → UpdateInteraction，背负走 WorkshopCarry |
-| 动作 | `第一人称手臂放大` | 待接 | 4.1 PresentationLayer → armScale，缺少第一人称宿主 |
+| 动作 | `第三人称枪模缩放` | 菜单 | WorkshopFit.Pose → WeaponType / FindHeld → PreviewGrip → UpdateInteraction，战局通过 PlayerHands，背负走 WorkshopCarry |
+| 动作 | `第一人称手臂放大` | 场景 | PreviewStage → HandBindings → ArmSkin.Set，要求本机第一人称手部 |
 | 动作 | `发丝迎风` | 条件 | PortraitRoleSettings.ApplyMotion → SecondaryMotion.HairDrag，需有动态骨与运动输入 |
 | 动作 | `切换舞步`、`原版与兼容骨架` | 待接 | 动作播放、动作选择与兼容骨架 |
 | 动作 | `身体惯性` | 条件 | PortraitRoleSettings.ApplyMotion → SecondaryMotion.BodyGain，需有动态骨与运动输入 |
-| 动作 | `手部高度适配` | 菜单 | WorkshopFit.Pose → Rig.UpdateInteraction / UpdateRelaxedPose |
-| 动作 | `双脚地形适配` | 待接 | 4.1 PresentationLayer → terrainFeet，缺少场景地形输入 |
+| 动作 | `手部高度适配` | 菜单 | WorkshopFit.Pose / PlayerHands.PlayerPose → Rig.UpdateInteraction / UpdateRelaxedPose |
+| 动作 | `双脚地形适配` | 场景 | OverviewMotion.Plant → Presentation.PlantFeet，要求地面探测和可见模型 |
 | 动作 | `眨眼回弹` | 菜单 | PortraitConfiguration → OverviewGaze.Step → recoil |
 | 动作仓库 | `白模缩略图`、`悬停预览` | 待接 | 舞蹈与可选动作模块，未接入 IL2CPP |
 | 动作镜头 | `第三人称舞蹈沿用游戏镜头`、`视角过渡时长（秒）`、`跳舞朝向` | 待接 | 舞蹈与可选动作模块，未接入 IL2CPP |
@@ -69,7 +69,7 @@
 | 界面 | `切换板块保留搜索` | 菜单 | StudioPanel.keepSearch → SelectPage |
 | 联机跟跳 | `跟跳按键`、`邀请距离 (米)` | 暂缓 | Fika 联机邀请与同步 |
 | 日间室外 | `日间轮廓光`、`日照倍率`、`室外曝光`、`天光倍率` | 场景 | PortraitConfiguration → PortraitStyle.Apply → Portrait，需实际场景采样或兼容材质 |
-| 身体适配 | `模式` | 待接 | 4.1 BodyFit.bodyMode 包含战局镜头与判定，预览仅支持 Body.*.Size |
+| 身体适配 | `模式` | 场景 | PlayerSizing.TickBody / RenderLift，完整身体需本地碰撞区、头部、武器及位移控制器通过检查 |
 | 室内与夜间 | `暗部反射`、`暗处曝光`、`暗处最低可见度`、`灯光倍率` | 场景 | PortraitConfiguration → PortraitStyle.Apply → Portrait，需实际场景采样或兼容材质 |
 | 外轮廓 | `发束与折线`、`混合强度`、`宽度`、`色块分界`、`受光淡化`、`线条抗锯齿`、`颜色`、`颜色模式`、`折线宽度` | 菜单 | PortraitConfiguration → PortraitStyle.Apply → Portrait，依赖材质通道 |
 | 渲染 | `安魂曲描边宽度`、`枫糖描边宽度`、`乌拉拉描边宽度`、`星姐描边宽度`、`伊冯描边宽度` | 历史 | 旧名称参数，需核对目标角色包与 WorkshopMigration |
@@ -91,10 +91,10 @@
 | 诊断 | `显示帧时间` | 菜单 | ObserveCamera / ObserveLens → DiagnosticOverlay |
 | 装备适配 | `前后厚度`、`躯干轮廓修正`、`上下高度`、`识别独立腰腿挂件`、`胸挂叠穿留量`、`自动适配穿戴装备`、`左右宽度` | 菜单 | WorkshopFit → WearableFit / WorkshopCarry，依赖匹配装备槽 |
 | 装备适配 | `跳舞时隐藏枪械装备` | 待接 | 缺少舞蹈状态 |
-| 装备适配 | `装备幻化` | 菜单 | WorkshopEquipment → OutfitPolicy.Hidden → GearVisibility.Hide / Restore |
-| 装备显示 | `一键隐藏装备`、`隐藏背包`、`隐藏背负副武器`、`隐藏背负主武器`、`隐藏臂带`、`隐藏耳机`、`隐藏护甲`、`隐藏口袋与狗牌`、`隐藏面罩`、`隐藏手枪与刀鞘`、`隐藏头盔`、`隐藏胸挂`、`隐藏眼镜` | 菜单 | WorkshopEquipment → OutfitPolicy.Hidden → GearVisibility.Hide / Restore |
+| 装备适配 | `装备幻化` | 菜单 | WorkshopEquipment → OutfitPolicy.Hidden → GearVisibility.Hide / Restore，战局仅本机角色走 WorkshopFit.Skip |
+| 装备显示 | `一键隐藏装备`、`隐藏背包`、`隐藏背负副武器`、`隐藏背负主武器`、`隐藏臂带`、`隐藏耳机`、`隐藏护甲`、`隐藏口袋与狗牌`、`隐藏面罩`、`隐藏手枪与刀鞘`、`隐藏头盔`、`隐藏胸挂`、`隐藏眼镜` | 菜单 | WorkshopEquipment → OutfitPolicy.Hidden → GearVisibility.Hide / Restore，战局仅本机角色走 WorkshopFit.Skip |
 | 装备渲染 | `暗部补光`、`材质细节`、`穿戴装备`、`第三人称与预览`、`环境色影响`、`金属高光`、`轮廓光`、`每相机绘制上限`、`描边宽度`、`描边强度`、`配色融合`、`手持与背负武器`、`效果混合`、`渲染模式`、`游戏风格`、`装备亮度`、`自动配色` | 菜单 | GearRendering.GearOptions / WorkshopShading.Shade → GearPass |
-| 装备渲染 | `第一人称武器`、`最远距离` | 场景 | 4.1 GearRendering 需战局手臂或距离，当前 WorkshopShading 不读取 |
+| 装备渲染 | `第一人称武器`、`最远距离` | 场景 | WorkshopShading.ShadeHands / Shade，前者按本机手部处理，后者按三维距离淡出 |
 | 装备渲染 | `装备渲染诊断` | 菜单 | WorkshopShading.CommitShading → 日志 |
 | Body.Daniya | `Size` | 菜单 | RoleBindings.Size → PreviewStage.Resize，停止拖动后应用 |
 | Body.Perlica | `Size` | 菜单 | RoleBindings.Size → PreviewStage.Resize，停止拖动后应用 |
@@ -107,11 +107,11 @@
 | Gaze.Daniya | `intervalMax`、`intervalMin` | 条件 | FaceControls → PrepareFace → Presentation，需微表情 |
 | General | `Enabled` | 菜单 | ClientSession.Tick → Suspend / OverviewRuntime |
 | Hands.Daniya | `blend`、`depth`、`fingers`、`palm`、`thumb` | 条件 | Tuning.hands → Rig.UpdateInteraction，需持物或对应手姿 |
-| Hands.Daniya | `cuff`、`fp` | 场景 | HandControls 有值，尚缺 第一人称手臂入口 |
-| Hands.Daniya | `debug` | 场景 | HandControls 有值，尚缺 接触误差绘制 |
+| Hands.Daniya | `cuff`、`fp` | 场景 | HandControls → HandBindings → ArmSkin / FirstPersonHands，需可读手部 |
+| Hands.Daniya | `debug` | 场景 | ContactMarkers.DrawContacts，第三人称持物或第一人称具有掌心采样点的绑定，依赖游戏 GL |
 | Hands.Perlica | `blend`、`depth`、`fingers`、`palm`、`thumb` | 条件 | Tuning.hands → Rig.UpdateInteraction，需持物或对应手姿 |
-| Hands.Perlica | `cuff`、`fp` | 场景 | HandControls 有值，尚缺 第一人称手臂入口 |
-| Hands.Perlica | `debug` | 场景 | HandControls 有值，尚缺 接触误差绘制 |
+| Hands.Perlica | `cuff`、`fp` | 场景 | HandControls → HandBindings → ArmSkin / FirstPersonHands，需可读手部 |
+| Hands.Perlica | `debug` | 场景 | ContactMarkers.DrawContacts，第三人称持物或第一人称具有掌心采样点的绑定，依赖游戏 GL |
 | Lighting 3.0 | `画面测光`、`间接光权重`、`自适应光照`、`自适应强度` | 场景 | PortraitConfiguration → PortraitStyle.Apply → Portrait，需实际场景采样或兼容材质 |
 | Optics.Daniya | `arc`、`bend`、`blur`、`catchlight`、`cornea`、`cover`、`depth`、`enabled`、`eyeShadowOpacity`、`guard`、`irisChroma`、`irisGain`、`irisShade`、`lash`、`offset`、`reaction`、`shade`、`shadowColor`、`shadowMode`、`shadowTint`、`socket`、`sphere`、`tear`、`whiteChroma`、`whiteGain`、`whiteShade` | 条件 | OpticsConfiguration → OverviewOptics.Prepare / Apply → EyeDriver，需眼部通道 |
 | Optics.Daniya | `fatigue`、`focus`、`hit`、`sprint` | 场景 | OpticsConfiguration → PlayerEyes → OverviewOptics → EyeResponse。Unity 以合成信号验证，仍需真实角色宿主与游戏事件实测 |

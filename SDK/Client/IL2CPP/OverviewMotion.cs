@@ -14,6 +14,30 @@ internal sealed class OverviewMotion : IDisposable {
     internal PmxPlayer Performance => performance;
     internal SecondaryMotion Secondary => secondary;
     internal bool Cull;
+    internal int TerrainMask;
+#if CB_IL2CPP
+    internal Func<SkinnedMeshRenderer, EFT.Player> PlayerOwner;
+    float supportAt = -1, supportY;
+    bool terrainFailed;
+    void Plant(float dt, bool visible) {
+        if (rig.Preview || terrainFailed) return;
+        try {
+            var actor = PlayerOwner?.Invoke(rig.Drivers[0]);
+            bool plant = TerrainMask != 0 && visible && actor && actor.MovementContext != null;
+            if (plant && actor.MovementContext.IsGrounded) {
+                supportAt = Time.time;
+                supportY = actor.Position.y;
+            } else if (plant) {
+                plant = Time.time - supportAt < .055f && Mathf.Abs(actor.Position.y - supportY) < .025f;
+            } else supportAt = -1;
+            animation.PlantFeet(dt, TerrainMask, plant ? actor.Transform.Original : null, plant,
+                plant && actor.IsSprintEnabled);
+        } catch (Exception error) {
+            terrainFailed = true;
+            Debug.LogWarning("CharacterBridge foot placement " + rig.P.id + ": " + error);
+        }
+    }
+#endif
     bool sleeping;
     internal Presentation Presentation => animation;
     internal bool ClothReady => animation?.ClothReady ?? false;
@@ -67,6 +91,9 @@ internal sealed class OverviewMotion : IDisposable {
         if (performance != null) animation.BlinkGain = art.role.performance.Get("blink", 1);
         animation.Animate(dt, art.blink && (performance == null || animation.BlinkGain > .01f), art.ambient, 0, 0);
         bool visible = rig.Preview || !Cull || rig.Skin.isVisible;
+#if CB_IL2CPP
+        Plant(dt, visible);
+#endif
         animation.Physics(dt, art.cloth, art.tissue, visible);
         if (secondary != null) {
             if (visible) secondary.Step(sleeping ? .15f : dt, art.hair, art.cloth, art.ornaments, art.blink, art.ambient);

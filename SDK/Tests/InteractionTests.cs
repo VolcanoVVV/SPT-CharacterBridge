@@ -25,8 +25,38 @@ public static class InteractionTests {
   }
   Check(count>0,"no installed test roles");
 
-  if(!rifles&&!props&&!wrists){GearVisibilityTests.Run();GearPassTests.Run();MeleeGripTests.Run();}
+  if(!rifles&&!props&&!wrists){SizingChecks();GearVisibilityTests.Run();GearPassTests.Run();MeleeGripTests.Run();}
   Debug.Log("INTERACTION complete");
+ }
+ static void SizingChecks(){
+  var body=new GameObject("size").transform;
+  var anchor=new GameObject("eye").transform;
+  var weapon=new GameObject("weapon").transform;
+  var lift=new ViewLift();
+  try{
+   anchor.SetParent(body,false);weapon.SetParent(anchor,false);
+   anchor.localPosition=Vector3.up*1.8f;
+   using(var fit=new NativeSize(body)){
+    Check(!fit.Apply(.3f)&&fit.Apply(.8f)&&fit.Includes(weapon),"stature validation");
+    Check(Mathf.Abs(anchor.position.y-1.44f)<1e-5f,"world scaling");
+    Check(fit.Apply(.8f)&&Mathf.Abs(anchor.position.y-1.44f)<1e-5f,"compounding size");
+   }
+   Check(body.localScale==Vector3.one,"unreleased native size");
+   using(var fit=new NativeSize(body)){
+    Check(fit.Apply(1.1f),"native rebind");
+    body.localScale=Vector3.one*1.03f;
+    Check(!fit.Apply(.8f),"overwrote foreign owner");
+   }
+   Check(body.localScale==Vector3.one*1.03f,"overwrote foreign scale on release");
+   body.localScale=Vector3.one;
+   lift.Add(weapon);lift.Add(anchor);lift.Add(weapon);
+   lift.Move(BodySize.EyeShift(anchor.position.y,.8f));
+   Check(Mathf.Abs(weapon.position.y-1.44f)<1e-5f,"nested view lift applied twice");
+   body.position=Vector3.right;
+   lift.Restore();
+   Check(anchor.localPosition==Vector3.up*1.8f&&weapon.localPosition==Vector3.zero,"view lift restore");
+   Debug.Log("SIZE PASS native/view/restore/ownership");
+  }finally{lift.Restore();Object.DestroyImmediate(body.gameObject);}
  }
  // Use the three native forearm segments, including a continuous crossing
  // of the half-turn. Pure endpoint IK tests cannot see wrist collapse.
@@ -262,7 +292,7 @@ public static class InteractionTests {
    Object.DestroyImmediate(root);
   }
  }
- static void CheckHandBindings(Profile p,GameObject prefab,string dir){
+ static void CheckHandBindings(Profile p,GameObject prefab,string dir,AssetBundle pack,RigAssets assets,Shader shader){
   var file=Path.GetFullPath(Path.Combine(dir,"volcano_"+p.id.ToLowerInvariant(),"hands.bundle"));
   var bundle=AssetBundle.LoadFromFile(file);
   var root=new GameObject("Hand binding fixture");
@@ -317,6 +347,85 @@ public static class InteractionTests {
     hands.Dispose();hands.Dispose();roster.Invalidate();Tick();
     Check(hands.Count==0&&host.sharedMesh==mesh&&host.bones.SequenceEqual(alternate)&&errors.Count==0,"terminal hand release");
    }finally{Object.DestroyImmediate(foreign);}
+   var equipped=true;
+   using var resources=new PortraitResources(part=>AssetBundle.LoadFromFile(
+    Path.GetFullPath("../Build/ClientResources/characterbridge-"+part.ToLowerInvariant()+".bundle")));
+   resources.Activate();
+   var style=new PortraitStyle();
+   style.Apply(resources.Contour,1);
+   using(var scene=new PreviewStage(p,pack,assets,avatar.sharedMaterials,shader,0,new EyeSettings(),new GazeSettings(),
+    s=>equipped,null,Debug.Log,s=>equipped)){
+    style.Apply(scene.Effect);
+    bool first=true;
+    scene.LocalFirstPerson=s=>first;
+    scene.BindHands(new HandValues());
+    host.sharedMaterials=bundle.LoadAllAssets<GameObject>().Single().GetComponentInChildren<SkinnedMeshRenderer>(true).sharedMaterials;
+    host.bones=partial;
+    scene.Observe(host);scene.Tick(1f/60);
+    Check(scene.Hands==0&&scene.Hosts==1&&scene.Actors==0,"partial FP ownership");
+    host.bones=bones;
+    for(int i=0;i<12;i++)scene.Tick(1f/60);
+    var live=host.sharedMesh;
+    Check(scene.Hands==1&&live!=mesh,"FP ownership not recovered");
+    var camera=new GameObject("isolated FPS").AddComponent<Camera>();
+    var target=RenderTexture.GetTemporary(384,384,24,RenderTextureFormat.ARGB32);
+    try{
+     camera.enabled=false;
+     camera.allowHDR=camera.allowMSAA=false;
+     camera.targetTexture=target;
+     camera.orthographic=true;
+     camera.orthographicSize=1;
+     camera.transform.position=host.bounds.center-Vector3.forward*3;
+     camera.renderingPath=RenderingPath.DeferredShading;
+     host.localBounds=new Bounds(Vector3.zero,Vector3.one*8);
+     int submitted=0;
+     scene.HandGear=(cam,fit)=>{Check(cam==camera&&fit.Skin==host,"FP gear ownership");submitted++;};
+     Check(scene.Prepare(camera)&&scene.Effect.InstancePaint(host)?.Length==host.sharedMaterials.Length,"FP portrait "+scene.Effect.Status);
+     camera.Render();
+     scene.After(camera);
+     Check(submitted==1&&scene.Effect.LastDraws==1&&scene.Effect.LastHosts==1,"FP draw count");
+     Check(scene.Effect.ReadWork(camera,out var bytesUsed,out var pixels)&&bytesUsed>0&&pixels>0,"FP empty commands");
+     scene.ArmStrength=0;scene.Tick(1f/60);
+     var baked=new Mesh();
+     try{
+      host.BakeMesh(baked);
+      var neutral=baked.vertices;
+      float Drift(){
+       host.BakeMesh(baked);
+       var current=baked.vertices;
+       Check(current.Length==neutral.Length&&current.Length>0,"FP vertex count changed");
+       float drift=0;
+       for(int i=0;i<current.Length;i++){
+        var distance=Vector3.Distance(neutral[i],current[i]);
+        Check(distance<1,"FP invalid fitted point");
+        drift=Mathf.Max(drift,distance);
+       }
+       return drift;
+      }
+      scene.ArmStrength=ArmSize.MaxStrength;scene.Tick(1f/60);
+      var movement=Drift();
+      Check(host.sharedMesh==live&&movement>.0001f,"FP strength did not move skin "+movement);
+      scene.ArmStrength=0;scene.Tick(1f/60);
+      var reset=Drift();
+      Check(reset<.00001f,"FP reset drift "+reset);
+      Debug.Log($"HAND SCALE PASS {p.id} move={movement:F6} reset={reset:F6}");
+     }finally{Object.DestroyImmediate(baked);}
+     first=false;scene.Tick(1f/60);
+     Check(!scene.Prepare(camera)&&scene.Hands==0&&host.sharedMesh==mesh&&camera.commandBufferCount==0,"FP camera ownership leaked into third person");
+     first=true;scene.Tick(1f/60);
+     Check(scene.Hands==1&&host.sharedMesh!=mesh,"FP did not regain the driver");
+     host.enabled=false;scene.Tick(1f/60);
+     Check(scene.Hands==0&&host.sharedMesh==mesh,"FP visibility restore");
+     host.enabled=true;scene.Tick(1f/60);
+     Check(scene.Hands==1&&host.sharedMesh!=mesh,"FP reactivation");
+     equipped=false;scene.Tick(1f/60);
+     Check(scene.Hands==0&&scene.Hosts==0&&host.sharedMesh==mesh,"FP equipped ownership leak");
+    }finally{
+     camera.targetTexture=null;Object.DestroyImmediate(camera.gameObject);
+     RenderTexture.ReleaseTemporary(target);
+    }
+   }
+   Debug.Log("HAND STAGE PASS "+p.id+" late/paint/strength/hide/release");
    Debug.Log("HAND BINDINGS PASS "+p.id+" updates=120 bytes="+bytes);
   }finally{
    Object.DestroyImmediate(root);
@@ -385,7 +494,7 @@ public static class InteractionTests {
    Debug.Log("DISPLAY PASS "+id+" pmx="+listed+" shader="+resolved.name);
    CheckRoster(p,matcher,parts);CheckBindings(p,prefab,parts);
    CheckOverviewOwnership(p,prefab,parts);
-   CheckHandBindings(p,prefab,dir);
+   CheckHandBindings(p,prefab,dir,pack,assets,resolved);
    CheckMaterialChannels(p,prefab,pack);
    LiveOverviewTests.Run(p,prefab,paths,parts.Select(part=>part.sharedMesh).ToArray(),resolved,pack,assets);
    PreviewStageTests.Run(p,pack,assets,resolved,parts);

@@ -9,7 +9,6 @@ using EFT.Customization;
 using EFT.UI;
 using EFT.UI.Screens;
 using EFT.InventoryLogic;
-using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes;
 using SPTushonka.Common.Http;
 using UnityEngine;
@@ -28,7 +27,7 @@ internal sealed partial class WorkshopRuntime
     readonly Dictionary<PlayerModelView, Preview> views = new();
     InventoryScreen inventory;
     Controller lobby;
-    Harmony bindings;
+    ClientPatches bindings;
     static WorkshopRuntime observer;
     EFT.Profile listed, voiceProfile;
     long refreshAt;
@@ -49,22 +48,15 @@ internal sealed partial class WorkshopRuntime
     {
         if (bindings != null) return;
         Previews.Start();
-        bindings = new Harmony("com.volcano.characterbridge.workshop.views");
+        bindings = new ClientPatches(log);
         try
         {
-            bindings.Patch(AccessTools.DeclaredMethod(typeof(InventoryScreen), "Show", new[] { typeof(Controller) }),
-                postfix: Hook(nameof(InventoryOpened)));
-            bindings.Patch(AccessTools.DeclaredMethod(typeof(InventoryScreen), "Close", Type.EmptyTypes),
-                prefix: Hook(nameof(InventoryClosed)));
-            bindings.Patch(AccessTools.DeclaredMethod(typeof(PlayerModelView), "Show", new[]
-                { typeof(PlayerVisualRepresentation), typeof(InventoryController), typeof(Il2CppSystem.Action),
-                  typeof(float), typeof(Position), typeof(bool) }), postfix: Hook(nameof(ViewShown)));
-            bindings.Patch(AccessTools.DeclaredMethod(typeof(PlayerModelView), "Close", Type.EmptyTypes),
-                prefix: Hook(nameof(ViewClosed)));
-            bindings.Patch(AccessTools.DeclaredMethod(typeof(InGameBundles), "TakePhrasePath", new[] { typeof(string) }),
-                prefix: Hook(nameof(ResolveVoice)));
-            bindings.Patch(AccessTools.DeclaredMethod(typeof(PlayerBody.SlotView), "DestroyCurrentModel", Type.EmptyTypes),
-                prefix: Hook(nameof(BeforeUndress)));
+            bindings.Enable(new BridgeInventoryOpenPatch());
+            bindings.Enable(new BridgeInventoryClosePatch());
+            bindings.Enable(new BridgeModelOpenPatch());
+            bindings.Enable(new BridgeModelClosePatch());
+            bindings.Enable(new BridgePhrasePathPatch());
+            bindings.Enable(new BridgeUndressPatch());
             observer = this;
             log("Workshop preview and clothing observers ready");
         }
@@ -131,7 +123,7 @@ internal sealed partial class WorkshopRuntime
         if (observer == this) observer = null;
         var hooks = bindings;
         bindings = null;
-        try { hooks?.UnpatchSelf(); } catch (Exception e) { log("Workshop menu cleanup: " + e.Message); }
+        hooks?.Dispose();
         views.Clear();
         inventory = null;
         lobby = null;

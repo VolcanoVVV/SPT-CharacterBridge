@@ -21,7 +21,7 @@ internal sealed class PreviewStage : IDisposable {
         internal SkinnedMeshRenderer skin;
         internal Mesh mesh;
         internal Transform root;
-        internal bool dirty = true, tracked, rejected, enabled, active;
+        internal bool first, hand, dirty = true, tracked, rejected, enabled, active;
         internal PreviewHostTint tint;
         internal void Release() {
             var owned = tint;
@@ -68,6 +68,35 @@ internal sealed class PreviewStage : IDisposable {
     readonly Func<SkinnedMeshRenderer, bool?> allowFull;
     readonly Func<SkinnedMeshRenderer, bool> equipped;
     internal bool World => equipped != null;
+    internal Action<Rig> UpdateBody, ReleaseBody;
+    internal Func<Rig, float, bool> CanResize;
+    internal Func<SkinnedMeshRenderer, bool> LocalFirstPerson;
+    internal float ArmStrength = 1;
+    internal MotionContacts.Quality Contacts = MotionContacts.Quality.High;
+    internal int TerrainMask;
+    readonly List<SkinnedMeshRenderer> sleeves = new List<SkinnedMeshRenderer>();
+    HandBindings hands;
+    internal int Hands => hands?.Count ?? 0;
+    internal Action<Camera, ArmSkin> HandGear;
+    internal Action<Camera, Rig.ContactSample, Rig.ContactSample> Markers;
+    internal HandValues Controls;
+    int handRetry;
+    bool pendingHands;
+    internal void BindHands(HandValues controls) {
+        if (!World || hands != null || string.IsNullOrEmpty(profile.firstPerson)) return;
+        hands = new HandBindings(profile, assets.Avatar, controls,
+            e => log?.Invoke("Hand binding " + profile.id + ": " + e)) {
+            Log = log, MeshChanged = ChangedMesh
+        };
+    }
+
+    void ChangedMesh(SkinnedMeshRenderer skin) {
+        if (!index.TryGetValue(skin, out var host)) return;
+        host.mesh = skin.sharedMesh;
+        if (host.tracked) Effect.UpdateInstanceMesh(skin);
+    }
+
+    bool IsHand(Mesh mesh) => hands != null && mesh.name == profile.firstPerson;
     readonly List<Host> assembling = new List<Host>();
     readonly List<SkinnedMeshRenderer> guarded = new List<SkinnedMeshRenderer>();
     Camera guardCamera;
@@ -125,7 +154,7 @@ internal sealed class PreviewStage : IDisposable {
             return;
         }
         var mesh = skin.sharedMesh;
-        if (!mesh || Array.IndexOf(profile.selectors, mesh.name) < 0) return;
+        if (!mesh || (!IsHand(mesh) && Array.IndexOf(profile.selectors, mesh.name) < 0)) return;
         var host = new Host { skin = skin };
         hosts.Add(host);
         index.Add(skin, host);
@@ -139,7 +168,7 @@ internal sealed class PreviewStage : IDisposable {
             var skin = entry.skin;
             var mesh = skin ? skin.sharedMesh : null;
             if (!mesh || (World && !equipped(skin)) ||
-                (mesh != entry.mesh && Array.IndexOf(profile.selectors, mesh.name) < 0)) {
+                (mesh != entry.mesh && !IsHand(mesh) && Array.IndexOf(profile.selectors, mesh.name) < 0)) {
                 entry.Release();
                 Effect.Untrack(skin);
                 index.Remove(skin);
@@ -148,6 +177,12 @@ internal sealed class PreviewStage : IDisposable {
                 continue;
             }
             bool active = skin.gameObject.activeInHierarchy;
+            bool first = active && entry.hand && LocalFirstPerson?.Invoke(skin) == true;
+            if (entry.first != first) {
+                entry.first = first;
+                if (!first) { Effect.Untrack(skin); entry.tracked = entry.rejected = false; }
+                dirty = true;
+            }
             if (entry.active != active) {
                 entry.active = active;
                 entry.dirty = dirty = true;
@@ -160,6 +195,8 @@ internal sealed class PreviewStage : IDisposable {
             if (entry.dirty || entry.mesh != mesh || entry.root != root) {
                 entry.Release();
                 Effect.Untrack(skin);
+                entry.hand = IsHand(mesh);
+                entry.first = entry.hand && LocalFirstPerson?.Invoke(skin) == true;
                 entry.mesh = mesh;
                 entry.root = root;
                 entry.dirty = entry.tracked = entry.rejected = false;
@@ -170,7 +207,7 @@ internal sealed class PreviewStage : IDisposable {
 
     void TrackVisible() {
         foreach (var entry in hosts) {
-            if (!entry.active || entry.tracked || entry.rejected) continue;
+            if (!entry.active || entry.tracked || entry.rejected || (entry.hand && !entry.first)) continue;
             var skin = entry.skin;
             if (!skin.enabled || skin.forceRenderingOff) continue;
             try {
@@ -222,6 +259,7 @@ internal sealed class PreviewStage : IDisposable {
         actor.optics = new OverviewOptics(rig, Effect, eyes, log, actor.motion.Performance);
 #if CB_IL2CPP
         actor.optics.PlayerOwner = PlayerOwner;
+        actor.motion.PlayerOwner = PlayerOwner;
 #endif
         actor.gaze = new OverviewGaze(rig, gaze, log);
         actor.equipment = Fit?.Invoke(rig);
@@ -231,14 +269,27 @@ internal sealed class PreviewStage : IDisposable {
     void Release(Rig rig) {
         if (!actors.TryGetValue(rig, out var actor)) return;
         actors.Remove(rig);
-        try { actor.Dispose(); }
+        try { try { ReleaseBody?.Invoke(rig); } finally { actor.Dispose(); } }
         finally { Effect.Untrack(rig.Skin); }
     }
 
     void Pose(Rig rig) {
         var actor = actors[rig];
+        if (World) {
+            UpdateBody?.Invoke(rig);
+            rig.SyncVisibility();
+            var lower = rig.UpdateLower(LocalFirstPerson?.Invoke(rig.Drivers[0]) == true);
+            if (lower) ChangedMesh(lower);
+            if (!rig.Showing) {
+                rig.ClearContacts();
+                if (actor.posed) actor.equipment?.Pose(0);
+                actor.posed = false;
+                return;
+            }
+        }
         if (actor.equipment == null) rig.UpdatePose();
         else actor.equipment.Pose(delta);
+        actor.motion.TerrainMask = TerrainMask;
         actor.motion.Tick(delta, actor.optics, actor.gaze);
         actor.posed = true;
     }
@@ -272,6 +323,9 @@ internal sealed class PreviewStage : IDisposable {
     internal void Resize(float size) {
         size = BodySize.Normalize(size);
         if (bodies.Size == size) return;
+        if (CanResize != null)
+            foreach (var rig in actors.Keys)
+                if (!CanResize(rig, size)) return;
         bodies.Size = size;
         dirty = true;
     }
@@ -281,13 +335,23 @@ internal sealed class PreviewStage : IDisposable {
             foreach (var pending in assembling)
                 if (allowFull(pending.skin).HasValue) { dirty = true; break; }
         }
+        if (hands != null && (dirty || (tick && pendingHands && --handRetry <= 0))) {
+            sleeves.Clear();
+            foreach (var h in hosts)
+                if (h.active && h.hand && h.enabled && h.first) sleeves.Add(h.skin);
+            hands.Reconcile(sleeves);
+            pendingHands = hands.Count < sleeves.Count;
+            handRetry = 8;
+            sleeves.Clear();
+            if (!tick) UpdateHands(null);
+        }
         if (dirty || (tick && incomplete && --retry <= 0)) {
             dirty = false;
             retry = 60;
             visible.Clear();
             assembling.Clear();
             foreach (var h in hosts) {
-                if (!h.active) continue;
+                if (!h.active || h.hand) continue;
                 var ready = allowFull(h.skin);
                 if (!ready.HasValue) assembling.Add(h);
                 else if (ready.Value) visible.Add(h.skin);
@@ -312,6 +376,7 @@ internal sealed class PreviewStage : IDisposable {
         delta = dt;
         RefreshHosts();
         Reconcile(true);
+        UpdateHands(null);
         int count = bodies.Count;
         bodies.Update(pose);
         if (bodies.Count != count) dirty = true;
@@ -321,6 +386,13 @@ internal sealed class PreviewStage : IDisposable {
         foreach (var camera in stale) { cameras.Remove(camera); finished.Remove(camera); }
         if (rejected.Count != 0) rejected.RemoveWhere(static cam => !cam);
         stale.Clear();
+    }
+
+    void UpdateHands(Camera camera) {
+        if (Hands == 0) return;
+        int count = hands.Count;
+        hands.Update(ArmStrength, Contacts, camera);
+        if (count != hands.Count) dirty = true;
     }
 
     internal bool Prepare(Camera camera, Portrait.Batch batch = null) {
@@ -346,20 +418,23 @@ internal sealed class PreviewStage : IDisposable {
             if (Effect.HasView(camera)) Effect.Detach(camera);
             return false;
         }
+        UpdateHands(camera);
         GuardAssembly(camera);
         TrackVisible();
         return true;
     }
 
     internal bool Draw(Camera camera, Portrait.Batch batch) {
-        bool accepted = World ? Effect.PrepareCamera(camera, 0, 0, batch, Portrait.Vision.Visible)
+        bool accepted = World ? Effect.PreparePlayer(camera, batch, Portrait.Vision.Visible)
                               : Effect.PrepareOverview(camera, batch);
         if (!accepted) {
             if (Trace != null && rejected.Count < 16 && !rejected.Contains(camera)) {
                 foreach (var entry in hosts) {
                     if (!entry.active || (camera.cullingMask & (1 << entry.skin.gameObject.layer)) == 0) continue;
                     rejected.Add(camera);
-                    Trace($"Portrait rejected {profile.id} camera={camera.name} reason={Effect.Status} hosts={Hosts} rigs={Actors} assembling={assembling.Count} tracked={entry.tracked} hidden={entry.skin.forceRenderingOff}");
+                    var target = camera.targetTexture;
+                    string layout = target ? $"{target.descriptor.dimension}/{target.descriptor.volumeDepth}/{target.descriptor.vrUsage}" : "screen";
+                    Trace($"Portrait rejected {profile.id} camera={camera.name} reason={Effect.Status} target={layout} eye={camera.stereoActiveEye} rect={camera.rect} pixels={camera.pixelRect} screen={Screen.width}x{Screen.height} mask={camera.cullingMask:X8} hosts={Hosts} rigs={Actors} assembling={assembling.Count} tracked={entry.tracked} hidden={entry.skin.forceRenderingOff}");
                     break;
                 }
             }
@@ -370,6 +445,7 @@ internal sealed class PreviewStage : IDisposable {
     }
 
     internal void Finish(Camera camera) {
+        if (HandGear != null && hands?.Visible(camera) is { } arm) HandGear(camera, arm);
         foreach (var pair in actors) {
             var rig = pair.Key;
             if (rig.Showing && rig.Skin && (camera.cullingMask & (1 << rig.Skin.gameObject.layer)) != 0)
@@ -386,7 +462,7 @@ internal sealed class PreviewStage : IDisposable {
         if (cameras.Add(camera)) {
             var rt = camera.targetTexture;
             string target = rt ? $"{rt.width}x{rt.height}" : "backbuffer";
-            log?.Invoke($"Portrait prepared {profile.id} camera={camera.name} path={camera.actualRenderingPath} size={camera.pixelWidth}x{camera.pixelHeight} target={target} samples={Effect.LastSamples} draws={Effect.LastDraws} hosts={Effect.LastHosts} rigs={actors.Count} mode={Effect.Status} world={World}");
+            log?.Invoke($"Portrait prepared {profile.id} camera={camera.name} path={camera.actualRenderingPath} size={camera.pixelWidth}x{camera.pixelHeight} target={target} samples={Effect.LastSamples} draws={Effect.LastDraws} hosts={Effect.LastHosts} rigs={actors.Count} mode={Effect.Status} world={World} rect={camera.rect} pixels={camera.pixelRect}");
         }
     }
 
@@ -397,6 +473,17 @@ internal sealed class PreviewStage : IDisposable {
             if (actor.fittedCamera != camera) continue;
             actor.fittedCamera = null;
             actor.equipment.After(camera);
+        }
+        if (Markers != null && Controls != null && Controls["debug"] >= .5f && cameras.Contains(camera) && Effect.HasView(camera)) {
+            if (hands?.Visible(camera)?.Driver is FirstPersonHands.Binding binding)
+                Markers(camera, binding.Markers(0), binding.Markers(1));
+            foreach (var rig in actors.Keys) {
+                if (!rig.Showing || !rig.Skin || (camera.cullingMask & (1 << rig.Skin.gameObject.layer)) == 0) continue;
+#if CB_IL2CPP
+                if (World && PlayerOwner?.Invoke(rig.Drivers[0])?.IsYourPlayer != true) continue;
+#endif
+                Markers(camera, rig.LeftContact, rig.RightContact);
+            }
         }
         if (finished.Contains(camera) || !cameras.Contains(camera)) return;
         if (!Effect.ReadWork(camera, out var bytes, out var pixels) || pixels <= 0) return;
@@ -451,7 +538,7 @@ internal sealed class PreviewStage : IDisposable {
         disposed = true;
         RestoreAssembly();
         assembling.Clear();
-        try { bodies.Dispose(); }
+        try { hands?.Dispose(); bodies.Dispose(); }
         finally {
             Effect.Dispose();
             if (prepared) OutfitGeometry.Free(prepared);

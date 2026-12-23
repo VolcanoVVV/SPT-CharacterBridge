@@ -41,11 +41,18 @@ internal sealed class PlayerRoster
     }
 
     internal bool InWorld => world;
+    internal bool IsWorld(GameWorld current) => world == current;
     internal bool Tracked(PlayerBody body) => members.ContainsKey(body);
     internal bool Owns(SkinnedMeshRenderer skin) => owners.ContainsKey(skin);
     internal bool? Ready(SkinnedMeshRenderer skin) => Owns(skin);
     internal Player Actor(SkinnedMeshRenderer skin) =>
         owners.TryGetValue(skin, out var body) && members.TryGetValue(body, out var member) ? member.player : null;
+    internal bool LocalFirstPerson(SkinnedMeshRenderer skin)
+    {
+        var player = Actor(skin);
+        return player && player.IsYourPlayer && player.PointOfView == EPointOfView.FirstPerson;
+    }
+
     internal void End(GameWorld current)
     {
         if (world != current) return;

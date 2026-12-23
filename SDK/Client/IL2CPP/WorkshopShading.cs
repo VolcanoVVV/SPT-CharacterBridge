@@ -20,8 +20,21 @@ internal sealed partial class WorkshopRuntime
         catch (Exception cleanup) { log("Workshop shading cleanup: " + cleanup.Message); }
     }
 
+    internal void ClearHands()
+    {
+        firstItems.Clear();
+        firstRoot = null;
+        nextGather = 0;
+        ReleaseMarkers();
+    }
+
     void RecoverShading()
     {
+        if (firstItems.Count != 0 && (!firstRoot || Environment.TickCount64 > nextGather + 1000))
+        {
+            firstItems.Clear();
+            firstRoot = null;
+        }
         painting = null;
         if (paint == null || paintFailed) return;
         try { paint.Recover(); }
@@ -52,8 +65,61 @@ internal sealed partial class WorkshopRuntime
         catch (Exception error) { FailShading(error); }
     }
 
+    GearPass BeginShading(Camera camera)
+    {
+        if (painting != camera)
+        {
+            paint ??= new GearPass(PortraitResources.Embedded("Gear"));
+            GearOptions();
+            paint.Begin(camera, gearOpt.budget);
+            painting = camera;
+        }
+        return paint;
+    }
+
+    readonly List<Renderer> firstItems = new();
+    Transform firstRoot;
+    long nextGather;
+    internal void ShadeHands(Camera camera, SkinnedMeshRenderer skin, EFT.Player actor, Portrait effect, GearPass.Look palette)
+    {
+        if (!actor || !actor.IsYourPlayer || !actor.FirstPersonPointOfView || paintFailed ||
+            !gearFP.Value || !gearGuns.Value || gearMode.Value == GearPass.Original || gearMix.Value <= 0) return;
+        try
+        {
+            var hands = actor.HandsController;
+            if (!hands || hands.Destroyed || hands.TryCast<EFT.Player.EmptyHandsController>() != null ||
+                !hands.ControllerGameObject) return;
+            var gun = hands.TryCast<EFT.Player.FirearmController>();
+            if (gun && (gun.Item == null || gun.Item.IsStationaryWeapon)) return;
+            var root = hands.ControllerGameObject.transform;
+            if (camera.transform.IsChildOf(root) || skin.transform.IsChildOf(root)) return;
+            if (root != firstRoot || Environment.TickCount64 >= nextGather)
+            {
+                firstItems.Clear();
+                firstRoot = root;
+                nextGather = Environment.TickCount64 + 450;
+                foreach (var item in root.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (!item || item == skin) continue;
+                    var mesh = item.TryCast<SkinnedMeshRenderer>() ?? (Renderer)item.TryCast<MeshRenderer>();
+                    if (mesh) firstItems.Add(mesh);
+                }
+            }
+            if (firstItems.Count == 0) return;
+            var pass = BeginShading(camera);
+            pass.Subject(gearOpt, palette, effect.EquipmentLight(camera, skin, false), 1, false);
+            foreach (var renderer in firstItems)
+            {
+                if (pass.Full) break;
+                if (renderer && renderer.transform.IsChildOf(root)) pass.Draw(renderer, Group.Weapon);
+            }
+        }
+        catch (Exception error) { FailShading(error); }
+    }
+
     void ClearShading()
     {
+        ClearHands();
         try { paint?.Dispose(); }
         catch (Exception error) { log("Workshop shading dispose: " + error.Message); }
         paint = null;
@@ -111,23 +177,20 @@ internal sealed partial class WorkshopRuntime
 
         internal void Shade(Camera camera)
         {
-            if (!view || !Body || view.PlayerBody != Body || !owner.gearTP.Value || owner.paintFailed ||
+            if (!ValidOwner || !External || !owner.gearTP.Value || owner.paintFailed ||
                 !owner.gearWear.Value && !owner.gearGuns.Value || owner.gearMode.Value == GearPass.Original ||
-                owner.gearMix.Value <= 0 || !camera.targetTexture) return;
+                owner.gearMix.Value <= 0 || rig.Preview && !camera.targetTexture) return;
+            float distance = rig.Preview ? 0 : Vector3.Distance(camera.transform.position, rig.Anchor.position);
+            float max = owner.gearDistance.Value;
+            if (distance >= max) return;
             try
             {
                 if (Environment.TickCount64 >= gatherAt || lastWeapon != held) Gather();
                 if (items.Count == 0) return;
-                if (owner.painting != camera)
-                {
-                    owner.paint ??= new GearPass(PortraitResources.Embedded("Gear"));
-                    owner.GearOptions();
-                    owner.paint.Begin(camera, owner.gearOpt.budget);
-                    owner.painting = camera;
-                }
-                var pass = owner.paint;
+                var pass = owner.BeginShading(camera);
                 if (pass.Full || !pass.InView(rig.Skin)) return;
-                pass.Subject(owner.gearOpt, look, effect.EquipmentLight(camera, rig.Skin, true), 1, false);
+                pass.Subject(owner.gearOpt, look, effect.EquipmentLight(camera, rig.Skin, rig.Preview),
+                    Mathf.InverseLerp(max, max * .72f, distance), distance > Mathf.Min(10, max * .58f));
                 foreach (var (item, group, root) in items)
                 {
                     if (pass.Full) break;

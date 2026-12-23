@@ -1,7 +1,6 @@
 using System;
 using EFT;
 using EFT.InputSystem;
-using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -12,42 +11,33 @@ namespace CharacterBridge;
 internal sealed partial class WorkshopRuntime
 {
     static WorkshopRuntime active;
-    Harmony input;
+    ClientPatches input;
     bool Blocks => opened || blockedClick || closedFrame >= 0 && closedFrame == Time.frameCount;
 
     void Attach()
     {
         if (input != null) return;
-        input = new Harmony("com.volcano.characterbridge.workshop");
+        input = new ClientPatches(log);
         try
         {
             // In 5.0 the callers inline InputManager.DispatchInput. Filter
             // the populated command buffers before either delivery path.
-            var update = AccessTools.DeclaredMethod(typeof(InputPreset), "UpdateInput",
-                new[] { typeof(Commands), typeof(Il2CppStructArray<float>), typeof(float) })
-                ?? throw new MissingMethodException("InputPreset.UpdateInput");
-            input.Patch(update, postfix: Hook(nameof(Capture)));
-            input.Patch(AccessTools.DeclaredMethod(typeof(EFT.InputSystem.InputManager), "Update", Type.EmptyTypes),
-                postfix: Hook(nameof(ShowCursor)));
-            input.Patch(AccessTools.DeclaredMethod(typeof(StandaloneInputModule), "Process", Type.EmptyTypes),
-                prefix: Hook(nameof(AllowUI)));
-            input.Patch(AccessTools.DeclaredMethod(typeof(EventSystem), "IsPointerOverGameObject", new[] { typeof(int) }),
-                postfix: Hook(nameof(Hover)));
+            input.Enable(new BridgeCommandsPatch());
+            input.Enable(new BridgeCursorPatch());
+            input.Enable(new BridgeCanvasInputPatch());
+            input.Enable(new BridgePointerPatch());
             active = this;
             log("Workshop input ready");
         }
         catch { Detach(); throw; }
     }
 
-    static HarmonyMethod Hook(string name) => new(typeof(WorkshopRuntime), name);
-
     void Detach()
     {
         if (active == this) active = null;
         var hooks = input;
         input = null;
-        try { hooks?.UnpatchSelf(); }
-        catch (Exception e) { log("Workshop input cleanup: " + e.Message); }
+        hooks?.Dispose();
     }
 
     bool OwnsPointer()

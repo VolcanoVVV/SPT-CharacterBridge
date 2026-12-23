@@ -5,6 +5,9 @@ namespace CharacterBridge;
 
 internal static class OptionalPlugins
 {
+    internal static bool RequiresBodySync =>
+        IL2CPPChainloader.Instance?.Plugins.ContainsKey("com.fika.core") == true;
+
     internal static bool ExternalEyewear =>
         IL2CPPChainloader.Instance?.Plugins.ContainsKey("volcano.previewlens") == true;
 

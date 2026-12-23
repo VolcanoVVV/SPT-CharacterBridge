@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 using Il2CppInterop.Runtime;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -48,7 +48,7 @@ internal sealed partial class OverviewRuntime : IDisposable
     private readonly List<SkinnedMeshRenderer> pending = new();
     private readonly HashSet<Component> assembling = new();
     private readonly Camera.CameraCallback before, after;
-    private Harmony hooks;
+    private ClientPatches hooks, bodyHooks;
     private bool subscribed, scanning, scanFailed, styleDirty, faulted, notifications;
     private bool reportedCandidateError;
     private bool reportedIconError;
@@ -97,6 +97,7 @@ internal sealed partial class OverviewRuntime : IDisposable
     {
         if (!PortraitPlatform.Scissor)
             log("Portrait scissor unavailable in this player. Using full-target composite, sharing unchanged.");
+        occlusionMask = LayerMask.GetMask("HighPolyCollider","LowPolyCollider","Terrain","Default");
         terrainMask = LayerMask.GetMask("HighPolyCollider", "Terrain", "LowPolyCollider", "Default", "StaticObject");
         subscribed = true;
         try
@@ -108,42 +109,25 @@ internal sealed partial class OverviewRuntime : IDisposable
         catch { Dispose(); throw; }
         // A pooled camera may render several icons in one frame. Collect only
         // the renderer here. Do not load assets or mutate the assembling skin.
-        try
-        {
-            hooks = new Harmony("com.volcano.characterbridge.preview.skin");
-            var method = AccessTools.DeclaredMethod(typeof(Diz.Skinning.Skin), "ApplySkin", Type.EmptyTypes)
-                ?? throw new MissingMethodException("Skin.ApplySkin");
-            hooks.Patch(method, postfix: new HarmonyMethod(typeof(OverviewRuntime), nameof(Applied)));
-            notifications = true;
-        }
-        catch (Exception error) { log("Preview using camera discovery only: " + error.Message); }
-        try
-        {
-            var method = AccessTools.DeclaredMethod(typeof(PlayerIconRequest), "GetHashSum", Type.EmptyTypes)
-                ?? throw new MissingMethodException("PlayerIconRequest.GetHashSum");
-            hooks.Patch(method, postfix: new HarmonyMethod(typeof(OverviewRuntime), nameof(VersionIcon)));
-        }
-        catch (Exception error) { log("Preview icon cache unchanged: " + error.Message); }
-        HookAssembly(typeof(EFT.UI.PlayerModelView), "OnLoadingCompleted", nameof(ViewReady));
-        HookAssembly(typeof(EFT.UI.CameraImage), "SetupPreCull", nameof(LensCamera));
-        HookAssembly(typeof(EFT.UI.CameraImage), "CleanUp", nameof(ReleaseCamera));
+        hooks = new ClientPatches(log);
+        notifications = Listen<BridgeSkinAppliedPatch>();
+        Listen<BridgeIconVersionPatch>();
+        Listen<BridgeModelReadyPatch>();
+        Listen<BridgeCameraSetupPatch>();
+        Listen<BridgeCameraReleasePatch>();
         Camera.onPreRender += submitLenses;
-        HookAssembly(typeof(EFT.PlayerBody), "SetSkin", nameof(BodyChanged));
-        HookAssembly(typeof(EFT.PlayerBody), "UpdatePlayerRenders", nameof(ViewChanged));
-        HookAssembly(typeof(EFT.Player), "OnDead", nameof(PlayerEnded));
-        HookAssembly(typeof(EFT.PlayerBody), "Dispose", nameof(BodyEnded));
-        HookAssembly(typeof(EFT.GameWorld), "Dispose", nameof(WorldEnded));
+        Listen<BridgeSkinChangedPatch>();
+        Listen<BridgeViewChangePatch>();
+        Listen<BridgePlayerDeathPatch>();
+        Listen<BridgeBodyReleasePatch>();
+        Listen<BridgeWorldReleasePatch>();
         log("Portrait cameras active, player roster enabled, skin notifications=" + notifications);
     }
 
-    void HookAssembly(Type type, string name, string callback)
+    bool Listen<T>() where T : ModulePatch, new()
     {
-        try
-        {
-            var method = AccessTools.DeclaredMethod(type, name) ?? throw new MissingMethodException(type.Name, name);
-            hooks.Patch(method, postfix: new HarmonyMethod(typeof(OverviewRuntime), callback));
-        }
-        catch (Exception e) { log($"Preview notification {name} unavailable: {e.Message}"); }
+        try { hooks.Enable(new T()); return true; }
+        catch (Exception e) { log($"Preview notification {typeof(T).Name} unavailable: {e.Message}"); return false; }
     }
 
     // POV changes can be frequent. Active stages already monitor renderer flags.
@@ -174,8 +158,12 @@ internal sealed partial class OverviewRuntime : IDisposable
     static void WorldEnded(EFT.GameWorld __instance)
     {
         var current = listener;
-        if (current != null && current.mainThread == Environment.CurrentManagedThreadId)
-            current.players.End(__instance);
+        if (current != null && current.mainThread == Environment.CurrentManagedThreadId && current.players.IsWorld(__instance))
+        {
+            try { current.StopBodies(); current.rendering.Workshop?.ClearHands(); }
+            catch (Exception error) { current.log("Player cleanup: " + error); }
+            finally { current.players.End(__instance); }
+        }
     }
     static void ViewReady(EFT.UI.PlayerModelView __instance) => Enqueue(__instance);
     static void Enqueue(Component component)
@@ -241,7 +229,8 @@ internal sealed partial class OverviewRuntime : IDisposable
         int split = name.LastIndexOf('_');
         if (split is < 2 or > 30 ||
             !(name.EndsWith("_head", StringComparison.Ordinal) || name.EndsWith("_top", StringComparison.Ordinal) ||
-              name.EndsWith("_bottom", StringComparison.Ordinal))) return;
+              name.EndsWith("_bottom", StringComparison.Ordinal) ||
+              world && name.EndsWith("_hands", StringComparison.Ordinal))) return;
         string id = name[..split], key = CharacterAsset.Key(id);
         if (!discovery.TryVerified(key, out var stamp)) return;
         if (!world && (!menusEnabled || players.Owns(skin) || skin.GetComponentInParent<EFT.Player>(true))) return;
@@ -339,6 +328,9 @@ internal sealed partial class OverviewRuntime : IDisposable
         try
         {
             worldCamera = MainCamera(camera);
+            if (worldCamera && rendering.Body == ViewMode && !liftFailed)
+                try { RenderLift(camera); }
+                catch (Exception error) { liftFailed = true; RestoreLift(); log("View offset skipped: " + error.Message); }
             if (!worldCamera && menusEnabled && camera.targetTexture && (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.Preview))
                 Discover(camera);
             rendering.Workshop?.BeforeCamera(camera);
@@ -357,6 +349,7 @@ internal sealed partial class OverviewRuntime : IDisposable
     private void After(Camera camera)
     {
         if (!subscribed || !camera) return;
+        if (liftedCamera == camera) RestoreLift();
         RestoreLenses(camera);
         rendering.Workshop?.AfterCamera(camera);
         foreach (var role in roles.Values)
@@ -394,6 +387,7 @@ internal sealed partial class OverviewRuntime : IDisposable
     {
         if (!subscribed) Start();
         RestoreLenses();
+        RestoreLift();
         players.Tick();
         Drain();
         if (rendering.Workshop?.Opened == true) DiscoverControls();
@@ -459,10 +453,16 @@ internal sealed partial class OverviewRuntime : IDisposable
             try { Camera.onPreCull -= before; } catch (Exception e) { log(e.Message); }
             try { Camera.onPostRender -= after; } catch (Exception e) { log(e.Message); }
             try { Camera.onPreRender -= submitLenses; } catch (Exception e) { log(e.Message); }
-            try { hooks?.UnpatchSelf(); } catch (Exception e) { log(e.Message); }
+            bodyHooks?.Dispose();
+            bodyHooks = null;
+            hooks?.Dispose();
+            notifications = false;
             hooks = null;
         }
         DisposeLenses();
+        StopBodies();
+        attempted = centerReady = blockedNetwork = liftFailed = resetWarning = false;
+        clearance = null;
         players.Clear();
         cameraWarning = worldCamera = false;
         batch.Reset();
@@ -508,6 +508,7 @@ internal sealed partial class OverviewRuntime : IDisposable
         }
         private Exception failure;
         private long lastUse = Environment.TickCount64;
+        int reportedHands = -1;
         private bool failed;
 
         internal Role(OverviewRuntime owner, string key, string id, RoleDiscovery.FileStamp file)
@@ -571,17 +572,38 @@ internal sealed partial class OverviewRuntime : IDisposable
                 player ? owner.players.Owns : null);
             try
             {
-                if (player) next.PlayerOwner = owner.players.Actor;
+                if (player)
+                {
+                    next.PlayerOwner = owner.players.Actor;
+                    next.CanResize = owner.CanResize;
+                    next.UpdateBody = owner.TickBody;
+                    next.ReleaseBody = owner.RemoveBody;
+                    next.LocalFirstPerson = owner.players.LocalFirstPerson;
+                    next.BindHands(owner.rendering.Workshop?.Hands(id));
+                }
+                if (player) next.Trace = owner.log;
                 if (!player && owner.diagnostic)
                 {
                     next.Trace = owner.Report;
                     next.AcquireSample = owner.AcquireSample;
                 }
                 next.Resize(settings.Size);
-                if (!player && owner.rendering.Workshop is { } workshop)
+                if (owner.rendering.Workshop is { } workshop)
                 {
                     var effect = next.Effect;
-                    next.Fit = rig => workshop.Fit(rig, effect, templates);
+                    next.Controls = workshop.Hands(id);
+                    next.Markers = workshop.DrawContacts;
+                    if (player)
+                    {
+                        try
+                        {
+                            var palette = GearPass.Look.From(templates);
+                            next.HandGear = (camera, arm) => workshop.ShadeHands(camera, arm.Skin,
+                                owner.players.Actor(arm.Skin), effect, palette);
+                        }
+                        catch (Exception error) { owner.log("Hand gear palette unavailable: " + error.Message); }
+                    }
+                    next.Fit = rig => workshop.Fit(rig, effect, templates, player ? owner.players.Actor(rig.Drivers[0]) : null);
                 }
                 Apply(next);
                 if (player) world = next;
@@ -597,6 +619,9 @@ internal sealed partial class OverviewRuntime : IDisposable
             if (target == null) return;
             owner.rendering.Style.Apply(target.Effect);
             settings.Apply(target.Effect);
+            target.ArmStrength = owner.rendering.ArmStrength;
+            target.Contacts = owner.rendering.Contacts;
+            target.TerrainMask = owner.rendering.TerrainFeet ? owner.terrainMask : 0;
             target.Retune();
         }
 
@@ -667,11 +692,12 @@ internal sealed partial class OverviewRuntime : IDisposable
                 }
                 stage?.Tick(Time.unscaledDeltaTime);
                 world?.Tick(Time.deltaTime);
-                if (world != null && (reportedActors != world.Actors || reportedHosts != world.Hosts))
+                if (world != null && (reportedActors != world.Actors || reportedHosts != world.Hosts || reportedHands != world.Hands))
                 {
                     reportedActors = world.Actors;
                     reportedHosts = world.Hosts;
-                    owner.log($"Player bindings {label} hosts={reportedHosts} rigs={reportedActors}");
+                    reportedHands = world.Hands;
+                    owner.log($"Player bindings {label} hosts={reportedHosts} rigs={reportedActors} hands={reportedHands}");
                 }
                 if (world?.Hosts == 0)
                 {

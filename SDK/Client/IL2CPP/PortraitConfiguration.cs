@@ -16,7 +16,9 @@ internal sealed class PortraitConfiguration : IDisposable
     internal WorkshopRuntime Workshop;
     internal MotionContacts.Quality Contacts { get; private set; } = MotionContacts.Quality.High;
     internal float BodyGain = 1, HairDrag = 1;
-    internal bool Cull = true;
+    internal bool Cull = true, TerrainFeet = true;
+    internal float ArmStrength = 1;
+    internal string Body = OverviewRuntime.VisualMode;
     internal bool SharingFailed;
     internal bool Shared = true, Local = true, SmoothLenses = true;
     internal PortraitRoleSettings BindRole(Profile profile, UnityEngine.Material[] materials, UnityEngine.Mesh mesh)
@@ -30,9 +32,13 @@ internal sealed class PortraitConfiguration : IDisposable
     {
         this.file = file;
         var rig = Style.rig;
+        Bind("身体适配","模式",OverviewRuntime.VisualMode,"纯外观保留原版视点和判定。视角跟随仅移动非开镜画面。完整身体同步离线玩家骨架、碰撞体和镜头，空间不足时保留原判定。",
+            v => Body = v, new AcceptableValueList<string>(OverviewRuntime.VisualMode, OverviewRuntime.ViewMode, OverviewRuntime.BodyMode));
         Bind("优化","Portrait 2.0",true,"允许兼容预览共用颜色缓冲。",v => Shared = v);
         Bind("优化","局部合成",true,"在支持的 D3D11 相机上限制最终合成区域。需要 Portrait 2.0。游戏缺少裁剪接口时自动使用完整画面合成。",v => Local = v);
         Bind("渲染","平滑眼镜镜片",true,"为预览眼镜应用连续透明度。",v => SmoothLenses = v);
+        Knob("动作","第一人称手臂放大",1,0,ArmSize.MaxStrength,"仅调整第一人称手部与袖口。0 为原尺寸，1 为自动适配。",v => ArmStrength = v);
+        Bind("动作","双脚地形适配",true,"按地面高度和坡度调整展示模型的双脚。",v => TerrainFeet = v);
         Knob("动作","身体惯性",1,0,1.5f,"调节支持形变的身体区域的惯性回弹。",v => BodyGain = v);
         Knob("动作","发丝迎风",1,0,1.5f,"调节移动时发束响应的幅度。",v => HairDrag = v);
         Bind("优化","暂停不可见模型的二次运动",true,"保留主骨架和动作时钟。",v => Cull = v);

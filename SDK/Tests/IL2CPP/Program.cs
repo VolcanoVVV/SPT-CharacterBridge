@@ -1,4 +1,5 @@
 using System.Reflection;
+using SPTushonka.Reflection.Patching;
 using System.Runtime.Loader;
 using System.Diagnostics;
 using BepInEx;
@@ -281,6 +282,7 @@ static class Tests
 
     static void Lifecycle(string dir)
     {
+        PatchChecks();
         WorkshopChecks();
         Check(PreviewIconKey.Role("volcano_perlica/head.bundle") == "characterbridge/perlica.bundle" &&
             PreviewIconKey.Role("volcano_daniya/head.bundle") == "characterbridge/daniya.bundle", "head keys");
@@ -319,6 +321,18 @@ static class Tests
             }
             Check(rendering.Refresh() && rendering.Style.rig.studioGain == 1.31f &&
                 rendering.Style.shadows == .31f && rendering.Style.distance && rendering.Style.lighting, "legacy lighting defaults");
+            Check(rendering.Body == "纯外观" && rendering.TerrainFeet && rendering.ArmStrength == 1, "body defaults");
+            var mode = settings.Bind("身体适配","模式","纯外观");
+            var strength = settings.Bind("动作","第一人称手臂放大",1f);
+            var ground = settings.Bind("动作","双脚地形适配",true);
+            foreach (var choice in new[] { "视角跟随", "完整身体", "纯外观" })
+            {
+                mode.Value = choice;
+                strength.Value = choice == "完整身体" ? 0 : ArmSize.MaxStrength;
+                ground.Value = !ground.Value;
+                Check(rendering.Refresh() && rendering.Body == choice && rendering.TerrainFeet == ground.Value &&
+                    rendering.ArmStrength == strength.Value, "body settings " + choice);
+            }
             exposure.Value = .85f;
             Check(rendering.Style.rig.studioGain == 1.31f && rendering.Refresh() &&
                 rendering.Style.rig.studioGain == .85f, "deferred lighting change");
@@ -522,6 +536,49 @@ static class Tests
         Console.WriteLine("PASS workshop ABBA, local composite, warmup, camera motion and CSV");
     }
 
+    // Resolve the installed interop overloads without installing patches or
+    // executing game code. A valid method name alone misses ref/return drift.
+    static void PatchChecks()
+    {
+        var client = typeof(BridgePlugin).Assembly;
+        const BindingFlags instance = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        const BindingFlags callbacks = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly;
+        var patches = client.GetTypes().Where(t => !t.IsAbstract && t.IsSubclassOf(typeof(ModulePatch))).ToArray();
+        Check(patches.Length == 23, "Review 5.0 patch inventory");
+        var seen = new HashSet<(MethodInfo, bool)>();
+        foreach (var type in patches)
+        {
+            Check(type.IsDefined(typeof(IgnoreAutoPatchAttribute)), type.Name + " must follow the owning session");
+            var patch = (ModulePatch)Activator.CreateInstance(type, true);
+            var target = type.GetMethod("GetTargetMethod", instance)?.Invoke(patch, null) as MethodInfo;
+            Check(target != null && !target.ContainsGenericParameters, type.Name + " unresolved");
+            var callback = type.GetMethods(callbacks).Single(m =>
+                m.IsDefined(typeof(PatchPrefixAttribute)) || m.IsDefined(typeof(PatchPostfixAttribute)));
+            bool prefix = callback.IsDefined(typeof(PatchPrefixAttribute));
+            Check(seen.Add((target, prefix)), type.Name + " duplicate registration");
+            Check(callback.ReturnType == typeof(void) || prefix && callback.ReturnType == typeof(bool), type.Name);
+            foreach (var arg in callback.GetParameters())
+            {
+                var expects = arg.Name switch
+                {
+                    "__instance" when !target.IsStatic => target.DeclaringType,
+                    "__result" => target.ReturnType,
+                    string n when n.StartsWith("__") && int.TryParse(n.AsSpan(2), out int index)
+                        => target.GetParameters()[index].ParameterType,
+                    _ => throw new Exception(type.Name + " unknown " + arg.Name)
+                };
+                Check((arg.ParameterType.IsByRef ? arg.ParameterType.GetElementType() : arg.ParameterType) == expects,
+                    $"{type.Name} {arg.Name}: {arg.ParameterType} vs {expects}");
+            }
+        }
+        using var image = AssemblyDefinition.ReadAssembly(client.Location);
+        foreach (var method in image.MainModule.GetMemberReferences())
+            if (method.DeclaringType?.FullName == "HarmonyLib.Harmony" &&
+                method.Name is "Patch" or "PatchAll" or "UnpatchSelf" or ".ctor")
+                throw new Exception("Direct Harmony call in client " + method);
+        Console.WriteLine($"PASS {patches.Length} SPT ModulePatch targets, callbacks and ownership");
+    }
+
     static void WorkshopChecks()
     {
         ComparisonChecks();
@@ -535,6 +592,10 @@ static class Tests
         Expect(typeof(EFT.PlayerBody.SlotView), "DestroyCurrentModel");
         Expect(typeof(EFT.PlayerBody.SlotView), "CreateAndParent", typeof(EFT.PlayerBody), typeof(UnityEngine.GameObject));
         Expect(typeof(EFT.UI.PlayerModelView), "OnLoadingCompleted");
+        Expect(typeof(EFT.Player), "Dispose");
+        Expect(typeof(BodyPartCollider), "get_RealCenter");
+        Expect(typeof(PlayerBones), "get_ArmorPlateColliders");
+        Expect(typeof(EFT.Player.FirearmController), "get_CurrentOperation");
         Expect(typeof(EFT.PlayerBody), "Dispose");
         Expect(typeof(EFT.PlayerBody), "UpdatePlayerRenders", typeof(EFT.EPointOfView), typeof(EFT.EPlayerSide));
         Expect(typeof(EFT.Player), "OnDead", typeof(EFT.EDamageType));

@@ -22,7 +22,7 @@ internal sealed partial class WorkshopRuntime
         SetupShading();
         closet.names = new[] { "头盔", "耳机", "面罩", "眼镜", "护甲", "胸挂", "背包", "臂带",
             "口袋与狗牌", "背负主武器", "背负副武器", "手枪与刀鞘" };
-        closet.all = Config.Bind("装备显示", "一键隐藏装备", false, "隐藏当前角色预览的穿戴和收纳装备，保留手中武器。");
+        closet.all = Config.Bind("装备显示", "一键隐藏装备", false, "隐藏本机角色和预览的穿戴与收纳装备，保留手中武器。");
         closet.worn = Config.Bind("装备适配", "装备幻化", false, "隐藏穿戴装备，保留收纳武器。优先使用一键隐藏。");
         closet.slots = new ConfigEntry<bool>[closet.names.Length];
         for (int i = 0; i < closet.slots.Length; ++i)

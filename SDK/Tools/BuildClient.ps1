@@ -29,6 +29,7 @@ $required = [ordered]@{
     'BepInEx/core/BepInEx.Unity.IL2CPP.dll' = '^6\.'
     'BepInEx/plugins/sptushonka/SPTushonka.Custom.dll' = '^5\.0\.0(?:\+|$)'
     'BepInEx/plugins/sptushonka/SPTushonka.Common.dll' = '^5\.0\.0(?:\+|$)'
+    'BepInEx/plugins/sptushonka/SPTushonka.Reflection.dll' = '^5\.0\.0(?:\+|$)'
 }
 foreach ($name in $required.Keys) {
     $item = Get-Item -LiteralPath (Join-Path $GameDir $name)

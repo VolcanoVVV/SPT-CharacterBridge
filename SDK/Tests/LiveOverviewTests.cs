@@ -102,6 +102,14 @@ internal static class LiveOverviewTests {
             var inventory = new RenderTexture(1248, 1814, 24);
             try {
                 Require(PortraitInput.AcceptEye(true, true, inventory, mono), "Rejected 5.0 inventory");
+                Require(PortraitInput.AcceptEye(true, false, inventory, mono, true) &&
+                        PortraitInput.AcceptEye(true, false, null, mono, true), "Rejected mono RenderStack camera");
+                Require(!PortraitInput.AcceptEye(true, false, null, mono, true, true) &&
+                        !PortraitInput.AcceptEye(false, false, inventory, mono, true, true) &&
+                        !PortraitInput.AcceptEye(true, false, inventory, Camera.MonoOrStereoscopicEye.Right, true) &&
+                        !PortraitInput.AcceptEye(false, false, null, Camera.MonoOrStereoscopicEye.Left, true),
+                        "Accepted an XR camera or an eye pass");
+                Debug.Log($"PLAYER MONO PASS {rig.P.id} game target/backbuffer, XR and per-eye exclusion");
                 Require(!PortraitInput.AcceptEye(true, false, inventory, mono) &&
                         !PortraitInput.AcceptEye(true, true, null, mono) &&
                         !PortraitInput.AcceptEye(true, true, inventory, Camera.MonoOrStereoscopicEye.Left),
@@ -278,6 +286,19 @@ internal static class LiveOverviewTests {
                 Require(camera.commandBufferCount == attached && portrait.Completed == 3, "Viewport buffer accumulation");
                 camera.targetTexture = null;
                 Require(!new PortraitInput(camera,0,0,false,true).valid, "Accepted partial backbuffer");
+                camera.rect = new Rect(.25f,.25f,.5f,.5f);
+                Require(!new PortraitInput(camera,0,0,true,false,true).valid, "Accepted offset screen output");
+                foreach (float scale in new[] { .5f, 2f/3, .75f }) {
+                    camera.rect = new Rect(0,0,scale,scale);
+                    var frame = new PortraitInput(camera,0,0,true,false,true);
+                    Require(frame.valid && frame.viewport == frame.Full && !frame.local &&
+                            frame.width == camera.scaledPixelWidth && frame.height == camera.scaledPixelHeight &&
+                            frame.width < Screen.width && frame.height < Screen.height &&
+                            !new PortraitInput(camera,0,0,true,false).valid &&
+                            !new PortraitInput(camera,0,0,true,true).valid, "Invalid scene input " + scale + " / " + frame.rejection);
+                }
+                camera.rect = layout;
+                Debug.Log("PLAYER VIEWPORT PASS " + rig.P.id);
                 camera.targetTexture = target;
                 Debug.Log($"PORTRAIT layout pixels {rig.P.id} shaded={shaded} outline={outline} outside={outside}");
             }

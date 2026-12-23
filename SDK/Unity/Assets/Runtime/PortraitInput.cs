@@ -8,6 +8,8 @@ namespace CharacterBridge {
   static bool Has(string method)=>Il2CppInterop.Runtime.IL2CPP.il2cpp_resolve_icall("UnityEngine."+method)!=System.IntPtr.Zero;
   internal static readonly bool Scaled=Has("Camera::get_scaledPixelWidth_Injected")&&Has("Camera::get_scaledPixelHeight_Injected");
   internal static readonly bool Stereo=Has("Camera::get_stereoEnabled_Injected");
+  static readonly bool xrActive=Has("XR.XRSettings::get_isDeviceActive");
+  internal static bool DeviceActive=>xrActive&&UnityEngine.XR.XRSettings.isDeviceActive;
   internal static readonly bool CameraAA=Has("Camera::get_allowMSAA_Injected");
   internal static readonly bool BufferCount=Has("Camera::get_commandBufferCount_Injected");
   // Unity can generate both managed wrappers even when the player strips
@@ -25,6 +27,7 @@ namespace CharacterBridge {
 #else
   internal static readonly bool Scissor=true;
 #endif
+  internal static bool DeviceActive=>false;
   internal static readonly bool Scaled=true,Stereo=true,CameraAA=true,BufferCount=true,Submesh=true,Motion=true,CheckSamples=true,BlendFormats=true,Hdr=true;
 #endif
   internal static int Samples(RenderTexture target){
@@ -44,16 +47,25 @@ namespace CharacterBridge {
   readonly Matrix4x4 clip;
   readonly float near;
   public Rect Full=>new Rect(0,0,width,height);
-  // The 5.0 inventory camera can report stereoEnabled for its ordinary UI
-  // texture. Never make this exception for a backbuffer, an eye pass, an
-  // array, a volume or a texture carrying an XR usage flag.
+  // EFT 5 can report stereoEnabled on both Camera_inventory and the
+  // RenderStack game camera. Only a game camera routed by the player
+  // adapter may accept a mono backbuffer. Preview always requires a texture.
   internal static bool MonoPreview(RenderTextureDescriptor target,Camera.MonoOrStereoscopicEye eye)=>
    eye==Camera.MonoOrStereoscopicEye.Mono&&target.dimension==TextureDimension.Tex2D&&
    target.volumeDepth==1&&target.vrUsage==VRTextureUsage.None;
-  internal static bool AcceptEye(bool stereo,bool overview,RenderTexture target,Camera.MonoOrStereoscopicEye eye)=>
-   overview&&target?MonoPreview(target.descriptor,eye):!stereo;
+  internal static bool AcceptEye(bool stereo,bool overview,RenderTexture target,Camera.MonoOrStereoscopicEye eye,
+                                 bool player=false,bool deviceActive=false){
+   if(player){
+    if(overview||deviceActive||eye!=Camera.MonoOrStereoscopicEye.Mono)return false;
+    return !target||MonoPreview(target.descriptor,eye);
+   }
+   return overview&&target?MonoPreview(target.descriptor,eye):!stereo;
+  }
+  internal static bool PlayerEye(Camera camera)=>camera&&camera.cameraType==CameraType.Game&&
+   AcceptEye(StereoFlag(camera),false,camera.targetTexture,camera.stereoActiveEye,true,PortraitPlatform.DeviceActive);
+  static bool StereoFlag(Camera camera)=>PortraitPlatform.Stereo&&camera.stereoEnabled;
   public PortraitInput(Camera cam,int w,int h,bool crop):this(cam,w,h,crop,false){}
-  internal PortraitInput(Camera cam,int w,int h,bool crop,bool overview){
+  internal PortraitInput(Camera cam,int w,int h,bool crop,bool overview,bool player=false){
    external=w>0&&h>0;
    width=external?w:PortraitPlatform.Scaled?cam.scaledPixelWidth:cam.pixelWidth;
    height=external?h:PortraitPlatform.Scaled?cam.scaledPixelHeight:cam.pixelHeight;
@@ -61,22 +73,28 @@ namespace CharacterBridge {
    samples=external?1:Samples(cam);
    var rect=cam.rect;
    bool full=rect.x==0f&&rect.y==0f&&rect.width==1f&&rect.height==1f;
-   var target=overview&&!external?cam.targetTexture:null;
+   var target=(overview||player)&&!external?cam.targetTexture:null;
    // A deferred model camera can use just part of its UI texture. Its depth
    // attachment still spans the whole texture. Restrict geometry to pixelRect,
    // keeping SV_Position, mask textures and the final resolve in target space.
-   bool layout=target&&!full;
-   if(layout||target&&(width<=0||height<=0)){
+   bool layout=!full&&target;
+   if(target&&(layout||width<=0||height<=0)){
     width=target.width;height=target.height;
    }
+   // FPS Camera RS uses an origin-aligned rect as the input resolution of
+   // RenderStack. With no explicit texture, CameraTarget's depth is local:
+   // 2560x1440 for a 2/3 view on a 3840x2160 display. Keep the camera's
+   // (scaled) pixel size, never expand it to the presentation resolution.
+   bool playerInput=player&&!external&&!target&&rect.x==0f&&rect.y==0f&&
+    rect.width>0f&&rect.height>0f&&rect.width<=1f&&rect.height<=1f;
    viewport=layout?cam.pixelRect:new Rect(0,0,width,height);
    bool corner=external&&rect.x==0f&&rect.y==0f&&rect.width>0f&&rect.width<1f&&Mathf.Approximately(rect.width,rect.height);
    bool supported=cam.cameraType==CameraType.Game||(cam.cameraType==CameraType.Preview&&cam.targetTexture);
-   bool stereo=PortraitPlatform.Stereo&&cam.stereoEnabled;
-   bool invalidEye=!AcceptEye(stereo,overview,target,target?cam.stereoActiveEye:Camera.MonoOrStereoscopicEye.Mono);
+   bool invalidEye=player?!PlayerEye(cam):
+    !AcceptEye(StereoFlag(cam),overview,target,target?cam.stereoActiveEye:Camera.MonoOrStereoscopicEye.Mono);
    rejection=!supported?"camera type":
     invalidEye?"stereo or layered target":
-    !full&&!corner&&!layout?"partial backbuffer":
+    !full&&!corner&&!layout&&!playerInput?"partial backbuffer":
     width<=0||height<=0?"empty target":
     layout&&!(viewport.width>0&&viewport.height>0&&viewport.x>=0&&viewport.y>=0&&
      viewport.xMax<=width+.01f&&viewport.yMax<=height+.01f)?"invalid viewport":null;

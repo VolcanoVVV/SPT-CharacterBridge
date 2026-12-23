@@ -457,16 +457,101 @@ internal static class PreviewStageTests {
                 scene.After(camera);
                 Require(scene.Effect.LastDraws == 1 && scene.Effect.LastHosts == 0 &&
                     livePixels.Any(x => !x.Equals(livePixels[0])), "No isolated world character");
+                var fullRect = camera.rect;
+                var partialRect = new Rect(.17f,.08f,.52f,.79f);
+                int buffers = camera.commandBufferCount;
+                scene.Effect.Detach(camera);
+                camera.rect = partialRect;
+                var plain = Read(null);
+                var group = new Portrait.Batch();
+                for (int passIndex = 0; passIndex < 2; passIndex++) {
+                    Require(scene.Prepare(camera, passIndex==0 ? group : null), "Partial world capture " + scene.Effect.Status);
+                    var overlay = Read(null);
+                    scene.After(camera);
+                    var area = camera.pixelRect;
+                    int changed = 0, outside = 0;
+                    for (int i = 0; i < overlay.Length; i++) {
+                        if (overlay[i].Equals(plain[i])) continue;
+                        int x = i % target.width, y = i / target.width;
+                        if (x < Mathf.FloorToInt(area.xMin) || x >= Mathf.CeilToInt(area.xMax) ||
+                            y < Mathf.FloorToInt(area.yMin) || y >= Mathf.CeilToInt(area.yMax)) ++outside;
+                        else ++changed;
+                    }
+                    Require(changed>100 && outside==0 && camera.rect==partialRect && camera.commandBufferCount==buffers,
+                        $"Misplaced scene viewport changed={changed} outside={outside}");
+                    Debug.Log($"WORLD LAYOUT PASS {p.id} mode={(passIndex==0 ? "group" : "single")} changed={changed} outside={outside}");
+                }
+                // A texture-backed sub-view cannot exercise RenderStack's
+                // smaller, viewport-local depth. Allocate the actual player
+                // capture with no texture and inspect its size on this frame.
+                scene.Effect.Detach(camera);
+                camera.targetTexture = null;
+                camera.orthographic = false;
+                camera.allowHDR = true;
+                var savedActive = RenderTexture.active;
+                try {
+                    RenderTexture.active = null;
+                    group.LocalComposite = false;
+                    foreach (float scale in new[] { 2f/3, .5f, 1f, 2f/3 }) {
+                        camera.rect = new Rect(0,0,scale,scale);
+                        group.Reset();
+                        Require(scene.Prepare(camera, group), "RenderStack prepare " + scene.Effect.Status);
+                        int expected = camera.scaledPixelWidth * camera.scaledPixelHeight;
+                        Require(expected > 0 && scene.Effect.ReadWork(camera, out long bytes, out int pixels) &&
+                            (pixels == expected || pixels == 2 * expected) && bytes == 4L * pixels &&
+                            camera.commandBufferCount == buffers, "Incorrect RenderStack allocation at " + scale);
+                        camera.Render();
+                        scene.After(camera);
+                    }
+                    Debug.Log("WORLD SCREEN PASS " + p.id);
+                } finally {
+                    scene.Effect.Detach(camera);
+                    RenderTexture.active = savedActive;
+                    camera.orthographic = true;
+                    camera.allowHDR = false;
+                    camera.targetTexture = target;
+                    camera.rect = fullRect;
+                }
                 var firstRig = scene.Snapshots().Single().rig;
+                scene.CanResize = (rig, size) => false;
+                scene.Resize(1.15f);
+                scene.Tick(1f / 60);
+                Require(scene.Actors == 1 && scene.Snapshots().Single().rig == firstRig, "Blocked resize dropped original rig");
+                scene.CanResize = null;
                 // POV and distance changes must not destroy the rig during temporary hiding.
                 foreach (var part in parts) part.enabled = false;
                 scene.Restore();
                 scene.Tick(1f / 60);
                 Require(!firstRig.Showing && parts.All(s => !s.forceRenderingOff), "Hidden POV leaked override");
+                var lower = parts.Single(x => x.sharedMesh.name == p.id + "_bottom");
+                var sourceLower = lower.sharedMesh;
+                lower.enabled = true;
+                scene.LocalFirstPerson = s => true;
+                scene.Tick(1f / 60);
+                Require(!firstRig.Showing && !lower.forceRenderingOff && lower.sharedMesh &&
+                    lower.sharedMesh.vertexCount == sourceLower.vertexCount, "Lost first-person lower renderer");
+                var displayMesh = firstRig.Skin.sharedMesh;
+                var probe = UnityEngine.Object.Instantiate(sourceLower);
+                try {
+                    bool exact = PartRest.Recover(probe, displayMesh, false);
+                    var sourceUv = sourceLower.uv;
+                    var fullUv = displayMesh.uv;
+                    int j = 0, matched = 0;
+                    foreach (var uv in sourceUv) {
+                        while (j < fullUv.Length && !fullUv[j].Equals(uv)) ++j;
+                        if (j == fullUv.Length) break;
+                        ++j;
+                        ++matched;
+                    }
+                    Require(!exact || lower.sharedMesh != sourceLower, "Exact lower body mesh was not used");
+                    Debug.Log($"LOWER POV {p.id} mapped={lower.sharedMesh != sourceLower} topology={exact} orderedUV={matched}/{sourceUv.Length}");
+                } finally { UnityEngine.Object.DestroyImmediate(probe); }
+                scene.LocalFirstPerson = s => false;
                 foreach (var part in parts) part.enabled = true;
                 scene.Restore();
                 scene.Tick(1f / 60);
                 Require(scene.Actors == 1 && scene.Snapshots().Single().rig == firstRig && firstRig.Showing, "Lost body on POV restore");
+                Require(lower.sharedMesh == sourceLower, "Unreleased first-person lower mesh");
                 equipped.Remove(head);
                 scene.Restore();
                 scene.Tick(1f / 60);
