@@ -17,7 +17,9 @@ $inputs = @{
     'Author/upper.paths'='upper.paths'
     'Author/hand.paths'='hand.paths'
     'Tests/InteractionTests.cs'='Unity/Assets/InteractionTests.cs'
+    'Tests/LiveOverviewTests.cs'='Unity/Assets/LiveOverviewTests.cs'
     'Tests/NativeRig/BodyExercise.cs'='Unity/Assets/BodyExercise.cs'
+    'Tests/NativeRig/LiveOverview.cs'='Unity/Assets/LiveOverview.cs'
     'Tests/NativeRig/ProbeSkeleton.cs'='Unity/Assets/ProbeSkeleton.cs'
     'Tests/MeleeGripTests.cs'='Unity/Assets/MeleeGripTests.cs'
     'Tests/PreviewHeldTests.cs'='Unity/Assets/PreviewHeldTests.cs'
@@ -80,6 +82,7 @@ try {
                     "BODY PROBE PASS $id frames=31"
                     "OVERVIEW PASS $id updates=120 bytes=0"
                     "OVERVIEW OWNERSHIP PASS $id"
+                    "LIVE OVERVIEW PASS $id"
                     "HAND BINDINGS PASS $id updates=120 bytes=0"
                     "MATERIAL CHANNELS PASS $id controls="
                     "ALLOC $id 120 updates=0"

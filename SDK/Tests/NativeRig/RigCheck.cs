@@ -27,7 +27,11 @@ public sealed class RigCheck : BasePlugin
 
     public override bool Unload()
     {
-        if (driver) Object.Destroy(driver);
+        if (driver)
+        {
+            driver.Stop();
+            Object.Destroy(driver);
+        }
         return true;
     }
 }
@@ -40,7 +44,9 @@ public sealed class MenuDriver : MonoBehaviour
     {
         if (Session?.Tick() == false) Object.Destroy(this);
     }
-    private void OnDestroy()
+    private void OnDisable() => Stop();
+    private void OnDestroy() => Stop();
+    internal void Stop()
     {
         Session?.Dispose();
         Session = null;
@@ -57,6 +63,7 @@ internal sealed class MenuCheck : IDisposable
     private EFT.UI.PlayerModelView preview;
     private EFT.PlayerBody body;
     private bool running;
+    private bool live;
     private IEnumerator<int> steps;
 
     internal MenuCheck(string root, Action<string> info, Action<string> error)
@@ -80,6 +87,8 @@ internal sealed class MenuCheck : IDisposable
                 overview = OverviewView.Find();
             if (overview && !overview.gameObject.activeInHierarchy) overview = null;
             var current = OverviewView.Read(overview, out var actor);
+            if (live && (!current || !actor || current != preview || actor != body))
+                throw new OperationCanceledException("Active overview changed, ending temporary display");
             if (current != preview || actor != body)
             {
                 gate.Observe(now, false);
@@ -106,7 +115,7 @@ internal sealed class MenuCheck : IDisposable
                 journal ??= new ProbeJournal(Path.Combine(root, "started"), GetType().Module.ModuleVersionId);
                 var renderers = body.GetComponentsInChildren<SkinnedMeshRenderer>(true);
                 int bound = renderers.Count(s => s && s.sharedMesh && s.rootBone);
-                log($"P4 OverallScreen preview loaded, skinned renderers={renderers.Length} rooted={bound}, isolated checks follow");
+                log($"P4 OverallScreen preview loaded, skinned renderers={renderers.Length} rooted={bound}");
             }
             running = true;
             steps ??= Run();
@@ -132,14 +141,24 @@ internal sealed class MenuCheck : IDisposable
     private IEnumerator<int> Run()
     {
         var pilots = File.ReadAllLines(Path.Combine(root, "pilots.txt"));
+        live = pilots.Length == 3 && pilots[2] == "live-overview-v1";
+        if (live) Array.Resize(ref pilots, 2);
         var paths = File.ReadAllLines(Path.Combine(root, "hand.paths"));
         if (pilots.Length != 2 || paths.Length == 0) throw new InvalidDataException("Missing pilot input");
         var routes = new HashSet<string>(pilots, StringComparer.Ordinal);
         if (!routes.Contains("daniya rest") || !routes.Contains("perlica host"))
             throw new InvalidDataException("Expected distinct Daniya/rest and Perlica/host inputs");
+        var upper = File.ReadAllLines(Path.Combine(root, "upper.paths"));
+        if (live)
+        {
+            log("P4 live overview trial, temporary display only");
+            foreach (var pilot in pilots)
+                foreach (int frame in RunBody(pilot.Split(' ')[0], upper)) yield return frame;
+            log("P4 PASS both live overview rigs restored and unloaded");
+            yield break;
+        }
         foreach (int step in ProbeBatch.Run(pilots, "both isolated hand rigs", pilot => RunHand(pilot, paths), log, fail))
             yield return step;
-        var upper = File.ReadAllLines(Path.Combine(root, "upper.paths"));
         foreach (int step in ProbeBatch.Run(pilots, "both isolated bodies restored and unloaded",
                      pilot => RunBody(pilot.Split(' ')[0], upper), log, fail))
             yield return step;
@@ -227,11 +246,33 @@ internal sealed class MenuCheck : IDisposable
                 var address = bundle.GetAllAssetNames().Single(a => a.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase));
                 parts[i] = RigAssets.Load<GameObject>(bundle, address).GetComponentInChildren<SkinnedMeshRenderer>(true).sharedMesh;
             }
-            foreach (int frame in BodyExercise.Run(profile, assets.Prefab, paths, parts)) yield return frame;
-            log($"P4 {profile.id} body motion=0.060m frames=31 host restored");
-            yield return 0; // Allow deferred Destroy on the body and host before unloading.
+            if (!live)
+            {
+                foreach (int frame in BodyExercise.Run(profile, assets.Prefab, paths, parts)) yield return frame;
+                log($"P4 {profile.id} body motion=0.060m frames=31 host restored");
+                yield return 0;
+            }
             var shader = CharacterAsset.ResolveDisplay(profile, bundles[0], null, assets);
             log($"P4 {profile.id} renderer validated {shader.name}");
+            if (live)
+            {
+                using (var trial = new LiveOverview(body.gameObject, profile, assets.Prefab, paths, parts))
+                {
+                    log($"P4 {profile.id} live bones={trial.Matched}/{paths.Length} hidden={trial.Hidden} layer={trial.Current.Skin.gameObject.layer}");
+                    long start = Environment.TickCount64;
+                    while (Environment.TickCount64 - start < 5000)
+                    {
+                        trial.Tick();
+                        if (Environment.TickCount64 - start > 1000 && trial.VisibleFrames == 0)
+                            throw new InvalidOperationException("No camera reported the preview visible");
+                        yield return 0;
+                    }
+                    log($"P4 {profile.id} live frames={trial.Frames} visible={trial.VisibleFrames} maxRootError={trial.MaxDrift:F7}m");
+                    if (trial.VisibleFrames < 2) throw new InvalidOperationException("Insufficient visible frames");
+                }
+                log($"P4 {profile.id} live host restored");
+            }
+            // Allow deferred Destroy before unloading the model bundle.
             yield return 0;
         }
         finally

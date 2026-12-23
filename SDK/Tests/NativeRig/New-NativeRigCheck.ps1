@@ -3,7 +3,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string[]] $Workspaces,
-    [string] $GameDir = $env:CB_GAME
+    [string] $GameDir = $env:CB_GAME,
+    [switch] $LiveOverview
 )
 $ErrorActionPreference='Stop'
 $sdk = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -70,6 +71,7 @@ $rows = foreach ($name in $inputs.Keys) {
     if ((Get-FileHash -LiteralPath $dst).Hash -ne $hash) { throw "Copy changed: $name" }
     "$hash  $name"
 }
+if ($LiveOverview) { $pilots.Add('live-overview-v1') }
 $pilots | Set-Content -LiteralPath "$output/pilots.txt" -Encoding utf8
 $rows += "$((Get-FileHash -LiteralPath "$output/pilots.txt").Hash)  pilots.txt"
 $rows | Set-Content -LiteralPath "$output/SHA256SUMS.txt" -Encoding utf8
