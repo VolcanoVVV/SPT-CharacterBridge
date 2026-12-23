@@ -5,6 +5,7 @@ param(
     [string] $Editor = $env:CB_UNITY,
     [switch] $VerifyInputs,
     [switch] $ManagedCloth,
+    [switch] $WithRoles,
     [string] $CompareCloth,
     [ValidateRange(60,3600)][int] $TimeoutSeconds=900
 )
@@ -75,6 +76,17 @@ foreach ($workspace in $Workspaces) {
         throw "Expected one unique role: $workspace"
     }
     $ids.Add($id)
+    if ($WithRoles) {
+        if ($id -cnotin 'Perlica','Daniya') { throw "No IL2CPP pilot module for $id" }
+        $root = Join-Path (Split-Path $sdk -Parent) "RolePacks/$id"
+        $destination = "$trial/Unity/Assets/LocalRoles/$id"
+        [void][IO.Directory]::CreateDirectory($destination)
+        Assert-CbPlainPath $root -IgnorePins
+        foreach ($script in Get-ChildItem -LiteralPath $root -File -Filter '*.cs') {
+            Assert-CbPlainPath $script.FullName -IgnorePins
+            [IO.File]::Copy($script.FullName,"$destination/$($script.Name)",$false)
+        }
+    }
     $name = $id.ToLowerInvariant()
     Assert-CbPlainPath "$workspace/role-bundles.sha256" -IgnorePins
     $hashes = Get-Content -LiteralPath "$workspace/role-bundles.sha256"
@@ -115,6 +127,9 @@ try {
     foreach ($mode in 'Run','Rifles','Props','Wrists') {
         $markers = @('INTERACTION complete')
         if ($mode -eq 'Run') { $markers += 'WORKSHOP GEAR PASS', 'WORKSHOP LENS PASS' }
+        if ($mode -eq 'Run' -and $WithRoles) {
+            foreach ($id in $ids) { $markers += "WORKSHOP EXTENSION PASS $id" }
+        }
         if ($mode -eq 'Run') { $markers += 'GEAR VISIBILITY PASS','GRIP complete','CB MENU PASS original flags/late child/replacement/nested view/cleanup/offset' }
         Invoke-CbUnity6 @run -Step $mode -Method "InteractionTests.$mode" -Expected $markers
         $lines = Get-Content -LiteralPath "$trial/$mode.log"

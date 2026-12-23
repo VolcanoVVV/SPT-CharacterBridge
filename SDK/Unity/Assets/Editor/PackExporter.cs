@@ -117,7 +117,7 @@ public static class PackExporter {
   if(!registered.Contains(id,StringComparer.OrdinalIgnoreCase))return result;
   if(!registered.Contains(id))throw new InvalidDataException("Wrong extension ID case: "+id);
   string name="LocalRole."+id;
-  string dll="../../RolePacks/"+id+"/bin/Release/netstandard2.1/"+name+".dll";
+  string dll="../../RolePacks/"+id+"/bin/Release/net10.0/"+name+".dll";
   if(!File.Exists(dll)||System.Reflection.AssemblyName.GetAssemblyName(Path.GetFullPath(dll)).Name!=name)
    throw new InvalidDataException("Build the matching extension first: ./Build.ps1 -WithRoles ("+id+")");
   string folder="BepInEx/plugins/CharacterBridgeRoles/"+id+"/";

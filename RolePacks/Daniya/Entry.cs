@@ -1,47 +1,66 @@
 using CharacterBridge;
 #if CB_CLIENT
 using BepInEx;
+using BepInEx.Unity.IL2CPP;
 namespace LocalRoles {
-[UnityEngine.DefaultExecutionOrder(16500)]
 [BepInPlugin("local.characterbridge.daniya","Daniya / CharacterBridge","2.3.4")]
-[BepInDependency("com.volcano.characterbridge","0.8.68.33")]
+[BepInDependency("com.volcano.characterbridge","0.9.0")]
 [BepInProcess("EscapeFromTarkov.exe")]
-public sealed class DaniyaEntry : BaseUnityPlugin {
+public sealed class DaniyaEntry : BasePlugin {
  readonly RoleModule instance=new DaniyaModule();
- void Awake(){
+ UnityEngine.Camera.CameraCallback before,after;
+ int nightId,worldMask,frame=-1;
+ readonly System.Collections.Generic.Stack<float> saved=new();
+ public override void Load(){
   RoleModule.Register("Daniya",instance);
+  try{
+   nightId=UnityEngine.Shader.PropertyToID("_DaniyaNight");
+   foreach(var name in new[]{"Terrain","StaticObject","HighPolyCollider","LowPolyCollider","Player"}){
+    int layer=UnityEngine.LayerMask.NameToLayer(name);
+    if(layer>=0)worldMask|=1<<layer;
+   }
+   before=new System.Action<UnityEngine.Camera>(BeforeCamera);
+   after=new System.Action<UnityEngine.Camera>(AfterCamera);
+   UnityEngine.Camera.onPreCull+=before;
+   UnityEngine.Camera.onPostRender+=after;
+  }catch(System.Exception error){
+   Detach();
+   Log.LogWarning("Daniya camera lighting unavailable: "+error.Message);
+  }
  }
- void LateUpdate(){
-  // Discard unpaired pre-cull events if a camera was disabled during a scene change.
-  if(saved.Count>0){saved.Clear();UnityEngine.Shader.SetGlobalFloat(nightId,0f);}
- }
- int nightId;
- int worldMask;
- readonly System.Collections.Generic.Stack<float> saved=new System.Collections.Generic.Stack<float>();
- void OnEnable(){
-  nightId=UnityEngine.Shader.PropertyToID("_DaniyaNight");
-  worldMask=UnityEngine.LayerMask.GetMask("Terrain","StaticObject","HighPolyCollider","LowPolyCollider","Player");
-  UnityEngine.Camera.onPreCull+=BeforeCamera;
-  UnityEngine.Camera.onPostRender+=AfterCamera;
+ void Restore(){
+  while(saved.Count>0)UnityEngine.Shader.SetGlobalFloat(nightId,saved.Pop());
  }
  void BeforeCamera(UnityEngine.Camera cam){
+  if(frame!=UnityEngine.Time.frameCount){Restore();frame=UnityEngine.Time.frameCount;}
   saved.Push(UnityEngine.Shader.GetGlobalFloat(nightId));
-  float night=0;
-  if(cam&&cam.cameraType==UnityEngine.CameraType.Game&&(cam.cullingMask&worldMask)!=0&&TOD_Sky.Instantiated){
-   var sky=TOD_Sky.Instance;
-   if(sky&&sky.isActiveAndEnabled)night=DaniyaLight.Twilight(sky.SunZenith);
+  try{
+   float night=0;
+   if(cam&&cam.cameraType==UnityEngine.CameraType.Game&&(cam.cullingMask&worldMask)!=0&&TOD_Sky.Instantiated){
+    var sky=TOD_Sky.Instance;
+    if(sky&&sky.isActiveAndEnabled)night=DaniyaLight.Twilight(sky.SunZenith);
+   }
+   UnityEngine.Shader.SetGlobalFloat(nightId,night);
+  }catch(System.Exception error){
+   Detach();
+   Log.LogWarning("Daniya camera lighting disabled: "+error.Message);
   }
-  UnityEngine.Shader.SetGlobalFloat(nightId,night);
  }
  void AfterCamera(UnityEngine.Camera cam){
-  UnityEngine.Shader.SetGlobalFloat(nightId,saved.Count>0?saved.Pop():0f);
+  if(saved.Count>0)UnityEngine.Shader.SetGlobalFloat(nightId,saved.Pop());
  }
- void OnDisable(){
-  UnityEngine.Camera.onPreCull-=BeforeCamera;
-  UnityEngine.Camera.onPostRender-=AfterCamera;
-  saved.Clear();UnityEngine.Shader.SetGlobalFloat(nightId,0f);
+ void Detach(){
+  try{if(before!=null)UnityEngine.Camera.onPreCull-=before;}
+  finally{
+   try{if(after!=null)UnityEngine.Camera.onPostRender-=after;}
+   finally{before=after=null;Restore();}
+  }
  }
- void OnDestroy(){RoleModule.Unregister("Daniya",instance);}
+ public override bool Unload(){
+  RoleModule.Unregister("Daniya",instance);
+  Detach();
+  return true;
+ }
 }
 }
 #elif UNITY_EDITOR

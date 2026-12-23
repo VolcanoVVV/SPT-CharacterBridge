@@ -3,12 +3,12 @@ using CharacterBridge;
 using BepInEx;
 namespace LocalRoles {
 [BepInPlugin("local.characterbridge.yvonne","Yvonne / CharacterBridge","1.0.0")]
-[BepInDependency("com.volcano.characterbridge","0.8.68.33")]
+[BepInDependency("com.volcano.characterbridge","0.9.0")]
 [BepInProcess("EscapeFromTarkov.exe")]
-public sealed class YvonneEntry : BaseUnityPlugin {
+public sealed class YvonneEntry : BepInEx.Unity.IL2CPP.BasePlugin {
  readonly RoleModule instance=new YvonneModule();
- void Awake()=>RoleModule.Register("Yvonne",instance);
- void OnDestroy()=>RoleModule.Unregister("Yvonne",instance);
+ public override void Load()=>RoleModule.Register("Yvonne",instance);
+ public override bool Unload(){RoleModule.Unregister("Yvonne",instance);return true;}
 }
 }
 #elif UNITY_EDITOR

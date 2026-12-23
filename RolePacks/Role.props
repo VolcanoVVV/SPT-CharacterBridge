@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <DefineConstants>$(DefineConstants);CB_CLIENT;CB_IL2CPP</DefineConstants>
+    <NuGetAudit>false</NuGetAudit>
+    <PathMap>$(MSBuildProjectDirectory)=/_/Roles/$(AssemblyName)</PathMap>
+  </PropertyGroup>
+  <Import Project="../SDK/Il2Cpp.props" />
+  <ItemGroup>
+    <ProjectReference Include="../../SDK/Client/CharacterBridge.csproj" Private="false" />
+    <Reference Include="$(Interop)/UnityEngine.AnimationModule.dll;$(Interop)/Comfort.dll" Private="false" />
+  </ItemGroup>
+</Project>

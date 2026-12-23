@@ -8,7 +8,7 @@ $expected=@{}
 if($Id -cin $extensions){
  $client="BepInEx/plugins/CharacterBridgeRoles/$Id"
  $projects="$PSScriptRoot/../../RolePacks"
- $expected["$client/LocalRole.$Id.dll"]="$projects/$Id/bin/Release/netstandard2.1/LocalRole.$Id.dll"
+ $expected["$client/LocalRole.$Id.dll"]="$projects/$Id/bin/Release/net10.0/LocalRole.$Id.dll"
  $expected["$client/LICENSE.md"]="$projects/LICENSE.md"
 }
 . "$PSScriptRoot/CBLicenses.ps1"

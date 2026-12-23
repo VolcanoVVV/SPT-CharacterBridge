@@ -4,19 +4,21 @@
 
 ## 判读
 
-- **菜单** 98 条，能定位到菜单执行路径。**条件** 206 条，需要对应材质、装备、表情、动作或动态骨等输入。这两类均未逐项实机验收。
+- **菜单** 98 条，能定位到菜单执行路径。**条件** 212 条，需要对应材质、装备、表情、动作或动态骨等输入。这两类均未逐项实机验收。
 - **场景** 35 条，当前菜单没有相应输入或维持预览专用策略。保留绑定不代表已在战局生效。
-- **待接** 38 条，仍缺宿主、模块或信号。**缺包** 36 条，当前试点角色包或扩展未提供相应控件。**历史** 9 条，旧配置留存项，须查证迁移或停用情况。**暂缓** 2 条，Fika 不在本轮。
+- **待接** 38 条，仍缺宿主、模块或信号。**缺包** 30 条，当前试点角色包或扩展未提供相应控件。**历史** 9 条，旧配置留存项，须查证迁移或停用情况。**暂缓** 2 条，Fika 不在本轮。
 - 123 个启动时通用绑定由 [WorkshopParity.cs](SDK/Tests/IL2CPP/WorkshopParity.cs) 检查。其余项包含窗口首次创建时注册的参数、角色动态参数、启用开关和待处理项。该测试只检查注册。控件的联动和渲染结果另见[验证步骤](VERIFY.md)。
 - 代码入口按 [Client](SDK/Client)、[IL2CPP](SDK/Client/IL2CPP)、[Diagnostics](SDK/Client/Diagnostics) 和 [Runtime](SDK/Unity/Assets/Runtime) 下的文件名或类型标识。表中提到 4.1 的入口仅供追溯。
 
 ## 两项回归
 
 1. 完整角色首次显示。旧插件还监听身体蒙皮更新与预览加载完成。5.0 补回这些入口，并在相机裁剪前检查装配状态。未完成的整身模型只在本次相机绘制时暂时隐藏，渲染结束还原。已完成的模型立即对齐，不等低频重试。单件与图标仍允许单独渲染。验收要包括首次进入、换装、退回重开和原版角色。
-2. 枪模动态缩放。沿 4.1 的 `PresentationLayer` 路径，用预览动画器当前武器类型和胸前挂点识别手持物。按臂展调整手持物和背负长枪，保留枪套尺寸。旧实例或挂点失效后不写回新实例。总览中持长枪操作 0 → 1 → 2.5 → 1 → 0，松手后看 `Workshop grip` 日志和画面，同时检查双手跟随与归零。达妮娅的臂展比例约 0.776，变化比佩丽卡的 0.960 明显。没有手持枪的相机不能证明手持缩放。
+2. 枪模动态缩放。沿 4.1 的 `PresentationLayer` 路径，用预览动画器当前武器类型和胸前挂点识别手持物。按臂展调整手持物和背负长枪，保留枪套尺寸。旧实例或挂点失效后不写回新实例。总览中持长枪操作 0 → 1 → 2.5 → 1 → 0，松手后看 `Workshop grip` 日志和画面，同时检查双手跟随与归零。达妮娅通用适配的臂展比例约 0.776，安装本地扩展后按手掌校准为 0.720，变化比佩丽卡的 0.960 明显。没有手持枪的相机不能证明手持缩放。
 3. 区分渲染与绑定。Unity 6 回归检查首个相机回调、枪模真实 Transform、物理步进、延迟渲染镜片像素及恢复。实机还需验证 EFT 回调时序和武器识别。Ctrl+F6 打开光照面板，Ctrl+F7 临时对比，Ctrl+F8 开始或取消性能对照，Ctrl+F9 查看角色包，Ctrl+F10 查看骨骼与物理。默认均使用左 Ctrl，允许重绑。
 
 ## 角色输入
+
+维护者已实测达妮娅总览，确认骨架闪现和枪模缩放两项回归均已消失。该次为通用适配，首次记录的总览相机有一个展示实例，无原版宿主绘制。滑杆从 1.00 到 1.54 时，实际缩放从 0.776 到 0.654。本地扩展另验。六项物理参数已分别验证最小值、最大值和重置对求解器字段的影响。
 
 以 Unity 生成的角色 bundle 清单为准。佩丽卡本轮使用通用渲染，配方只提供版本和名称。旧版 29 个材质键不能直接套到通用材质。达妮娅打包的 `ArtSettings.json` 含 47 个材质控件，其中 16 个在打包期间生成。另有 21 个 Performance 参数。旧键 `wave25Mix` 未声明，不能假定它与 `waveMix` 等价。下一步应先恢复匹配的角色配方或给出逐项映射，再验收材质变化。
 
@@ -102,7 +104,7 @@
 | Performance.Daniya | `anger`、`blush`、`breath`、`doubt`、`fade`、`heart`、`index`、`joy`、`laugh`、`motion`、`pace`、`pupil`、`sad`、`squint`、`star`、`stare`、`surface`、`surprise`、`talk`、`weight`、`wink` | 条件 | RoleBindings.Sync → PmxPerformance.Set → OverviewMotion.Tick → PmxPlayer.Step，依赖对应表情或动作 |
 | Physics.Daniya | `compression`、`pressSpeed`、`releaseSpeed` | 条件 | RoleBindings.ApplyContact → UpperContactProfile，需有效接触网格 |
 | Physics.Daniya | `deflect` | 待接 | 接触回避需要动作输入 |
-| Physics.Daniya | `drag`、`flex`、`gem`、`link`、`swing`、`wind` | 缺包 | 需要角色物理扩展的参数声明和消费者 |
+| Physics.Daniya | `drag`、`flex`、`gem`、`link`、`swing`、`wind` | 条件 | RoleBindings.SyncModule → DaniyaModule.SetParameter → DaniyaPendant / DaniyaDrape，需本地插件 |
 | Role.Daniya | `altitude`、`artInkCloth`、`artInkFace`、`artInkHair`、`artInkMetal`、`artInkSkin`、`artInkTrim`、`azimuth`、`bias`、`cheek`、`dayPreview`、`dayTone`、`direct`、`fringe`、`irisDepth`、`lash`、`menuIris`、`menuSkin`、`micro`、`napContact`、`napLock`、`napScatter`、`napShade`、`nose`、`referenceFill`、`satinBlue`、`shape`、`skinBody`、`skinFace`、`skinForm`、`soft`、`sunRim`、`triangle`、`veilAngle`、`veilBrow`、`veilDensity`、`veilFeather`、`veilGlint`、`veilIris`、`veilLash`、`veilRetention`、`veilStrength`、`veilWhite`、`waveCool`、`waveDepth`、`waveMix`、`waveValue` | 条件 | RoleBindings.Sync → RoleControl.Apply → 对应材质槽或角色参数 |
 | Role.Daniya | `wave25Mix` | 缺包 | 当前试点包不声明此项，需核对原版角色配方与材质 |
 | Role.Perlica | `density`、`densityRain`、`direction`、`ef20`、`ef21`、`ef23`、`ef3Eye`、`ef3Face`、`ef3Hair`、`ef5Eye1`、`ef5Face1`、`ef5Strand3`、`ef5Surface0`、`ef8Body`、`ef8Eye`、`ef8Face`、`ef8Hair`、`gloss`、`glossRain`、`iris`、`lengthRain`、`motion`、`pupil`、`rainFloor`、`roughness`、`stretch`、`surfaceMix`、`transmission`、`weave` | 缺包 | 当前试点包不声明此项，需核对原版角色配方与材质 |

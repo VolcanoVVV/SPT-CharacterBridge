@@ -185,6 +185,15 @@ internal static class PreviewStageTests {
                 Debug.Log("WORKSHOP FIRST CAMERA PASS " + p.id);
                 Require(bound != null && (p.art.role?.performance == null || bound.Performance != null), "Missing PMX player");
                 if (p.secondary?.Length > 0) Require(bound.Secondary != null, "Missing secondary motion");
+                if (RoleModule.Find(p.id) != null) {
+                    var actor = stage.Snapshots().Single().rig;
+                    Require(actor.motion != null, "Local solver missing for " + p.id);
+                    if (p.id == "Perlica")
+                        foreach (string key in new[] { "CB_Shoulder_L", "CB_Shoulder_R", "CB_Collar_L", "CB_Collar_R" })
+                            Require(actor.Skin.sharedMesh.GetBlendShapeIndex(key) >= 0 &&
+                                    assets.Avatar.sharedMesh.GetBlendShapeIndex(key) < 0, "Missing or leaked coat shape " + key);
+                    Debug.Log("WORKSHOP EXTENSION PASS " + p.id);
+                }
                 float phase = bound.Performance?.Phase ?? 0;
                 stage.Restore();
                 stage.Tick(1f / 60);

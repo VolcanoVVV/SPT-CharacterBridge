@@ -45,7 +45,11 @@ internal static class DaniyaHands {
       delta[i]=(d*.022f-axis*.011f)*weight*Mathf.Max(0,Vector3.Dot(d,basis[k]));
      }
      shapes[k]=driver.renderMesh.blendShapeCount;
+#if CB_IL2CPP
+     driver.renderMesh.AddBlendShapeFrame("Cuff"+side+k,100,delta,Empty,Empty);
+#else
      driver.renderMesh.AddBlendShapeFrame("Cuff"+side+k,100,delta,null,null);
+#endif
     }
    }
    public void Apply(SkinnedMeshRenderer target,float scale,MotionContacts.Quality quality){
@@ -67,8 +71,16 @@ internal static class DaniyaHands {
   }
   void CreateCuffs(){
    if(!renderMesh.isReadable||renderMesh.subMeshCount!=5)return;
-   var v=renderMesh.vertices;var d=new Vector3[v.Length];
+   Vector3[] v=renderMesh.vertices;
+#if CB_IL2CPP
+   // Writes through an implicit managed-to-native array conversion would be lost.
+   var native=new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector3>(v.Length);
+   renderMesh.GetBlendShapeFrameVertices(shape,0,native,Empty,Empty);
+   Vector3[] d=native;
+#else
+   var d=new Vector3[v.Length];
    renderMesh.GetBlendShapeFrameVertices(shape,0,d,null,null);
+#endif
    for(int i=0;i<v.Length;i++)v[i]+=d[i];
    var fabric=renderMesh.GetTriangles(0);
    foreach(string side in new[]{"_l","_r"})cuffs.Add(new Cuff(this,side,v,fabric,d));
@@ -105,7 +117,12 @@ internal static class DaniyaHands {
   readonly Mesh mesh;
   readonly Transform[] host;
   readonly Mesh renderMesh;
+#if CB_IL2CPP
+  static readonly Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector3> Empty=new(0);
+  readonly Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Matrix4x4> matrices;
+#else
   readonly Matrix4x4[] matrices;
+#endif
   readonly int shape;
   readonly float oldWeight;
   readonly List<Node> order=new List<Node>();

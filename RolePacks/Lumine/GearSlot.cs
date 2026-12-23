@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using EFT;
 using EFT.InventoryLogic;
 using UnityEngine;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 
 namespace LocalRoles {
  // Each motion owns the two accessory bones and the renderer overrides for its own body.
@@ -9,9 +11,9 @@ namespace LocalRoles {
   readonly Transform mount;
   readonly EquipmentSlot slot;
   PlayerBody.SlotView view;
-  Renderer[] renderers;
+  Il2CppReferenceArray<Renderer> renderers;
   GameObject model;
-  EFT.Visual.Dress[] dresses;
+  Il2CppReferenceArray<EFT.Visual.Dress> dresses;
   readonly List<Renderer> targets=new List<Renderer>();
   readonly List<Renderer> changed=new List<Renderer>();
   public GearSlot(Transform mount,EquipmentSlot slot){
@@ -19,10 +21,10 @@ namespace LocalRoles {
   }
   public static bool Target(PlayerBody.SlotView v)=>v!=null&&
    (v.EquipmentSlot==EquipmentSlot.Earpiece||v.EquipmentSlot==EquipmentSlot.Eyewear);
-  void Include(Renderer[] group){
+  void Include(Il2CppArrayBase<Renderer> group){
    if(group==null)return;
    foreach(var r in group)
-    if((r is MeshRenderer||r is SkinnedMeshRenderer)&&r&&!targets.Contains(r))targets.Add(r);
+    if(r&&(r.TryCast<MeshRenderer>()||r.TryCast<SkinnedMeshRenderer>())&&!targets.Contains(r))targets.Add(r);
   }
   void Capture(PlayerBody.SlotView next){
    view=next;model=next.Model;renderers=next.Renderers;dresses=next.Dresses;
@@ -38,7 +40,8 @@ namespace LocalRoles {
     if(mount.localScale!=scale)mount.localScale=scale;
    }
    if(!show||!Target(next)||next.EquipmentSlot!=slot){Release();return;}
-   if(view!=next||model!=next.Model||renderers!=next.Renderers||dresses!=next.Dresses){
+   if(view?.Pointer!=next.Pointer||model!=next.Model||renderers?.Pointer!=next.Renderers?.Pointer||
+      dresses?.Pointer!=next.Dresses?.Pointer){
     Release();Capture(next);
    }
    // Bridge checks forceRenderingOff for fitted rigid proxies and smooth lenses.
@@ -50,7 +53,7 @@ namespace LocalRoles {
    }
   }
   public void Detach(PlayerBody.SlotView source){
-   if(view==source)Release();
+   if(view?.Pointer==source?.Pointer)Release();
   }
   void Release(){
    if(view==null)return;

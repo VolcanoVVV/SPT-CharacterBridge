@@ -7,12 +7,12 @@ using BepInEx;
 namespace LocalRoles {
 #if CB_CLIENT
  [BepInPlugin("local.characterbridge.lacrimosa","安魂曲 · 鎏金交响诗","0.1.7")]
- [BepInDependency("com.volcano.characterbridge","0.8.68.33")]
+ [BepInDependency("com.volcano.characterbridge","0.9.0")]
  [BepInProcess("EscapeFromTarkov.exe")]
- public sealed class LacrimosaEntry:BaseUnityPlugin {
+ public sealed class LacrimosaEntry:BepInEx.Unity.IL2CPP.BasePlugin {
   readonly LacrimosaFit provider=new LacrimosaFit();
-  void Awake()=>RoleModule.Register("Lacrimosa",provider);
-  void OnDestroy()=>RoleModule.Unregister("Lacrimosa",provider);
+  public override void Load()=>RoleModule.Register("Lacrimosa",provider);
+  public override bool Unload(){RoleModule.Unregister("Lacrimosa",provider);return true;}
  }
 #endif
  public sealed class LacrimosaFit:RoleModule {

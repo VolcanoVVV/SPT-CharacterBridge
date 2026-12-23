@@ -6,12 +6,12 @@ using UnityEngine;
 namespace LocalRoles {
 #if CB_CLIENT
  [BepInEx.BepInPlugin("local.characterbridge.appraiser","鉴定师 · 夏日澄空","1.1.0")]
- [BepInEx.BepInDependency("com.volcano.characterbridge","0.8.68.33")]
+ [BepInEx.BepInDependency("com.volcano.characterbridge","0.9.0")]
  [BepInEx.BepInProcess("EscapeFromTarkov.exe")]
- public sealed class AppraiserEntry:BepInEx.BaseUnityPlugin {
+ public sealed class AppraiserEntry:BepInEx.Unity.IL2CPP.BasePlugin {
   readonly AppraiserModule module=new AppraiserModule();
-  void Awake()=>RoleModule.Register("Appraiser",module);
-  void OnDestroy()=>RoleModule.Unregister("Appraiser",module);
+  public override void Load()=>RoleModule.Register("Appraiser",module);
+  public override bool Unload(){RoleModule.Unregister("Appraiser",module);return true;}
  }
 #endif
  public sealed class AppraiserModule:RoleModule {

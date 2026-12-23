@@ -14,8 +14,8 @@ $sdk = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'CBLicenses.ps1')
 & (Join-Path $PSScriptRoot 'CheckVersion.ps1')
 $version = (Get-Content -LiteralPath "$sdk/VERSION" -Raw).Trim()
-if ($WithDance -or $WithRoles -or $FikaDll) {
-    throw 'The P5 workshop preview does not yet include Dance, role extensions or Fika.'
+if ($WithDance -or $FikaDll) {
+    throw 'The P5 workshop preview does not yet include Dance or Fika.'
 }
 if (!$GameDir -or !(Test-Path -LiteralPath $GameDir -PathType Container)) {
     throw 'Pass -GameDir or set CB_GAME to the SPT 5.0.0 game root.'
@@ -81,6 +81,13 @@ $test = "$sdk/Tests/IL2CPP"
 if ($LASTEXITCODE) { throw 'IL2CPP compilation failed' }
 & dotnet "$test/bin/Release/net10.0/ClientLifecycleTests.dll" $GameDir
 if ($LASTEXITCODE) { throw 'IL2CPP lifecycle checks failed' }
+if ($WithRoles) {
+    # Build trusted local plugins for their individual role archives. The
+    # core ZIP must keep working without any role plugin installed.
+    & "$PSScriptRoot/BuildRoleExtensions.ps1" -GameDir $GameDir -ClientResources $resources
+    & dotnet "$test/bin/Release/net10.0/ClientLifecycleTests.dll" $GameDir --local-roles
+    if ($LASTEXITCODE) { throw 'Role extension regression' }
+}
 
 $run = Join-Path $sdk ("Build/Packages/{0}-P5-Workshop-{1}" -f $version,[guid]::NewGuid().ToString('N'))
 $stage = Join-Path $run 'P5-Workshop'

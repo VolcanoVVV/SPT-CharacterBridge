@@ -5,12 +5,12 @@ using UnityEngine;
 using BepInEx;
 namespace LocalRoles {
  [BepInPlugin("local.characterbridge.luxier","Luxier / CharacterBridge","1.2.1")]
- [BepInDependency("com.volcano.characterbridge","0.8.68.33")]
+ [BepInDependency("com.volcano.characterbridge","0.9.0")]
  [BepInProcess("EscapeFromTarkov.exe")]
- public sealed class LuxierEntry:BaseUnityPlugin {
+ public sealed class LuxierEntry:BepInEx.Unity.IL2CPP.BasePlugin {
   readonly CharacterBridge.LuxierModule module=new CharacterBridge.LuxierModule();
-  void Awake()=>CharacterBridge.RoleModule.Register("Luxier",module);
-  void OnDestroy()=>CharacterBridge.RoleModule.Unregister("Luxier",module);
+  public override void Load()=>CharacterBridge.RoleModule.Register("Luxier",module);
+  public override bool Unload(){CharacterBridge.RoleModule.Unregister("Luxier",module);return true;}
  }
 }
 #endif

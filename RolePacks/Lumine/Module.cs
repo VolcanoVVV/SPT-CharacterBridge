@@ -8,14 +8,15 @@ using UnityEngine;
 
 namespace LocalRoles {
  [BepInPlugin("local.characterbridge.lumine","萤 · 元素战争","1.1.0")]
- [BepInDependency("com.volcano.characterbridge","0.8.68.33")]
+ [BepInDependency("com.volcano.characterbridge","0.9.0")]
  [BepInProcess("EscapeFromTarkov.exe")]
- public sealed class LumineEntry : BaseUnityPlugin {
+ public sealed class LumineEntry : BepInEx.Unity.IL2CPP.BasePlugin {
   readonly LumineModule role=new LumineModule();
   static LumineModule current;
   Harmony hooks;
-  void Awake()=>RoleModule.Register("Lumine",role);
-  void OnEnable(){
+  Camera.CameraCallback before;
+  public override void Load(){
+   RoleModule.Register("Lumine",role);
    hooks=new Harmony("local.characterbridge.lumine.slots");
    try{
     // Release before EFT returns the model to the pool, including asynchronous replacements.
@@ -25,21 +26,23 @@ namespace LocalRoles {
       postfix:new HarmonyMethod(typeof(LumineEntry),nameof(Dressed)));
     current=role;
     role.Active=true;
-    Camera.onPreCull+=CheckVisibility;
+    before=new System.Action<Camera>(CheckVisibility);
+    Camera.onPreCull+=before;
    }catch(System.Exception error){
-    hooks.UnpatchSelf();hooks=null;
-    Logger.LogError("萤的装备外观未启用，保留塔科夫装备。"+error);
+    Detach();
+    Log.LogError("萤的装备外观未启用，保留塔科夫装备。"+error);
    }
   }
   static void Undressing(PlayerBody.SlotView __instance)=>current?.Undress(__instance);
   static void Dressed(PlayerBody.SlotView __instance)=>current?.Dressed(__instance);
   void CheckVisibility(Camera camera)=>role.CheckVisibility();
-  void OnDisable(){
-   Camera.onPreCull-=CheckVisibility;
+  void Detach(){
+   if(before!=null)Camera.onPreCull-=before;
+   before=null;
    current=null;role.Suspend();
    hooks?.UnpatchSelf();hooks=null;
   }
-  void OnDestroy()=>RoleModule.Unregister("Lumine",role);
+  public override bool Unload(){Detach();RoleModule.Unregister("Lumine",role);return true;}
  }
 
  public sealed class LumineModule : RoleModule {

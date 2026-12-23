@@ -25,6 +25,11 @@ AssemblyLoadContext.Default.Resolving += (context, name) =>
     }
     return null;
 };
+if (args.Length == 2 && args[1] == "--local-roles")
+{
+    LocalRoles.Run();
+    return;
+}
 if (args.Length >= 3 && args[1] == "--profile")
 {
     foreach (var file in args.Skip(2)) RigMetadataTests.Source(file);
@@ -525,6 +530,7 @@ static class Tests
                 "IL2CPP workshop method missing " + owner.FullName + "." + method);
         }
         Expect(typeof(EFT.PlayerBody.SlotView), "DestroyCurrentModel");
+        Expect(typeof(EFT.PlayerBody.SlotView), "CreateAndParent", typeof(EFT.PlayerBody), typeof(UnityEngine.GameObject));
         Expect(typeof(EFT.UI.PlayerModelView), "OnLoadingCompleted");
         Expect(typeof(EFT.InputSystem.InputManager), "Update");
         Expect(typeof(EFT.InputSystem.InputPreset), "UpdateInput",

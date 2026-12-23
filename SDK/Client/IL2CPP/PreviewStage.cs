@@ -182,11 +182,13 @@ internal sealed class PreviewStage : IDisposable {
             preparedOnce = true;
             var source = rig.Skin.sharedMesh;
             void Adopt(Mesh next) {
-                if (!next) return;
+                if (!next || next == source) return;
                 if (prepared && prepared != next) OutfitGeometry.Free(prepared);
                 prepared = next;
             }
-            try { Adopt(UpperContactProfile.Prepare(profile, rig.Skin, source)); }
+            try { Adopt(RoleModule.Find(profile.id)?.PrepareMesh(source)); }
+            catch (Exception e) { log?.Invoke("Role mesh: " + e.Message); }
+            try { Adopt(UpperContactProfile.Prepare(profile, rig.Skin, prepared ? prepared : source)); }
             catch (Exception e) { log?.Invoke("Upper contact mesh: " + e.Message); }
             try { Adopt(SleeveRoom.Prepare(profile, rig.Skin, prepared ? prepared : source)); }
             catch (Exception e) { log?.Invoke("Sleeve mesh: " + e.Message); }

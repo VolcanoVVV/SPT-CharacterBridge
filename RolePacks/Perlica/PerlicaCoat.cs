@@ -36,7 +36,12 @@ public sealed class PerlicaCoat {
  // Return an owned mesh so the original asset and its facial shapes stay intact.
  public static Mesh Tailor(Mesh source){
   if(!source || !source.isReadable || source.vertexCount!=25718 || source.GetIndexCount(0)!=76665)return null;
-  var v=source.vertices;
+  Vector3[] v=source.vertices;
+#if CB_IL2CPP
+  var empty=new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector3>(0);
+#else
+  Vector3[] empty=null;
+#endif
   var mesh=UnityEngine.Object.Instantiate(source);
   try{
    mesh.name=source.name;
@@ -50,7 +55,7 @@ public sealed class PerlicaCoat {
       *Fade(-.125f,-.088f,a.z)*Fade(.018f,-.022f,a.z);
      delta[i]=(new Vector3(.121f*sign,1.361f,-.056f)-a)*(.56f*w);
     }
-    mesh.AddBlendShapeFrame(sign<0?"CB_Shoulder_L":"CB_Shoulder_R",100,delta,null,null);
+    mesh.AddBlendShapeFrame(sign<0?"CB_Shoulder_L":"CB_Shoulder_R",100,delta,empty,empty);
    }
    // Arm skin and trim share the atlas. Split by connected triangles so
    // only lapels, lining and sleeve roots receive the extra morphs.
@@ -94,7 +99,7 @@ public sealed class PerlicaCoat {
      float under=Fade(.092f,.147f,x)*Fade(.19f,.154f,x)*Fade(1.185f,1.252f,p.y)*Fade(1.318f,1.266f,p.y);
      delta[i]+=new Vector3(.024f*sign,-.008f,0)*under;
     }
-    mesh.AddBlendShapeFrame(sign<0?"CB_Collar_L":"CB_Collar_R",100,delta,null,null);
+    mesh.AddBlendShapeFrame(sign<0?"CB_Collar_L":"CB_Collar_R",100,delta,empty,empty);
    }
    return mesh;
   }catch{

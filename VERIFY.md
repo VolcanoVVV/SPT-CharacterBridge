@@ -2,6 +2,12 @@
 
 ## P5 工坊
 
+### 本地角色扩展
+
+在仓库根执行 `./Build.ps1 -GameDir $game -Editor $env:CB_UNITY -WithRoles`。检查八个 `EXTENSION PASS`、两次注册与释放、六项达妮娅参数的极值及复位。扩展输出到各自项目的 `bin/Release/net10.0`，随单个角色包分发，不嵌入核心 ZIP。仅信任本地编译的插件。
+
+使用 `./SDK/Tools/TestUnity6Interactions.ps1 -Workspaces @($p,$d) -Editor $env:CB_UNITY -VerifyInputs -ManagedCloth -WithRoles`，检查两条 `WORKSHOP EXTENSION PASS`，再去掉 `-WithRoles` 复核通用路径。前者检查角色专属求解器、外套副本网格与原始网格隔离。实机启用扩展后检查饰品运动和关窗恢复，另六个扩展仅验证编译和插件元数据。
+
 参见 [4.1 工坊配置索引和待验证项](WORKSHOP-4.1.md)。检查两名角色的 `WORKSHOP FIRST CAMERA PASS`、`WORKSHOP MOTION PASS`、30 / 60 / 120 Hz 的 `WORKSHOP SCALE PASS`，以及延迟渲染下的 `WORKSHOP LENS PASS`。另在总览核对首次可见姿态、枪模缩放归零和 Ctrl+F6 至 Ctrl+F11 的交互。
 
 在干净的 5.0 工作副本运行。将 `$game` 指向 5.0 游戏根目录，`$p` 和 `$d` 分别指向两名试点角色已回读的 Unity 6 构建工作区，`$env:CB_UNITY` 指向 6000.5.7f1 的 Unity.exe。
