@@ -6,6 +6,7 @@ param(
     [string] $FikaDll,
     [switch] $SkipUnity,
     [switch] $WithDance,
+    [string] $TravelDirectory,
     [switch] $WithRoles,
     [switch] $CoreOnly
 )

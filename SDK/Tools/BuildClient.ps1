@@ -6,6 +6,7 @@ param(
     [string] $FikaDll,
     [switch] $SkipUnity,
     [switch] $WithDance,
+    [string] $TravelDirectory,
     [switch] $WithRoles,
     [switch] $CoreOnly
 )
@@ -14,6 +15,7 @@ $sdk = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'CBLicenses.ps1')
 & (Join-Path $PSScriptRoot 'CheckVersion.ps1')
 $version = (Get-Content -LiteralPath "$sdk/VERSION" -Raw).Trim()
+if ($TravelDirectory -and !$WithDance) { throw 'TravelDirectory requires WithDance' }
 if ($FikaDll) {
     throw 'The P5 workshop preview does not yet include Fika.'
 }
@@ -130,13 +132,19 @@ if ($WithDance) {
     foreach ($part in 'library','preview') {
         Copy-Item -LiteralPath "$resources/characterbridge-$part.bundle" -Destination $path
     }
+    if ($TravelDirectory) {
+        . "$PSScriptRoot/Travel.ps1"
+        Copy-CbTravel -Directory $TravelDirectory -Destination "$path/Travel"
+    } else {
+        Write-Host 'Dance without optional CBX data. For legacy in-place clips supply -TravelDirectory.'
+    }
     Copy-CbNotices $optional
     $addon = "$run/Volcano-CharacterBridge-Dance-$version.zip"
     [IO.Compression.ZipFile]::CreateFromDirectory($optional,$addon)
     $hashes | Select-Object -Last 2 | Set-Content -LiteralPath "$run/Dance.sha256" -Encoding utf8
     $archives += $addon
 }
-& "$PSScriptRoot/TestClientPackages.ps1" -Directory $run -GameDir $GameDir -Foundation -CoreOnly:$CoreOnly -WithDance:$WithDance
+& "$PSScriptRoot/TestClientPackages.ps1" -Directory $run -GameDir $GameDir -Foundation -CoreOnly:$CoreOnly -WithDance:$WithDance -TravelDirectory $TravelDirectory
 $checks = foreach ($archive in $archives) {
     $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
     Write-Host "P5 workshop preview | $archive | SHA256 $hash"

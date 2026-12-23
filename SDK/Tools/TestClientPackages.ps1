@@ -5,6 +5,7 @@ param(
     [string]$GameDir=$env:CB_GAME,
     [switch]$Foundation,
     [switch]$WithDance,
+    [string]$TravelDirectory,
     [switch]$WithFika,
     [switch]$CoreOnly
 )
@@ -17,6 +18,17 @@ $dance='BepInEx/plugins/CharacterBridge.Dance'
 $expected=@{Core=@("$core/CharacterBridge.dll","$core/CharacterBridge.API.dll","$core/characterbridge-render.bundle")}
 if(!$CoreOnly){$expected.Core+='SPT_Runtime/user/mods/CharacterBridge.Server/CharacterBridge.Server.dll'}
 if($WithDance){$expected.Dance=@("$dance/CharacterBridge.Dance.dll","$dance/characterbridge-library.bundle","$dance/characterbridge-preview.bundle")}
+$sidecars=@{}
+if ($TravelDirectory) {
+    if (!$WithDance) { throw 'Travel data without Dance' }
+    foreach ($file in Get-ChildItem -LiteralPath $TravelDirectory -Filter '*.xz' -File) {
+        if ($file.Name -cnotmatch '^[a-f0-9]{64}\.xz$') { throw "Unexpected travel file $file" }
+        $entry="$dance/Travel/$($file.Name)"
+        $sidecars[$entry]=(Get-FileHash -LiteralPath $file.FullName).Hash
+        $expected.Dance+=$entry
+    }
+    if (!$sidecars.Count) { throw 'No travel inputs' }
+}
 if($WithFika){
     $expected.Fika=@("$core/CharacterBridge.Fika.dll")
     if($WithDance){$expected.DanceFika=@("$dance/CharacterBridge.Dance.Fika.dll")}
@@ -38,6 +50,12 @@ foreach($name in $expected.Keys){
         if(Compare-Object $expected[$name] $entries.FullName -CaseSensitive){throw "Invalid files in $file"}
         foreach($entry in $entries){
             if(!$entry.Length){throw "Empty $entry"}
+            if ($sidecars.ContainsKey($entry.FullName)) {
+                $payload=$entry.Open()
+                try { $digest=(Get-FileHash -InputStream $payload -Algorithm SHA256).Hash }
+                finally { $payload.Dispose() }
+                if ($digest -ne $sidecars[$entry.FullName]) { throw "Changed travel payload $entry" }
+            }
             if ($Foundation -and $name -eq 'Dance' -and $entry.Name -like '*.bundle') {
                 $payload = $entry.Open()
                 try { $digest = (Get-FileHash -InputStream $payload -Algorithm SHA256).Hash }

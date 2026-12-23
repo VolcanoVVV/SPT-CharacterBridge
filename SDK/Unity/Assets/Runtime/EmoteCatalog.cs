@@ -47,6 +47,7 @@ namespace CharacterBridge {
 [Serializable] public sealed class Library {
  public string profile;
  public Emote[] items;
+ [NonSerialized] public int restoredTravel;
  public static string Key(string role)=>"characterbridge/actions/"+role.ToLowerInvariant()+".bundle";
  public static bool IsKey(string key){
   const string prefix="characterbridge/actions/";
@@ -70,7 +71,8 @@ namespace CharacterBridge {
  }
 #endif
  public static Library Read(AssetBundle library)=>Read(library,null);
- public static Library Read(AssetBundle library,string localTravel){
+ public static Library Read(AssetBundle library,string localTravel)=>Read(library,localTravel,null);
+ public static Library Read(AssetBundle library,string localTravel,string legacyTravel){
 #if CB_IL2CPP
   var assets=library.LoadAllAssets(Il2CppInterop.Runtime.Il2CppType.Of<TextAsset>()).Select(x=>x.Cast<TextAsset>()).ToArray();
   var audio=library.LoadAllAssets(Il2CppInterop.Runtime.Il2CppType.Of<AudioClip>()).Select(x=>x.Cast<AudioClip>()).ToDictionary(a=>a.name);
@@ -82,7 +84,7 @@ namespace CharacterBridge {
 #endif
   if(catalog==null||string.IsNullOrWhiteSpace(catalog.profile)||catalog.items==null||catalog.items.Length>254)throw new InvalidDataException("Catalog profile");
   var names=new HashSet<string>();var ids=new HashSet<int>();var available=new Dictionary<string,ClipData>();
-  var originals=Directory.Exists(localTravel)?new Dictionary<string,byte[]>():null;
+  var originals=Directory.Exists(localTravel)||Directory.Exists(legacyTravel)?new Dictionary<string,byte[]>():null;
   foreach(var track in assets)if(track.name!="Emotes"){
    byte[] bytes=track.bytes;
    ClipData.Decode(bytes,available,true);
@@ -120,8 +122,9 @@ namespace CharacterBridge {
    }
    item.Bind(data,sound,opening);
    // Keep catalog identities and timing intact. Apply only visual travel.
-   if(originals!=null&&originals.TryGetValue(item.clip,out var raw)&&TravelOverlay.Apply(data,raw,localTravel))restored++;
+   if(originals!=null&&originals.TryGetValue(item.clip,out var raw)&&TravelOverlay.Apply(data,raw,localTravel,legacyTravel))restored++;
   }
+  catalog.restoredTravel=restored;
   if(restored>0)Debug.Log("CharacterBridge local travel tracks="+restored);
   return catalog;
  }

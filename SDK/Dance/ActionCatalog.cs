@@ -98,12 +98,12 @@ public sealed partial class DancePlugin {
    if(!book||!RoleDiscovery.StillCurrent(key,loadingStamp))
     throw new InvalidDataException("Missing or changed action library");
    var travel=Path.Combine(Path.GetDirectoryName(Location),"Travel");
-   if(!Directory.Exists(travel))travel=Path.Combine(Path.GetDirectoryName(typeof(BridgePlugin).Assembly.Location),"Travel");
-   var catalog=Library.Read(book,travel);
+   var legacy=Path.Combine(Path.GetDirectoryName(typeof(BridgePlugin).Assembly.Location),"Travel");
+   var catalog=Library.Read(book,travel,legacy);
    books.Add(key,(book,catalog));
    book=null;
    retryFiles.Loaded(key);
-   Log.LogInfo($"Action library ready {key} items={catalog.items.Length}");
+   Log.LogInfo($"Action library ready {key} items={catalog.items.Length} travel={catalog.restoredTravel}");
   }catch(Exception ex){Log.LogWarning("Skipping optional actions "+key+" / "+ex.Message);}
   finally{if(book)book.Unload(true);}
  }

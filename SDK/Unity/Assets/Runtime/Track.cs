@@ -115,6 +115,7 @@ public sealed class PlayerTrack {
  internal bool DrivesBody=>bones.Length>0;
  readonly ClipData data;
  readonly SkinnedMeshRenderer renderer;
+ readonly Transform travelRoot;
  readonly Transform[] bones;
  readonly ExpressionMap face;
  readonly HandReference.Joint[] correction;
@@ -128,6 +129,8 @@ public sealed class PlayerTrack {
  public float Phase(double elapsed)=>data.plan!=null?(float)data.plan.Motion(elapsed):data.period>0?(float)((elapsed%data.period)/data.period*length):(float)(elapsed%length);
  public PlayerTrack(ClipData d,Dictionary<string,Transform> map,SkinnedMeshRenderer skin,ActionGrounding grounding=null){
   data=d;renderer=skin;support=grounding?.Bind(d);
+  // A nested renderer may be a sibling of the armature. Move their common visual root.
+  travelRoot=grounding!=null?grounding.Model:skin?skin.transform:null;
   bones=Array.ConvertAll(d.bone,s=>map[s]);
   face=new ExpressionMap(skin?skin.sharedMesh:null,d);
   correction=HandReference.Bind(skin,d);
@@ -142,9 +145,8 @@ public sealed class PlayerTrack {
   var turn=motionRoot?Quaternion.AngleAxis(heading,Vector3.up):Quaternion.identity;
   bool posedRoot=false;
   float floor=support?.Before()??0;
-  if(data.travel!=null){
-   var root=renderer.transform;
-   root.position+=turn*root.TransformVector(Vector3.Lerp(data.travel[i],data.travel[i+1],t)*mix);
+  if(data.travel!=null&&travelRoot){
+   travelRoot.position+=turn*travelRoot.TransformVector(Vector3.Lerp(data.travel[i],data.travel[i+1],t)*mix);
   }
   for(int j=0;j<bones.Length;j++){
    var q=data.rotations[j];var target=Quaternion.Lerp(q[i],q[i+1],t);
@@ -176,11 +178,17 @@ public sealed class PlayerTrack {
 // Optional local correction indexed only by the exact single-track payload.
 // Data never selects a file name, assembly, or callback. Native horizontal tracks win.
 public static class TravelOverlay {
- public static bool Apply(ClipData clip,byte[] original,string folder){
-  if(string.IsNullOrEmpty(folder)||clip==null||clip.bone.Length==0||original.Length<6||original[4]!=1||
+ public static bool Apply(ClipData clip,byte[] original,string folder)=>Apply(clip,original,folder,null);
+ internal static bool Apply(ClipData clip,byte[] original,string folder,string legacy){
+  if(clip==null||clip.bone.Length==0||original.Length<6||original[4]!=1||
      (clip.travel!=null&&Array.Exists(clip.travel,v=>v.x!=0||v.z!=0)))return false;
   using var hash=System.Security.Cryptography.SHA256.Create();
-  var file=Path.Combine(folder,BitConverter.ToString(hash.ComputeHash(original)).Replace("-","").ToLowerInvariant()+".xz");
+  var name=BitConverter.ToString(hash.ComputeHash(original)).Replace("-","").ToLowerInvariant()+".xz";
+  return Load(clip,folder,name)||Load(clip,legacy,name);
+ }
+ static bool Load(ClipData clip,string folder,string name){
+  if(string.IsNullOrEmpty(folder))return false;
+  var file=Path.Combine(folder,name);
   if(!File.Exists(file))return false;
   try{
    using var reader=new BinaryReader(File.OpenRead(file));

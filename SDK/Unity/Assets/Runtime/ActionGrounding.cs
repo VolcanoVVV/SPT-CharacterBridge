@@ -8,6 +8,7 @@ namespace CharacterBridge {
 // The host has already placed the driver feet. Only move the visual clone.
 public sealed partial class ActionGrounding {
  readonly Transform model;
+ internal Transform Model=>model;
  readonly string root;
  readonly Limb[] legs;
  readonly Probe[] probes;

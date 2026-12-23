@@ -10,8 +10,71 @@ internal static class PlaybackTests {
         if (!ok) throw new InvalidDataException("Playback: " + error);
     }
 
+    static Library TravelBook(AssetBundle book, string travel, string existing) {
+        var baseline = Library.Read(book);
+        var result = Library.Read(book, travel);
+        var fallback = Library.Read(book, existing, travel);
+        Require(result.restoredTravel > 0 && result.restoredTravel == fallback.restoredTravel, "missing matching travel");
+        foreach (var item in result.items) {
+            var prior = baseline.items.Single(m => m.clip == item.clip);
+            var alternate = fallback.items.Single(m => m.clip == item.clip);
+            Require(item.signature == prior.signature && item.Seconds == prior.Seconds &&
+                item.data.period == prior.data.period, "travel changed identity or timing");
+            if (item.data.travel == null) continue;
+            Require(item.data.travel.SequenceEqual(alternate.data.travel), "per-file fallback");
+            if (prior.data.travel != null) {
+                Require(item.data.travel.Select(v => v.y).SequenceEqual(prior.data.travel.Select(v => v.y)), "lost height");
+                if (prior.data.travel.Any(v => v.x != 0 || v.z != 0))
+                    Require(item.data.travel.SequenceEqual(prior.data.travel), "replaced authored travel");
+            }
+        }
+        return result;
+    }
+
+    static void CheckTravel(Rig rig, OverviewMotion animation, Emote[] moves, Library library) {
+        var anchor = rig.Anchor.position;
+        var root = rig.Skin.bones.Single(b => b.name == rig.P.root);
+        int count = 0;
+        foreach (var item in library.items) {
+            var data = item.data;
+            if (data.travel == null || !data.travel.Any(v => v.x != 0 || v.z != 0)) continue;
+            var move = moves.Single(m => m.clip == item.clip && m.signature == item.signature);
+            var plan = data.plan as DancePlan;
+            float min = 0, max = 0, error = 0;
+            foreach (float heading in new[] { 0f, 90f }) {
+                var turn = Quaternion.AngleAxis(heading, Vector3.up);
+                for (int frame = 0; frame <= data.frames; ++frame) {
+                    double cycle = 1 + (double)frame / data.frames;
+                    float elapsed = (float)(plan != null ? plan.lead + plan.period * cycle : data.duration * cycle);
+                    float phase = plan != null ? (float)plan.Motion(elapsed) : elapsed % data.duration;
+                    float f = Mathf.Clamp01(phase / data.duration) * (data.frames - 1);
+                    int i = Math.Min((int)f, data.frames - 2);
+                    var expected = Vector3.Lerp(data.travel[i], data.travel[i+1], f-i) * rig.VisualScale;
+                    rig.UpdatePose();
+                    animation.Animate(1f/60, false, false, move.id, elapsed, heading, 0, true);
+                    var actual = Quaternion.Inverse(turn) * (root.position - rig.RootTarget);
+                    error = Mathf.Max(error, Vector3.ProjectOnPlane(actual - expected, Vector3.up).magnitude);
+                    min = Mathf.Min(min, actual.x);
+                    max = Mathf.Max(max, actual.x);
+                    Require(rig.Anchor.position == anchor, "moved host");
+                }
+            }
+            Require(error < .0001f, $"travel {item.clip} error={error}");
+            for (int i = 0; i < 15; ++i) {
+                rig.UpdatePose();
+                animation.Animate(1f/60, false, false, 0, 0, null, 0, false);
+            }
+            Require((root.position - rig.RootTarget).magnitude < .0001f && rig.Anchor.position == anchor, "travel reset");
+            Debug.Log($"TRAVEL CLIP {rig.P.id} {item.clip} x={min:F4}..{max:F4} error={error*1000:F4}mm");
+            count++;
+        }
+        Require(count >= library.restoredTravel, "missing visual motion");
+        Debug.Log($"TRAVEL PASS {rig.P.id} tracks={count} restored={library.restoredTravel}");
+    }
+
     internal static void Run(Profile p, AssetBundle bundle, RigAssets assets, List<SkinnedMeshRenderer> parts) {
         var root = Path.Combine(Environment.GetEnvironmentVariable("CB_GAME"), "SPT_Runtime/user/mods");
+        var travel = Path.Combine(Environment.GetEnvironmentVariable("CB_GAME"), "Travel");
         var books = new List<KeyValuePair<string, Library>>();
         var loaded = new List<AssetBundle>();
         try {
@@ -21,7 +84,7 @@ internal static class PlaybackTests {
                 if (!File.Exists(file)) continue;
                 var book = AssetBundle.LoadFromFile(file);
                 loaded.Add(book);
-                var library = Library.Read(book);
+                var library = Library.Read(book, travel);
                 Require(library.profile == role && library.items.Length > 0, "empty or mismatched role book");
                 books.Add(new KeyValuePair<string, Library>(Library.Key(role), library));
             }
@@ -30,7 +93,7 @@ internal static class PlaybackTests {
             if (requireCommon) {
                 var book = AssetBundle.LoadFromFile(shared);
                 loaded.Add(book);
-                var library = Library.Read(book);
+                var library = Directory.Exists(travel) ? TravelBook(book, travel, root) : Library.Read(book);
                 Require(library.profile == "*" && library.items.Length > 0, "missing shared catalog");
                 books.Add(new KeyValuePair<string, Library>(Library.Key("test-shared"), library));
                 var host = HostDance.Moves(HostDance.Catalog(), books);
@@ -67,6 +130,7 @@ internal static class PlaybackTests {
             rig.Show();
             using var animation = new OverviewMotion(rig, bundle, assets, 23);
             animation.Presentation.AddActions(clips);
+            if (requireCommon && Directory.Exists(travel)) CheckTravel(rig, animation, moves, books.Last().Value);
             var bones = rig.Skin.bones.Where(b => move.data.bone.Contains(b.name)).ToArray();
             Require(bones.Length > 0 && animation.Presentation.Supports(move.id), "unbound track");
             float peak = 0, expression = 0;

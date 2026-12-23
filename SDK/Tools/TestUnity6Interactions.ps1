@@ -8,6 +8,7 @@ param(
     [switch] $WithRoles,
     [switch] $WithDance,
     [string] $SharedActions,
+    [string] $TravelDirectory,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $SharedDigest,
     [string] $CompareCloth,
     [ValidateRange(60,3600)][int] $TimeoutSeconds=900
@@ -16,6 +17,7 @@ $ErrorActionPreference = 'Stop'
 $sdk = Split-Path -Parent $PSScriptRoot
 . "$PSScriptRoot/WorkspaceCleanup.ps1"
 . "$PSScriptRoot/Unity6Checks.ps1"
+if ($TravelDirectory -and !$SharedActions) { throw 'Travel verification requires a shared motion bundle.' }
 if ($SharedActions -or $SharedDigest) {
     if (!$WithDance -or !$SharedActions -or !$SharedDigest) { throw 'Provide -WithDance, -SharedActions and -SharedDigest together.' }
     $SharedActions = (Get-Item -LiteralPath $SharedActions).FullName
@@ -122,6 +124,10 @@ foreach ($workspace in $Workspaces) {
     }
 }
 if ($SharedActions) {
+    if ($TravelDirectory) {
+        . "$PSScriptRoot/Travel.ps1"
+        Copy-CbTravel -Directory $TravelDirectory -Destination "$stage/Travel"
+    }
     $file = "$stage/shared-actions.bundle"
     [IO.File]::Copy($SharedActions,$file,$false)
     if ((Get-FileHash -LiteralPath $file).Hash -ne $SharedDigest) { throw 'Changed shared action bundle' }
@@ -199,6 +205,7 @@ try {
                     "PORTRAIT SCISSOR PASS $id"
                     "DETAIL PASS $id "
                     if ($WithDance) { "PLAYBACK PASS $id " }
+                    if ($TravelDirectory) { "TRAVEL PASS $id " }
                     "WORKSHOP MOTION PASS $id"
                     "PORTRAIT EYES PASS $id"
                     "EYE SIGNALS PASS $id"
