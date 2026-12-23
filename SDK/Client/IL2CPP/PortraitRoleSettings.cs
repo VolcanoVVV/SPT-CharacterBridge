@@ -1,66 +1,63 @@
-using System;
 using BepInEx.Configuration;
 using UnityEngine;
 
 namespace CharacterBridge;
 
-// The bundle belongs exclusively to the current load. Keep the fallback Toon
-// materials and each captured Portrait material in sync with the same slider.
+internal sealed partial class WorkshopRuntime
+{
+    internal sealed partial class RoleBindings
+    {
+        // Only the optional Dance module can supply animation tracks for this policy.
+        static bool HasDanceControls => false;
+        ConfigEntry<float> bodySize;
+        internal float Size => BodySize.Normalize(bodySize.Value);
+        void BindSize(ConfigFile cfg, string id, string label)
+        {
+            bodySize = cfg.Bind("Body." + id, "Size", 1f, new ConfigDescription(
+                "完整预览的等比尺寸。1 保持原模，停止拖动后更新。",
+                new AcceptableValueRange<float>(BodySize.Min, BodySize.Max),
+                new ConfigurationManagerAttributes { Category = label, DispName = "身体适配●尺寸倍率", Order = 125 }));
+        }
+    }
+    internal bool Editing(string label) => opened && panel.EditingRole(label);
+    internal bool Dragging => opened && panel.Capturing;
+}
+
 internal sealed class PortraitRoleSettings
 {
-    readonly RoleControl[] controls;
-    readonly ConfigEntry<float>[] values;
-    readonly ConfigEntry<float> outline;
     readonly Material[] materials;
     readonly OpticsConfiguration optics;
+    readonly WorkshopRuntime.RoleBindings bindings;
     internal EyeSettings Eyes => optics.Values;
+    internal float Size => bindings.Size;
+    internal bool Editing;
 
-    internal PortraitRoleSettings(ConfigFile file, Profile profile, Material[] templates)
+    internal PortraitRoleSettings(ConfigFile file, Profile profile, Material[] templates, Mesh mesh)
     {
-        var role = profile.art.role;
-        controls = role?.controls ?? Array.Empty<RoleControl>();
-        values = new ConfigEntry<float>[controls.Length];
         materials = templates;
         bool save = file.SaveOnConfigSet;
         try
         {
             file.SaveOnConfigSet = false;
             optics = new OpticsConfiguration(file, profile);
-            if (role?.outline is { } line)
-                outline = file.Bind("Outline." + profile.id, "width", line.width,
-                    new ConfigDescription("角色描边宽度。", new AcceptableValueRange<float>(0, line.maximum)));
-            for (int i = 0; i < controls.Length; i++)
-            {
-                var c = controls[i];
-                values[i] = file.Bind("Role." + profile.id, c.id, c.value,
-                    new ConfigDescription(c.description ?? c.name, new AcceptableValueRange<float>(c.min, c.max)));
-            }
+            bindings = new WorkshopRuntime.RoleBindings(file, profile.id, profile.art.role, mesh);
         }
         finally { file.SaveOnConfigSet = save; }
     }
 
+    internal void Expose(Profile profile) => bindings.Expose(profile);
+
     internal void Apply(Portrait fx)
     {
         optics.Refresh();
-        if (outline != null && float.IsFinite(outline.Value)) fx.InkPixels = outline.Value;
-        for (int i = 0; i < controls.Length; ++i)
-        {
-            var c = controls[i];
-            float value = c.Clamp(values[i].Value);
-            if (c.target is "eyeMotion" or "ambientRotation") continue;
-            c.Apply(materials[c.slot], value);
-            if (c.also != null) foreach (int index in c.also) c.Apply(materials[index], value);
-            fx.SetControl(c, value);
-        }
+        bindings.Sync(materials, fx, true);
     }
 
     internal void ApplyMotion(OverviewMotion motion)
     {
-        for (int i = 0; i < controls.Length; ++i)
-        {
-            var c = controls[i];
-            if (c.target == "eyeMotion") motion.EyeMotion = c.Clamp(values[i].Value);
-            if (c.target == "ambientRotation") motion.AmbientRotation = c.Clamp(values[i].Value);
-        }
+        motion.EyeMotion = bindings.EyeMotion;
+        motion.AmbientRotation = bindings.AmbientRotation;
+        bindings.ApplyIdle(motion.Presentation);
+        bindings.PrepareFace(motion.Presentation, Editing);
     }
 }

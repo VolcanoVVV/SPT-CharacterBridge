@@ -143,6 +143,17 @@ internal static class PreviewStageTests {
                 Require(stage.Actors == 1 && stage.Effect.LastHosts == 0 && stage.Effect.LastDraws == 1,
                     "Double draw or missing full preview " + string.Join(",", errors));
                 Require(parts.All(s => s.forceRenderingOff), "Host not suppressed");
+                foreach (float scale in new[] { .8f, 1.15f, 1f }) {
+                    stage.Resize(scale);
+                    stage.Tick(1f / 60);
+                    camera.Render();
+                    Require(stage.Actors == 1 && stage.Effect.LastDraws == 1 &&
+                        stage.Effect.LastHosts == 0 && parts.All(s => s.forceRenderingOff),
+                        "Preview size did not replace its owned rig " + scale);
+                    stage.Resize(scale);
+                    stage.Tick(1f / 60);
+                }
+                Debug.Log("WORKSHOP RESIZE PASS " + p.id);
                 // A face card may have the exact same three pieces as the
                 // active outfit. Its snapshot must never lose the host depth
                 // to a second animated clone, including during layer changes.

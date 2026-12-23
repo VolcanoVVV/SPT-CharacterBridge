@@ -15,7 +15,7 @@ $sdk = Split-Path -Parent $PSScriptRoot
 & (Join-Path $PSScriptRoot 'CheckVersion.ps1')
 $version = (Get-Content -LiteralPath "$sdk/VERSION" -Raw).Trim()
 if ($WithDance -or $WithRoles -or $FikaDll) {
-    throw 'The P4 preview build does not yet include Dance, role extensions or Fika.'
+    throw 'The P5 workshop preview does not yet include Dance, role extensions or Fika.'
 }
 if (!$GameDir -or !(Test-Path -LiteralPath $GameDir -PathType Container)) {
     throw 'Pass -GameDir or set CB_GAME to the SPT 5.0.0 game root.'
@@ -82,8 +82,8 @@ if ($LASTEXITCODE) { throw 'IL2CPP compilation failed' }
 & dotnet "$test/bin/Release/net10.0/ClientLifecycleTests.dll" $GameDir
 if ($LASTEXITCODE) { throw 'IL2CPP lifecycle checks failed' }
 
-$run = Join-Path $sdk ("Build/Packages/{0}-P4-Preview-{1}" -f $version,[guid]::NewGuid().ToString('N'))
-$stage = Join-Path $run 'P4-Preview'
+$run = Join-Path $sdk ("Build/Packages/{0}-P5-Workshop-{1}" -f $version,[guid]::NewGuid().ToString('N'))
+$stage = Join-Path $run 'P5-Workshop'
 $plugins = 'BepInEx/plugins/CharacterBridge'
 $bin = "$test/bin/Release/net10.0"
 [void][IO.Directory]::CreateDirectory("$stage/$plugins")
@@ -100,10 +100,10 @@ if (!$CoreOnly) {
     Copy-Item -LiteralPath "$sdk/SharedServer/bin/Release/net10.0/CharacterBridge.Server.dll" -Destination $mod
 }
 Copy-CbNotices $stage
-$zip = Join-Path $run "Volcano-CharacterBridge-IL2CPP-P4-Preview-$version.zip"
+$zip = Join-Path $run "Volcano-CharacterBridge-IL2CPP-P5-Workshop-$version.zip"
 [IO.Compression.ZipFile]::CreateFromDirectory($stage,$zip)
 Copy-Item -LiteralPath "$resources/SHA256SUMS.txt" -Destination "$run/Core.sha256"
 & "$PSScriptRoot/TestClientPackages.ps1" -Directory $run -GameDir $GameDir -Foundation -CoreOnly:$CoreOnly
 $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
 [IO.File]::WriteAllText("$run/SHA256.txt", "$hash  $([IO.Path]::GetFileName($zip))`n")
-Write-Host "P4 opt-in overview preview | $zip | SHA256 $hash"
+Write-Host "P5 workshop preview | $zip | SHA256 $hash"

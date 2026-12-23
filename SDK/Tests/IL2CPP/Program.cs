@@ -270,6 +270,7 @@ static class Tests
 
     static void Lifecycle(string dir)
     {
+        WorkshopChecks();
         Check(PreviewIconKey.Role("volcano_perlica/head.bundle") == "characterbridge/perlica.bundle" &&
             PreviewIconKey.Role("volcano_daniya/head.bundle") == "characterbridge/daniya.bundle", "head keys");
         foreach (var otherPath in new[] { null, "", "vanilla/head.bundle", "volcano_/head.bundle",
@@ -412,6 +413,35 @@ static class Tests
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static void WorkshopChecks()
+    {
+        var mouse = new StudioPointer();
+        Check(mouse.Blocks(1, true, 1, 1, 0, false) &&
+              mouse.Blocks(2, false, 1, 0, 0, false) &&
+              mouse.Blocks(3, false, 0, 0, 1, false) &&
+              !mouse.Blocks(4, false, 1, 1, 0, false) &&
+              !mouse.Blocks(5, true, 1, 0, 0, false), "workshop drag ownership");
+        mouse.Reset();
+        Check(!mouse.TryRead(5, out _) && mouse.Blocks(5, false, 0, 0, 0, true), "focus reset and modal");
+        Check(StudioPointer.Modal(true, true, false, false) && !StudioPointer.Modal(true, true, true, false),
+            "inventory background");
+        Check(WorkshopRuntime.ReleaseEdge(EFT.InputSystem.ECommand.EndSprinting) &&
+              WorkshopRuntime.ReleaseEdge(EFT.InputSystem.ECommand.VaultingEnd) &&
+              !WorkshopRuntime.ReleaseEdge((EFT.InputSystem.ECommand)(-1)), "movement releases");
+        var slots = Enum.GetValues<EFT.InventoryLogic.EquipmentSlot>().Select(WorkshopRuntime.SlotBit)
+            .Where(bit => bit != 0).Distinct().Order().ToArray();
+        Check(slots.SequenceEqual(Enumerable.Range(0, 12).Select(i => 1 << i)), "all equipment groups");
+        for (int i = 0; i < slots.Length; i++)
+            Check(OutfitPolicy.Hidden(true, false, i, false) && OutfitPolicy.Hidden(false, false, i, true) &&
+                  !OutfitPolicy.Hidden(false, false, i, false) &&
+                  OutfitPolicy.Hidden(false, true, i, true) == (i < 9), "gear priority " + i);
+        Check(StudioSection.Map(false, "Optics.Test", "enabled", "眼部", "眼部效果").tab == "眼睛" &&
+            StudioSection.Map(true, "界面", "工坊快捷键", "", "").quick != 0, "workshop navigation");
+        Check(OutfitCatalog.MenuScreen(EFT.UI.Screens.EEftScreenType.Inventory) &&
+              !OutfitCatalog.MenuScreen((EFT.UI.Screens.EEftScreenType)(-1)), "fail closed outside menus");
+        Console.WriteLine("PASS workshop pointer, input, navigation, equipment priorities and menu restrictions");
+    }
+
     static void CheckSteadyStyle(PortraitConfiguration rendering, int count)
     {
         for (int i = 0; i < count; ++i)

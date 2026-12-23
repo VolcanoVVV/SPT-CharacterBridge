@@ -5,6 +5,10 @@ using System.Linq;
 using BepInEx.Configuration;
 using UnityEngine;
 using Object=UnityEngine.Object;
+#if CB_IL2CPP
+using KeyboardShortcut=BepInEx.Unity.IL2CPP.Configuration.KeyboardShortcut;
+using Plugin=CharacterBridge.WorkshopRuntime;
+#endif
 
 namespace CharacterBridge {
 // One live view of the original config entries. JSON and local modules can
@@ -366,9 +370,24 @@ internal sealed class StudioPanel:IDisposable {
   var keys=Mods.Where(k=>Input.GetKey(k)).ToArray();
   Set(binding.entry,new KeyboardShortcut(key,keys));binding=null;ev.Use();
  }
+ static bool IsTint(ConfigEntryBase e)=>e is ConfigEntry<Color> ||
+  e is ConfigEntry<string> && (e.Definition.Section=="外轮廓"&&e.Definition.Key=="颜色" ||
+  e.Definition.Section.StartsWith("Optics.",StringComparison.Ordinal)&&e.Definition.Key=="shadowColor");
+ static Color Tint(ConfigEntryBase e){
+  if(e is ConfigEntry<Color> color)return color.Value;
+  string hex=((ConfigEntry<string>)e).Value?.Trim().TrimStart('#');
+  if(hex==null||hex.Length!=6&&hex.Length!=8||!uint.TryParse(hex,NumberStyles.HexNumber,Invariant,out uint value))
+   return new Color(.32f,.23f,.36f);
+  if(hex.Length==6)value=(value<<8)|255;
+  Color result=Hex(value>>8);result.a=(value&255)/255f;return result;
+ }
+ static string RGBA(Color c){
+  int Byte(float channel)=>Mathf.RoundToInt(Mathf.Clamp01(channel)*255);
+  return $"{Byte(c.r):X2}{Byte(c.g):X2}{Byte(c.b):X2}{Byte(c.a):X2}";
+ }
  void PaintRow(Row row,float y,float w){
   var e=row.entry;
-  bool tint=e is ConfigEntry<Color>;
+  bool tint=IsTint(e);
   float height=tint?132:50;
   var rect=R(2,y,w-9,height);
   var over=Over(rect);
@@ -406,14 +425,16 @@ internal sealed class StudioPanel:IDisposable {
    if(Button(R(control.xMax-30,control.y,30,28),"›"))Set(e,row.choices[(i+1)%n]);
   }else if(e is ConfigEntry<KeyboardShortcut> key){
    if(Button(control,binding==row?"按组合键 · Esc 取消":KeyLabel(key.Value),binding==row))binding=binding==row?null:row;
-  }else if(e is ConfigEntry<Color> color){
-   Color c=color.Value;
+  }else if(tint){
+   Color c=Tint(e);
    Box(R(17,y+52,52,52),c,8,true);
-   Text(R(79,y+54,start-86,40),"#"+ColorUtility.ToHtmlStringRGBA(c),Soft,13);
-   for(int j=0;j<4;j++){
+   Text(R(79,y+54,start-86,40),"#"+RGBA(c),Soft,13);
+   bool rgb=e.Definition.Key=="shadowColor";
+   for(int j=0;j<(rgb?3:4);j++){
     var line=R(control.x+25,y+6+j*30,control.width-80,28);
     if(Hit(line)||sliding==row&&dragChannel==j&&Moving){
-     sliding=row;dragChannel=j;c[j]=Mathf.InverseLerp(line.x,line.xMax,ev.mousePosition.x);Set(e,c);
+     sliding=row;dragChannel=j;c[j]=Mathf.InverseLerp(line.x,line.xMax,ev.mousePosition.x);
+     if(e is ConfigEntry<Color>)Set(e,c);else Set(e,rgb?RGBA(c).Substring(0,6):RGBA(c));
     }
     Text(R(line.x-24,line.y,20,28),"RGBA"[j].ToString(),Soft,13);
     Bar(line,c[j]);Text(R(line.xMax+12,line.y,43,28),Mathf.RoundToInt(c[j]*255).ToString(),White,13,TextAnchor.MiddleRight);
@@ -662,7 +683,7 @@ internal sealed class StudioPanel:IDisposable {
   float size=0;string last=null;
   foreach(var row in shown){
    if(group!=StudioSection.Quick&&last!=row.path){last=row.path;size+=31;}
-   size+=row.entry is ConfigEntry<Color>?139:57;
+   size+=IsTint(row.entry)?139:57;
   }
   ScrollBar(viewport,size,false);
   GUI.BeginGroup(viewport);
@@ -676,7 +697,7 @@ internal sealed class StudioPanel:IDisposable {
      if(y+31>=0&&y<viewport.height)Text(R(4,y,viewport.width,29),last,Mint,13,TextAnchor.MiddleLeft,true);
      y+=31;
     }
-    float step=row.entry is ConfigEntry<Color>?139:57;
+    float step=IsTint(row.entry)?139:57;
     if(y+step>0&&y<viewport.height)PaintRow(row,y,viewport.width-5);
     y+=step;
    }

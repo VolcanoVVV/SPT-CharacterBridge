@@ -24,6 +24,12 @@
     <ProjectReference Include="../API/CharacterBridge.API.csproj" />
     <Reference Include="$(Interop)/Sirenix.Serialization.dll" Private="false" />
     <Reference Include="$(Interop)/Comfort.dll" Private="false" />
+    <Reference Include="$(Interop)/UnityEngine.IMGUIModule.dll;$(Interop)/UnityEngine.InputLegacyModule.dll;$(Interop)/UnityEngine.TextRenderingModule.dll;$(Interop)/UnityEngine.UI.dll;$(Interop)/UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="$(LoaderCore)/BepInEx.Unity.Common.dll" Private="false" />
+    <Compile Include="StudioPanel.cs;StudioSection.cs;StudioLayout.cs;StudioHits.cs;OutfitPolicy.cs;DynamicControls.cs" />
+    <Compile Include="OutfitCatalog.cs" />
+    <Compile Include="RoleBindings.cs;EyeTiming.cs;FaceControls.cs;ModuleParameters.cs;WorkshopMigration.cs" />
+    <Reference Include="$(Interop)/BitPacking.dll;$(Interop)/Diz.Binding.dll" Private="false" />
     <Compile Include="IL2CPP/**/*.cs;Adapters/SptContent.cs;ConfigMigration.cs;LegacyDependency.cs" />
     <Compile Include="GearPass.cs;GearVisibility.cs" />
     <Compile Include="../Unity/Assets/Runtime/*.cs;../Unity/Assets/Runtime/EZ/EZSoftBone.cs"

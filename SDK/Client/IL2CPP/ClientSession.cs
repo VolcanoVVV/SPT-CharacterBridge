@@ -14,6 +14,19 @@ internal sealed class ClientSession : IDisposable
     private readonly ConfigEntry<bool> preview;
     private readonly PortraitConfiguration rendering;
     private OverviewRuntime overview;
+    private WorkshopRuntime workshop;
+    internal void AttachWorkshop(ConfigFile config)
+    {
+        bool save = config.SaveOnConfigSet;
+        try
+        {
+            config.SaveOnConfigSet = false;
+            rendering.Workshop = workshop = new WorkshopRuntime(config, log);
+        }
+        finally { config.SaveOnConfigSet = save; }
+    }
+    internal void Draw() => workshop?.Draw();
+    internal void Blur() => workshop?.Blur();
     private Action end;
     private IdleSample sample;
     private bool running;
@@ -34,8 +47,8 @@ internal sealed class ClientSession : IDisposable
         {
             config.SaveOnConfigSet = false;
             enabled = config.Bind("General", "Enabled", true, "启用 CharacterBridge 客户端。");
-            preview = config.Bind("诊断", "总览绑定", false,
-                "P4 实验功能。启用菜单相机中的单件、头像、混搭和完整套装预览。");
+            preview = config.Bind("诊断", "总览绑定", true,
+                "启用菜单相机中的单件、头像、混搭和完整套装预览，以及工坊角色发现。");
             rendering = new PortraitConfiguration(config);
             capture = config.Bind("诊断", "空载采样", false,
                 "开启后预热 120 帧，记录 600 帧的 LateUpdate 间隔。关闭再开启可重新采样。");
@@ -47,9 +60,10 @@ internal sealed class ClientSession : IDisposable
     internal void Tick()
     {
         if (end == null) return;
+        workshop?.Tick(overview);
         if (!enabled.Value)
         {
-            if (running) Suspend();
+            if (running) SuspendPreview();
             return;
         }
         if (!running)
@@ -97,6 +111,12 @@ internal sealed class ClientSession : IDisposable
 
     internal void Suspend()
     {
+        workshop?.Suspend();
+        SuspendPreview();
+    }
+
+    private void SuspendPreview()
+    {
         if (!running) return;
         running = requested = false;
         overview?.Suspend();
@@ -112,6 +132,10 @@ internal sealed class ClientSession : IDisposable
         if (finish == null) return;
         end = null;
         try { Suspend(); }
-        finally { rendering.Dispose(); finish(); }
+        finally
+        {
+            try { workshop?.Dispose(); }
+            finally { rendering.Dispose(); finish(); }
+        }
     }
 }

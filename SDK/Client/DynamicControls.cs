@@ -3,7 +3,11 @@ using System.Linq;
 using System.Collections.Generic;
 using BepInEx.Configuration;
 namespace CharacterBridge {
+#if CB_IL2CPP
+internal sealed partial class WorkshopRuntime {
+#else
 public sealed partial class Plugin {
+#endif
  internal static int ControlVersion;
  int boundRevision=-1,boundPacks=-1;
  readonly Dictionary<API.Foundation.Control,Action> controlBindings=new Dictionary<API.Foundation.Control,Action>();
@@ -19,10 +23,16 @@ public sealed partial class Plugin {
   }
   foreach(var item in API.Foundation.Controls.Values.ToArray()){
    if(item.Changed==null||controlBindings.ContainsKey(item))continue;
+#if CB_IL2CPP
+   if(!packs.TryGetValue(item.Role,out var label))continue;
+   try{
+    var attr=new ConfigurationManagerAttributes{Category=label,DispName=item.Group+"●"+item.Title,Order=-20};
+#else
    var pack=packs.FirstOrDefault(x=>string.Equals(item.Role,x.p.id,StringComparison.OrdinalIgnoreCase));
    if(pack==null)continue;
    try{
     var attr=new ConfigurationManagerAttributes{Category=pack.p.art.role?.label??pack.p.id,DispName=item.Group+"●"+item.Title,Order=-20};
+#endif
     if(item.Initial is float number)BindControl(item,attr,number,new AcceptableValueRange<float>(item.Min,item.Max));
     else if(item.Initial is string choice)BindControl(item,attr,choice,new AcceptableValueList<string>(item.Choices));
     else BindControl(item,attr,(bool)item.Initial,null);

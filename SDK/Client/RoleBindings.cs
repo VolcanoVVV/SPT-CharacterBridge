@@ -4,6 +4,10 @@ using BepInEx.Configuration;
 using UnityEngine;
 
 namespace CharacterBridge {
+#if CB_IL2CPP
+internal sealed partial class WorkshopRuntime {
+ internal sealed partial class RoleBindings {
+#else
 public sealed partial class Plugin {
  // Display metadata is separate from persistent BepInEx keys.
  internal sealed class ConfigurationManagerAttributes {
@@ -21,6 +25,7 @@ public sealed partial class Plugin {
   return Config.Bind(section,key,initial,RoleBindings.GeneralDescription(section,key,desc));
  }
  sealed partial class RoleBindings {
+#endif
   public static ConfigDescription GeneralDescription(string section,string key,ConfigDescription desc){
    var attr=new ConfigurationManagerAttributes{
     Category="通用设置",
@@ -52,15 +57,19 @@ public sealed partial class Plugin {
    soft=role?.soft??Array.Empty<RoleSettings.SoftSlider>();
    softEntries=new ConfigEntry<float>[soft.Length];
    BindSize(cfg,id,role?.label??id);
+#if !CB_IL2CPP
    BindEquipment(cfg,id,role?.label??id);
    BindHands(cfg,id,role?.label??id);
+#endif
    if(role==null)return;
    BindEyeTiming(cfg,id,role);
    string title=role.label;
    ConfigEntry<float> Slider(string section,string key,string name,string group,string description,float value,float min,float max,bool percent,int order){
     var attr=new ConfigurationManagerAttributes{Category=title,DispName=group+"●"+name,Order=order,ShowRangeAsPercent=percent};
     var entry=cfg.Bind(section,key,value,new ConfigDescription(description,new AcceptableValueRange<float>(min,max),attr));
+#if !CB_IL2CPP
     entry.SettingChanged+=(_,__)=>changed=true;
+#endif
     return entry;
    }
    BindModule(cfg,id,title);
@@ -116,15 +125,18 @@ public sealed partial class Plugin {
    }
   }
   public void Expose(Profile p){
-   int Find(string key)=>Array.FindIndex(inputs,v=>v.id==key);
-   float? Read(string key){int i=Find(key);return i<0?(float?)null:entries[i].Value;}
+   // The workshop survives a view. Never retain its face, mesh or materials.
+   var names=Array.ConvertAll(inputs,x=>x.id);
+   var controls=entries;
+   int Find(string key)=>Array.IndexOf(names,key);
+   float? Read(string key){int i=Find(key);return i<0?(float?)null:controls[i].Value;}
    bool Write(string key,float value){
     int i=Find(key);
-    if(i<0||value<inputs[i].min||value>inputs[i].max)return false;
-    entries[i].Value=value;return true;
+    if(i<0||!controls[i].Description.AcceptableValues.IsValid(value))return false;
+    controls[i].Value=value;return true;
    }
    API.Workshop.Attach(new API.RoleInfo(p.id,p.art.role?.label??p.id,p.package.version,p.package.packageFormat,
-    p.renderApi,Array.ConvertAll(inputs,x=>x.id)),Read,Write);
+    p.renderApi,names),Read,Write);
   }
   public void Sync(Material[] materials,Portrait fx,bool force=false){
    if(!changed&&!force)return;

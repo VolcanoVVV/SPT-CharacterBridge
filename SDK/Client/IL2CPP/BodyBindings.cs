@@ -28,6 +28,7 @@ internal sealed class BodyBindings : IDisposable {
     }
 
     internal int Count => live.Count;
+    internal float Size { get; set; } = 1f;
     internal Rig this[int i] => live[i];
 
     static bool Same(SkinnedMeshRenderer[] a, SkinnedMeshRenderer[] b) {
@@ -50,7 +51,7 @@ internal sealed class BodyBindings : IDisposable {
             for (int i = live.Count - 1; i >= 0; i--) {
                 var rig = live[i];
                 int keep = -1;
-                if (rig.Valid(true))
+                if (rig.Size == Size && rig.Valid(true))
                     for (int j = 0; j < wanted.Count; j++)
                         if (Same(wanted[j], rig.Drivers)) { keep = j; break; }
                 if (keep >= 0) wanted.RemoveAt(keep);
@@ -59,7 +60,7 @@ internal sealed class BodyBindings : IDisposable {
             foreach (var group in wanted) {
                 Rig candidate = null;
                 try {
-                    candidate = new Rig(profile, prefab, group);
+                    candidate = new Rig(profile, prefab, group, Size);
                     prepare?.Invoke(candidate);
                     candidate.Show();
                     live.Add(candidate);

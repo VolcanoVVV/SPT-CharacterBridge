@@ -14,6 +14,15 @@ internal sealed class OverviewRuntime : IDisposable
 {
     private static OverviewRuntime listener;
     private readonly RoleDiscovery discovery;
+    internal string FocusRole
+    {
+        get
+        {
+            foreach (var role in roles.Values)
+                if (role.stage?.Actors > 0) return role.label;
+            return null;
+        }
+    }
     private readonly Action<string> log;
     private readonly PortraitConfiguration rendering;
     private readonly PortraitResources resources = new();
@@ -136,7 +145,7 @@ internal sealed class OverviewRuntime : IDisposable
             if (!RoleDiscovery.StillCurrent(key, stamp)) return;
             roles.Add(key, role = new Role(this, key, id, stamp));
         }
-        if (role.file == stamp && role.id == id) role.Observe(skin, rebind);
+        if (role.file == stamp && (role.id == null || role.id == id)) role.Observe(skin, rebind);
     }
 
     private void Drain()
@@ -191,6 +200,7 @@ internal sealed class OverviewRuntime : IDisposable
         {
             if (camera.targetTexture && (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.Preview))
                 Discover(camera);
+            rendering.Workshop?.BeforeCamera(camera);
             foreach (var role in roles.Values)
             {
                 try { role.Before(camera); }
@@ -204,6 +214,7 @@ internal sealed class OverviewRuntime : IDisposable
     private void After(Camera camera)
     {
         if (!subscribed || !camera) return;
+        rendering.Workshop?.AfterCamera(camera);
         foreach (var role in roles.Values)
         {
             try { role.stage?.After(camera); }
@@ -233,6 +244,7 @@ internal sealed class OverviewRuntime : IDisposable
     {
         if (!subscribed) Start();
         Drain();
+        if (rendering.Workshop?.Opened == true) DiscoverControls();
         styleDirty = rendering.Refresh();
         if (styleDirty && resources.Active) rendering.Style.Apply(resources.Contour, terrainMask);
         foreach (var pair in roles)
@@ -251,6 +263,29 @@ internal sealed class OverviewRuntime : IDisposable
             try { role.Dispose(); } catch (Exception error) { log("Preview release: " + error); }
         }
         expired.Clear();
+    }
+
+    // Serialize cold catalog loads. The existing camera path can claim that
+    // same request if a user selects the outfit while it is loading.
+    private readonly Dictionary<string, RoleDiscovery.FileStamp> inspected = new(StringComparer.Ordinal);
+    private void DiscoverControls()
+    {
+        foreach (var role in roles.Values) if (role.id == null) return;
+        var entries = discovery.Entries();
+        while (entries.MoveNext())
+        {
+            var (key, row) = entries.Current;
+            if (!row.Ready || roles.ContainsKey(key) ||
+                (inspected.TryGetValue(key, out var prior) && prior == row.File)) continue;
+            inspected[key] = row.File;
+            try
+            {
+                if (RoleDiscovery.StillCurrent(key, row.File))
+                    roles.Add(key, new Role(this, key, null, row.File));
+            }
+            catch (Exception error) { log("Workshop catalog " + key + ": " + error.Message); }
+            return;
+        }
     }
 
     private void Activate()
@@ -291,7 +326,8 @@ internal sealed class OverviewRuntime : IDisposable
     {
         private readonly OverviewRuntime owner;
         private readonly string key;
-        internal readonly string id;
+        internal string id;
+        internal string label;
         internal readonly RoleDiscovery.FileStamp file;
         private readonly HashSet<SkinnedMeshRenderer> waiting = new();
         private AssetBundleCreateRequest request;
@@ -324,12 +360,24 @@ internal sealed class OverviewRuntime : IDisposable
             request = null;
             if (!bundle || !RoleDiscovery.StillCurrent(key, file)) throw new InvalidDataException("Stale preview " + key);
             var profile = CharacterAsset.ReadDisplay(bundle, key, out var assets);
+            if (CharacterAsset.Key(profile.id) != key) throw new InvalidDataException("Mismatched role key");
+            id ??= profile.id;
+            label = profile.art.role?.label ?? id;
             OverviewDemand.Validate(id, profile);
+            // ResolveDisplay validates the material contract, binds PMX and
+            // computes EyeLayout. A catalog-only load still needs all three.
             owner.resources.LoadEyes(owner.log);
             var shader = CharacterAsset.ResolveDisplay(profile, bundle, owner.resources.Renderer(assets.Addresses), assets);
+            if (waiting.Count == 0)
+            {
+                owner.rendering.BindRole(profile, null, assets.Avatar.sharedMesh);
+                owner.inspected[key] = file;
+                return;
+            }
             Material[] templates = assets.Avatar.sharedMaterials;
             owner.Activate();
-            settings = owner.rendering.BindRole(profile, templates);
+            settings = owner.rendering.BindRole(profile, templates, assets.Avatar.sharedMesh);
+            owner.inspected[key] = file;
             stage = new PreviewStage(profile, bundle, assets, templates, shader, file.Crc, settings.Eyes,
                 owner.rendering.Gaze, AllowRig, settings.ApplyMotion, owner.log);
             Apply();
@@ -379,11 +427,19 @@ internal sealed class OverviewRuntime : IDisposable
                 {
                     if (!request.isDone) return true;
                     waiting.RemoveWhere(static s => !s || !s.gameObject.activeInHierarchy);
-                    if (waiting.Count == 0) return false;
+                    if (waiting.Count == 0 && id != null) return false;
                     Bind();
+                    if (stage == null) return false;
                 }
                 stage.Restore();
-                if (owner.styleDirty) Apply();
+                var workshop = owner.rendering.Workshop;
+                bool editing = workshop?.Editing(label) == true;
+                if (editing != settings.Editing || owner.styleDirty)
+                {
+                    settings.Editing = editing;
+                    Apply();
+                }
+                if (workshop?.Dragging != true) stage.Resize(settings.Size);
                 stage.Tick(Time.unscaledDeltaTime);
                 if (stage.Hosts != 0) lastUse = Environment.TickCount64;
                 return Environment.TickCount64 - lastUse < 5000;

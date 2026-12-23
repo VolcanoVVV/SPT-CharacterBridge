@@ -4,6 +4,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 [assembly:InternalsVisibleTo("CharacterBridge")]
 [assembly:InternalsVisibleTo("CompatibilityTests")]
+[assembly:InternalsVisibleTo("ClientLifecycleTests")]
 
 namespace CharacterBridge.API {
  // V1 is main-thread only. No Unity objects, mutable profiles or renderer internals cross this boundary.

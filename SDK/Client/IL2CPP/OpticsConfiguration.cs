@@ -17,12 +17,14 @@ internal sealed class OpticsConfiguration
         string section = "Optics." + profile.id;
         var eyes = Values;
         var layout = profile.optics;
-        var enabled = file.Bind(section, "enabled", true, "启用眼部材质、目影与动态眼神。");
+        var enabled = file.Bind(section, "enabled", true, new ConfigDescription("启用眼部材质、目影与动态眼神。",
+            null, WorkshopRuntime.Tag(profile, "眼部", "启用眼部效果")));
         readers.Add(() => eyes.enabled = enabled.Value);
         void Slider(string key, string label, float initial, Action<float> set, float max = 1, float min = 0)
         {
             var entry = file.Bind(section, key, initial,
-                new ConfigDescription(label, new AcceptableValueRange<float>(min, max)));
+                new ConfigDescription(label, new AcceptableValueRange<float>(min, max),
+                    WorkshopRuntime.Tag(profile, "眼部", label)));
             readers.Add(() => set(float.IsFinite(entry.Value) ? entry.Value : initial));
         }
 
@@ -30,7 +32,8 @@ internal sealed class OpticsConfiguration
         if (receiver && layout.shadow < 0)
         {
             var mode = file.Bind(section, "shadowMode", "自动", new ConfigDescription("目影模式",
-                new AcceptableValueList<string>("自动", "原生目影", "Shader 目影", "混合目影")));
+                new AcceptableValueList<string>("自动", "原生目影", "Shader 目影", "混合目影"),
+                WorkshopRuntime.Tag(profile, "眼部", "目影模式")));
             readers.Add(() => eyes.mode = mode.Value switch
             {
                 "原生目影" => EyeShadowMode.Native,
@@ -38,7 +41,8 @@ internal sealed class OpticsConfiguration
                 "混合目影" => EyeShadowMode.Hybrid,
                 _ => EyeShadowMode.Automatic
             });
-            var tint = file.Bind(section, "shadowColor", "", "程序目影透光颜色，使用 RGB 十六进制。留空使用原色。");
+            var tint = file.Bind(section, "shadowColor", "", new ConfigDescription(
+                "程序目影透光颜色，使用 RGB 十六进制。留空使用原色。", null, WorkshopRuntime.Tag(profile, "眼部", "目影颜色")));
             readers.Add(() =>
             {
                 var c = PortraitConfiguration.ColorValue(tint.Value);

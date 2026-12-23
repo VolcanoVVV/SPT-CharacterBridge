@@ -140,6 +140,34 @@ static class RigMetadataTests
         profile.Validate();
     }
 
+    static void Workshop(Profile p)
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".cfg");
+        var cfg = new BepInEx.Configuration.ConfigFile(path, false) { SaveOnConfigSet = false };
+        // Validate live config entries without constructing a native EyeSettings or Mesh.
+        var settings = new WorkshopRuntime.RoleBindings(cfg, p.id, p.art.role);
+        int count = cfg.Count;
+        settings.Expose(p);
+        try
+        {
+            int expected = 1 + (p.art.role.controls?.Length ?? 0) + (p.art.role.performance?.sliders?.Length ?? 0);
+            Check(count >= expected && cfg.Keys.Any(k => k.Section == "Body." + p.id), "missing role page");
+            foreach (var control in p.art.role.controls ?? Array.Empty<RoleControl>())
+            {
+                Check(CharacterBridge.API.Workshop.TryRead(p.id, control.id, out var value), "unbound role setting");
+                Check(!CharacterBridge.API.Workshop.TryWrite(p.id, control.id, float.NaN) &&
+                    !CharacterBridge.API.Workshop.TryWrite(p.id, control.id, float.MaxValue), "invalid value accepted");
+                Check(CharacterBridge.API.Workshop.TryWrite(p.id, control.id, control.min) &&
+                    CharacterBridge.API.Workshop.TryRead(p.id, control.id, out var min) && min == control.min &&
+                    CharacterBridge.API.Workshop.TryWrite(p.id, control.id, value), "workshop API round trip");
+            }
+            _ = new WorkshopRuntime.RoleBindings(cfg, p.id, p.art.role);
+            Check(cfg.Count == count && !File.Exists(path), "rebind wrote or duplicated settings");
+            Console.WriteLine($"PASS workshop {p.id} controls={count} rebind and API");
+        }
+        finally { CharacterBridge.API.Workshop.Clear(); }
+    }
+
     internal static void Export(string workspace)
     {
         string id = Path.GetFileNameWithoutExtension(Directory.GetFiles(Path.Combine(workspace, "Profiles"), "*.json").Single());
@@ -161,6 +189,10 @@ static class RigMetadataTests
         var settings = File.ReadAllText(Path.Combine(workspace, "Unity", RoleSettings.PathFor(id)));
         var roleSettings = RoleSettings.Parse(settings);
         Check(roleSettings != null && roleSettings.version > 0 && roleSettings.performance == null, "role metadata");
+        p.art.role = roleSettings;
+        if (File.Exists(Path.Combine(output, "Performance.json")))
+            roleSettings.performance = PmxPerformance.Parse(Load("Performance"));
+        Workshop(p);
         string equipment = Load("EquipmentProfile");
         var measurement = CharacterAsset.ReadEquipment(equipment, id, count);
         Check(measurement != null && measurement.pelvis.y > 0 && measurement.shoulder.y > measurement.pelvis.y,

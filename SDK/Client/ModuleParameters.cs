@@ -4,11 +4,20 @@ using System.IO;
 using System.Collections.Generic;
 using System.Linq;
 using BepInEx.Configuration;
+#if CB_IL2CPP
+using System.Text.Json;
+#else
 using Newtonsoft.Json;
+#endif
 
 namespace CharacterBridge {
+#if CB_IL2CPP
+internal sealed partial class WorkshopRuntime {
+ internal sealed partial class RoleBindings {
+#else
 public sealed partial class Plugin {
  sealed partial class RoleBindings {
+#endif
 #pragma warning disable 0649
   sealed class Spec {
    public string id,name,group,description,legacyFile,legacySection,legacyKey;
@@ -39,11 +48,15 @@ public sealed partial class Plugin {
     var json=module.LocalParameters;
     if(string.IsNullOrEmpty(json))return;
     if(json.Length>16384)throw new InvalidDataException("module parameter size");
+#if CB_IL2CPP
+    var doc=JsonSerializer.Deserialize<LocalSpec>(json,new JsonSerializerOptions{IncludeFields=true,MaxDepth=6});
+#else
     using var reader=new StringReader(json);
     var doc=JsonSerializer.Create(new JsonSerializerSettings{
      TypeNameHandling=TypeNameHandling.None,MetadataPropertyHandling=MetadataPropertyHandling.Ignore,
      MaxDepth=6,CheckAdditionalContent=true
     }).Deserialize(reader,typeof(LocalSpec)) as LocalSpec;
+#endif
     if(doc?.version!=1||doc.controls==null||doc.controls.Length>32)throw new InvalidDataException("module control schema");
     var ids=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     foreach(var s in doc.controls){
@@ -62,7 +75,9 @@ public sealed partial class Plugin {
      var attr=new ConfigurationManagerAttributes{Category=title,DispName=s.group+"●"+s.name,Order=order--,ShowRangeAsPercent=s.percent};
      var e=cfg.Bind(section,s.id,s.value,new ConfigDescription(s.description??s.name,new AcceptableValueRange<float>(s.min,s.max),attr));
      if(float.TryParse(old,NumberStyles.Float,CultureInfo.InvariantCulture,out float v)&&v>=s.min&&v<=s.max)e.Value=v;
+#if !CB_IL2CPP
      e.SettingChanged+=(_,__)=>changed=true;
+#endif
      moduleSlots.Add((s.id,e));
     }
    }catch(Exception error){

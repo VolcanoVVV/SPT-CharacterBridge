@@ -33,7 +33,7 @@ public sealed class BridgePlugin : BasePlugin
             session = new ClientSession(Config, bundleCount, message => Log.LogInfo(message), End, discovery);
             API.Workshop.Report = message => Log.LogWarning(message);
             detach = attach(session) ?? throw new InvalidOperationException("Missing driver cleanup.");
-            Log.LogInfo($"CharacterBridge {BridgeRelease.Version} IL2CPP loaded. P4 overview binding is opt-in.");
+            Log.LogInfo($"CharacterBridge {BridgeRelease.Version} IL2CPP loaded. P5 workshop preview.");
         }
         catch
         {
@@ -48,6 +48,8 @@ public sealed class BridgePlugin : BasePlugin
         var driver = AddComponent<BridgeDriver>();
         if (!driver) throw new InvalidOperationException("Could not attach CharacterBridge to Unity.");
         driver.Session = client;
+        try { client.AttachWorkshop(Config); }
+        catch { driver.Session = null; UnityEngine.Object.Destroy(driver); throw; }
         return () =>
         {
             driver.Session = null;
@@ -84,6 +86,8 @@ public sealed class BridgeDriver : MonoBehaviour
     public BridgeDriver(IntPtr pointer) : base(pointer) { }
     internal ClientSession Session;
     private void LateUpdate() => Session?.Tick();
+    private void OnGUI() => Session?.Draw();
+    private void OnApplicationFocus(bool focused) { if (!focused) Session?.Blur(); }
     private void OnDisable() => Session?.Suspend();
     private void OnDestroy()
     {

@@ -129,6 +129,7 @@ try {
                     "PORTRAIT layout pixels $id"
                     "PORTRAIT CORE PASS $id"
                     "PREVIEW SURFACES PASS $id"
+                    "WORKSHOP RESIZE PASS $id"
                     "PORTRAIT EYES PASS $id"
                     "PORTRAIT GAZE PASS $id"
                     foreach ($rate in 30,60,120) { "OVERVIEW MOTION PASS $id managed=$([bool]$ManagedCloth) hz=$rate " }

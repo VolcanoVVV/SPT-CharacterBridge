@@ -13,7 +13,13 @@ internal sealed class PortraitConfiguration : IDisposable
     int revision = 1, applied;
     internal readonly PortraitStyle Style = new();
     internal readonly GazeSettings Gaze = new();
-    internal PortraitRoleSettings BindRole(Profile profile, UnityEngine.Material[] materials) => new(file, profile, materials);
+    internal WorkshopRuntime Workshop;
+    internal PortraitRoleSettings BindRole(Profile profile, UnityEngine.Material[] materials, UnityEngine.Mesh mesh)
+    {
+        var settings = new PortraitRoleSettings(file, profile, materials, mesh);
+        if (Workshop?.Register(profile) == true) settings.Expose(profile);
+        return settings;
+    }
 
     internal PortraitConfiguration(ConfigFile file)
     {

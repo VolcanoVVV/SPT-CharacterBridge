@@ -29,6 +29,7 @@ internal sealed class RoleDiscovery
     internal RoleDiscovery(Action<string> log) => this.log = log;
 
     internal bool HasVerified { get; private set; }
+    internal Dictionary<string, Result>.Enumerator Entries() => known.GetEnumerator();
 
     internal bool TryVerified(string key, out FileStamp file)
     {

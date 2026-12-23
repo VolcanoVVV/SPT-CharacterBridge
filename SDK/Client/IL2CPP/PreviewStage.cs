@@ -180,6 +180,13 @@ internal sealed class PreviewStage : IDisposable {
         foreach (var actor in actors.Values) tune?.Invoke(actor.motion);
     }
 
+    internal void Resize(float size) {
+        size = BodySize.Normalize(size);
+        if (bodies.Size == size) return;
+        bodies.Size = size;
+        dirty = true;
+    }
+
     internal void Tick(float dt) {
         if (disposed) return;
         delta = dt;

@@ -9,6 +9,7 @@ namespace CharacterBridge {
 internal sealed class OverviewMotion : IDisposable {
     readonly Rig rig;
     Presentation animation;
+    internal Presentation Presentation => animation;
     internal bool ClothReady => animation?.ClothReady ?? false;
     internal float EyeMotion = 1, AmbientRotation = 1;
 
