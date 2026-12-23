@@ -7,6 +7,33 @@ namespace CharacterBridge.Tests;
 // Presence is only a contract check. Effects need their own behavioural tests.
 internal static class WorkshopParity
 {
+    internal static void CheckEyes(ConfigFile config)
+    {
+        var profile = new Profile { id = "Fixture", art = new ArtistStyle() };
+        // UnityEngine.Color's constructor requires a running player in the interop assembly.
+        var initial = (EyeSettings)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(EyeSettings));
+        var bindings = new OpticsConfiguration(config, profile, initial);
+        var eyes = bindings.Values;
+        var keys = new[] { "focus", "sprint", "hit", "fatigue" };
+        foreach (var key in keys)
+        {
+            if (!config.TryGetEntry<float>("Optics.Fixture", key, out var slider))
+                throw new Exception("Missing dynamic eye control " + key);
+            foreach (float value in new[] { 0f, .25f, 1f })
+            {
+                slider.Value = value;
+                bindings.Refresh();
+                if (eyes.focus != (key == "focus" ? value : 1) || eyes.breath != (key == "sprint" ? value : 1) ||
+                    eyes.flinch != (key == "hit" ? value : 1) || eyes.tired != (key == "fatigue" ? value : 1))
+                    throw new Exception("Cross-wired eye control " + key);
+            }
+        }
+        if (PlayerEyes.Fraction(float.NaN) != 1 || PlayerEyes.Fraction(-1) != 0 ||
+            PlayerEyes.Fraction(.4f) != .4f || PlayerEyes.Fraction(8) != 1)
+            throw new Exception("Invalid physical input");
+        Console.WriteLine("PASS dynamic eye controls min, partial, reset, cross-talk and physical bounds");
+    }
+
     internal static void Check(ConfigFile config)
     {
         int count = 0;

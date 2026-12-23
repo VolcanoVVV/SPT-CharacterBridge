@@ -10,10 +10,11 @@ namespace CharacterBridge;
 internal sealed class OpticsConfiguration
 {
     readonly List<Action> readers = new();
-    internal readonly EyeSettings Values = new();
+    internal readonly EyeSettings Values;
 
-    internal OpticsConfiguration(ConfigFile file, Profile profile)
+    internal OpticsConfiguration(ConfigFile file, Profile profile, EyeSettings initial = null)
     {
+        Values = initial ?? new EyeSettings();
         string section = "Optics." + profile.id;
         var eyes = Values;
         var layout = profile.optics;
@@ -28,6 +29,13 @@ internal sealed class OpticsConfiguration
             readers.Add(() => set(float.IsFinite(entry.Value) ? entry.Value : initial));
         }
 
+        // The dynamic reactions are actor controls and don't require a specific material layout.
+        Slider("reaction", "强光反应", 1, x => eyes.reaction = x);
+        Slider("focus", "开镜专注", 1, x => eyes.focus = x);
+        Slider("sprint", "奔跑反应", 1, x => eyes.breath = x);
+        Slider("hit", "受击反应", 1, x => eyes.flinch = x);
+        Slider("fatigue", "疲劳与脱水", 1, x => eyes.tired = x);
+        if (layout == null) return;
         bool receiver = layout.lids?.Ready == true;
         if (receiver && layout.shadow < 0)
         {
@@ -90,7 +98,6 @@ internal sealed class OpticsConfiguration
             Slider("catchlight", "动态高光", eyes.catchlight, x => eyes.catchlight = x);
         if (layout.Has(EyePart.Lash)) Slider("liner", "睫毛与眼线明度", 1, x => eyes.liner = x, 2);
         if (layout.Has(EyePart.BrowShade)) Slider("brow", "眉睫阴影明度", 1, x => eyes.brow = x, 2);
-        Slider("reaction", "强光反应", 1, x => eyes.reaction = x);
     }
 
     internal void Refresh()

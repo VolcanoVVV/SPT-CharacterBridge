@@ -5,12 +5,25 @@
 ## 判读
 
 - **菜单** 98 条，能定位到菜单执行路径。**条件** 242 条，需要对应材质、装备、表情、动作或动态骨等输入。这两类均未逐项实机验收。
-- **场景** 35 条，当前菜单没有相应输入或维持预览专用策略。保留绑定不代表已在战局生效。
-- **待接** 38 条，仍缺宿主、模块或信号。**历史** 9 条，旧配置留存项，须查证迁移或停用情况。**暂缓** 2 条，Fika 不在本轮。
+- **场景** 43 条，当前菜单没有相应输入或维持预览专用策略。保留绑定不代表已在战局生效。
+- **待接** 30 条，仍缺宿主、模块或信号。**历史** 9 条，旧配置留存项，须查证迁移或停用情况。**暂缓** 2 条，Fika 不在本轮。
 - 123 个启动时通用绑定由 [WorkshopParity.cs](SDK/Tests/IL2CPP/WorkshopParity.cs) 检查。其余项包含窗口首次创建时注册的参数、角色动态参数、启用开关和待处理项。该测试只检查注册。控件的联动和渲染结果另见[验证步骤](VERIFY.md)。
 - 代码入口按 [Client](SDK/Client)、[IL2CPP](SDK/Client/IL2CPP)、[Diagnostics](SDK/Client/Diagnostics) 和 [Runtime](SDK/Unity/Assets/Runtime) 下的文件名或类型标识。表中提到 4.1 的入口仅供追溯。
 
-## 两项回归
+## P5.2 分工与复核
+
+运行 `SDK/Tools/TestWorkshopIndex.ps1 -LegacyConfig <4.1 配置> -CurrentConfig <5.0 配置>` 核对索引。只报告分组计数，SameKey 仅反映配置文件是否出现同名键。额外角色、不同年代的历史配置可能导致基线不匹配。托管绑定测试与 Unity 行为测试分开执行。旧版未加载 Dance 时不会提供舞蹈专用选项。
+
+| 负责阶段 | 待接键数 | 验证条件 |
+| --- | ---: | --- |
+| P5.4 | 3 | 第一人称手臂倍率、双脚地形和身体模式，需要真实玩家与独立的恢复检查 |
+| P5.5 | 3 | 夜视热成像、风向与移动对雨滴的影响，需要游戏画面及天气输入 |
+| P5.6 | 5 | 台词、游戏语音、离线按键、幅度及灵敏度，需要实际音频来源和释放检查 |
+| P5.7 | 19 | 动作开关、预览、音频、镜头、注视、装备隐藏、两名角色的表情模式与混合、手臂避让，需要可选动作模块 |
+
+这 30 项在对应运行时可用时绑定。不要用没有消费者的控件代替功能。外部插件适配见 [Compatibility](SDK/Client/Compatibility/README.md)。
+
+## 回归
 
 1. 完整角色首次显示。旧插件还监听身体蒙皮更新与预览加载完成。5.0 补回这些入口，并在相机裁剪前检查装配状态。未完成的整身模型只在本次相机绘制时暂时隐藏，渲染结束还原。已完成的模型立即对齐，不等低频重试。单件与图标仍允许单独渲染。验收要包括首次进入、换装、退回重开和原版角色。
 2. 枪模动态缩放。沿 4.1 的 `PresentationLayer` 路径，用预览动画器当前武器类型和胸前挂点识别手持物。按臂展调整手持物和背负长枪，保留枪套尺寸。旧实例或挂点失效后不写回新实例。总览中持长枪操作 0 → 1 → 2.5 → 1 → 0，松手后看 `Workshop grip` 日志和画面，同时检查双手跟随与归零。达妮娅通用适配的臂展比例约 0.776，安装本地扩展后按手掌校准为 0.720，变化比佩丽卡的 0.960 明显。没有手持枪的相机不能证明手持缩放。
@@ -68,7 +81,7 @@
 | 优化 | `角色碰撞精度` | 条件 | PortraitRoleSettings.ApplyMotion → SecondaryMotion.CollisionQuality / WorkshopFit |
 | 优化 | `局部合成` | 菜单 | OverviewRuntime.Before → Batch.LocalComposite → PortraitInput，需共享合成 |
 | 优化 | `暂停不可见模型的二次运动` | 场景 | OverviewMotion.Tick 对 rig.Preview 保持物理更新 |
-| 优化 | `Portrait 2.0` | 菜单 | OverviewRuntime.Role.Before → PreviewStage.Prepare → Portrait.Batch |
+| 优化 | `Portrait 2.0` | 菜单 | OverviewRuntime.Before → PortraitPass → PreviewStage.Draw，共享异常时同帧改独立绘制 |
 | 语音口型 | `角色台词`、`口型幅度`、`离线口型按键`、`声音灵敏度`、`游戏语音` | 待接 | 需语音驱动与口型通道，换声请求不提供音频输入 |
 | 预览摄影棚 | `边缘光`、`柔光补偿`、`预览曝光`、`主光水平角`、`主光塑形`、`主光仰角`、`自阴影倍率` | 菜单 | PortraitConfiguration → PortraitStyle.Apply → 预览光照 |
 | 诊断 | `对照测试`、`对照项目`、`每轮采样秒数` | 菜单 | DiagnosticTick → FrameBench → UsePortrait2 / UseLocal → ExportBenchmark |
@@ -101,9 +114,9 @@
 | Hands.Perlica | `debug` | 场景 | HandControls 有值，尚缺 接触误差绘制 |
 | Lighting 3.0 | `画面测光`、`间接光权重`、`自适应光照`、`自适应强度` | 场景 | PortraitConfiguration → PortraitStyle.Apply → Portrait，需实际场景采样或兼容材质 |
 | Optics.Daniya | `arc`、`bend`、`blur`、`catchlight`、`cornea`、`cover`、`depth`、`enabled`、`eyeShadowOpacity`、`guard`、`irisChroma`、`irisGain`、`irisShade`、`lash`、`offset`、`reaction`、`shade`、`shadowColor`、`shadowMode`、`shadowTint`、`socket`、`sphere`、`tear`、`whiteChroma`、`whiteGain`、`whiteShade` | 条件 | OpticsConfiguration → OverviewOptics.Prepare / Apply → EyeDriver，需眼部通道 |
-| Optics.Daniya | `fatigue`、`focus`、`hit`、`sprint` | 待接 | OverviewOptics 只使用 EyeSignals.Rest，缺少战局信号 |
+| Optics.Daniya | `fatigue`、`focus`、`hit`、`sprint` | 场景 | OpticsConfiguration → PlayerEyes → OverviewOptics → EyeResponse。Unity 以合成信号验证，仍需真实角色宿主与游戏事件实测 |
 | Optics.Perlica | `arc`、`blur`、`cover`、`enabled`、`eyeShadowOpacity`、`guard`、`irisShade`、`lash`、`offset`、`reaction`、`shade`、`shadowColor`、`shadowMode`、`shadowTint`、`socket`、`sphere`、`tear`、`whiteShade` | 条件 | OpticsConfiguration → OverviewOptics.Prepare / Apply → EyeDriver，需眼部通道 |
-| Optics.Perlica | `fatigue`、`focus`、`hit`、`sprint` | 待接 | OverviewOptics 只使用 EyeSignals.Rest，缺少战局信号 |
+| Optics.Perlica | `fatigue`、`focus`、`hit`、`sprint` | 场景 | OpticsConfiguration → PlayerEyes → OverviewOptics → EyeResponse。Unity 以合成信号验证，仍需真实角色宿主与游戏事件实测 |
 | Performance.Daniya | `anger`、`blush`、`breath`、`doubt`、`fade`、`heart`、`index`、`joy`、`laugh`、`motion`、`pace`、`pupil`、`sad`、`squint`、`star`、`stare`、`surface`、`surprise`、`talk`、`weight`、`wink` | 条件 | RoleBindings.Sync → PmxPerformance.Set → OverviewMotion.Tick → PmxPlayer.Step，依赖对应表情或动作 |
 | Physics.Daniya | `compression`、`pressSpeed`、`releaseSpeed` | 条件 | RoleBindings.ApplyContact → UpperContactProfile，需有效接触网格 |
 | Physics.Daniya | `deflect` | 待接 | 接触回避需要动作输入 |

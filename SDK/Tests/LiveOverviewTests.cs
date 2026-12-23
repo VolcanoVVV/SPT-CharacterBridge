@@ -196,6 +196,30 @@ internal static class LiveOverviewTests {
                     Require(optics.Active && (!optics.Lids || diff > 0), "No visible eye effect");
                     motion.Tick(dt, optics);
                     Require(optics.Active, "Failed to release film");
+                    settings.enabled = true;
+                    var signal = new EyeSignals { preview = true, aiming = true, sprinting = true, damage = 36, exhausted = true };
+                    var response = optics.Response;
+                    optics.Prepare(dt, motion.Presentation, signal);
+                    Require(response.aim == 0 && response.run == 0 && response.hurt == 0 && response.fatigue == 0,
+                        "Preview sampled combat signals");
+                    signal.preview = false;
+                    settings.focus = settings.breath = settings.tired = settings.flinch = 0;
+                    optics.Prepare(dt, motion.Presentation, signal);
+                    Require(response.aim == 0 && response.run == 0 && response.hurt == 0 && response.fatigue == 0,
+                        "Disabled combat reaction");
+                    settings.focus = settings.breath = settings.tired = settings.flinch = 1;
+                    signal.damage = 0;
+                    for (int k = 0; k < 120; k++) optics.Prepare(dt, motion.Presentation, signal);
+                    signal.damage = 36;
+                    optics.Prepare(dt, motion.Presentation, signal);
+                    optics.Apply(dt, motion.Presentation);
+                    Require(optics.Active && response.aim > .99f && response.run > .9f && response.hurt > .9f &&
+                        response.fatigue > .8f && response.Motion < .2f && response.Speed > 1.4f && response.blink > .7f,
+                        "Missing actor eye reaction");
+                    for (int k = 0; k < 600; ++k) optics.Prepare(dt, motion.Presentation, EyeSignals.Rest);
+                    Require(response.aim < .001f && response.run < .001f && response.hurt < .001f && response.fatigue < .001f,
+                        "Actor eye response leaked after returning to rest");
+                    Debug.Log($"EYE SIGNALS PASS {rig.P.id} preview/disabled/active/rest");
                     Debug.Log($"PORTRAIT EYES PASS {rig.P.id} lids={optics.Lids} pixels={diff} bytes={bytes}");
                 }
                 Require(rig.Skin.sharedMaterials.SequenceEqual(originals), "Eye material leak");

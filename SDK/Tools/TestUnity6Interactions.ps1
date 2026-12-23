@@ -158,6 +158,7 @@ try {
                     "PORTRAIT SCISSOR PASS $id"
                     "WORKSHOP MOTION PASS $id"
                     "PORTRAIT EYES PASS $id"
+                    "EYE SIGNALS PASS $id"
                     "PORTRAIT GAZE PASS $id"
                     foreach ($rate in 30,60,120) { "OVERVIEW MOTION PASS $id managed=$([bool]$ManagedCloth) hz=$rate " }
                     "HAND BINDINGS PASS $id updates=120 bytes=0"

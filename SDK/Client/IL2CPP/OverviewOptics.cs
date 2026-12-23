@@ -3,12 +3,16 @@ using UnityEngine;
 
 namespace CharacterBridge {
 // Per-view state. Restore the previous frame before pose or role controls
-// write to the same blend shapes and materials. Never sample player health.
+// write to the same blend shapes and materials. Previews never sample health.
 internal sealed class OverviewOptics : IDisposable {
     readonly Rig rig;
     readonly Portrait portrait;
     readonly Action<string> report;
     EyeDriver driver;
+    internal EyeResponse Response => driver?.state;
+#if CB_IL2CPP
+    PlayerEyes live;
+#endif
     EyeLight light;
     internal bool Active => driver != null;
     internal float Motion => driver?.Enabled == true ? driver.state.Motion : 1;
@@ -29,10 +33,23 @@ internal sealed class OverviewOptics : IDisposable {
     }
 
     internal void Prepare(float dt, Presentation animation) {
+        var input = EyeSignals.Rest;
+        input.preview = rig.Preview;
+#if CB_IL2CPP
+        if (!input.preview && driver != null && driver.Enabled) {
+            live ??= new PlayerEyes(rig.Anchor.GetComponentInParent<EFT.Player>(true), report);
+            input = live.Read();
+        } else if (live != null) {
+            live.Dispose();
+            live = null;
+        }
+#endif
+        Prepare(dt, animation, input);
+    }
+
+    internal void Prepare(float dt, Presentation animation, EyeSignals input) {
         if (driver == null) return;
         try {
-            var input = EyeSignals.Rest;
-            input.preview = true;
             light = portrait.EyeSample(rig.Skin);
             driver.Prepare(dt, input, light);
             if (driver.Enabled) {
@@ -56,6 +73,10 @@ internal sealed class OverviewOptics : IDisposable {
     }
 
     public void Dispose() {
+#if CB_IL2CPP
+        live?.Dispose();
+        live = null;
+#endif
         var owned = driver;
         driver = null;
         owned?.Dispose();

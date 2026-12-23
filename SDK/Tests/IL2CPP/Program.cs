@@ -313,6 +313,7 @@ static class Tests
             using (var workshop = new WorkshopRuntime(settings, _ => { }) { Rendering = rendering })
             {
                 WorkshopParity.Check(settings);
+                WorkshopParity.CheckEyes(settings);
                 Check(!workshop.ObserveFrames && workshop.UseLocal == rendering.Local &&
                       workshop.UsePortrait2 == rendering.Shared, "dormant diagnostics");
             }
