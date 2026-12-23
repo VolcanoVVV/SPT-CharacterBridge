@@ -4,9 +4,9 @@
 
 ## 判读
 
-- **菜单** 98 条，能定位到菜单执行路径。**条件** 242 条，需要对应材质、装备、表情、动作或动态骨等输入。这两类均未逐项实机验收。
+- **菜单** 98 条，能定位到菜单执行路径。**条件** 261 条，需要对应材质、装备、表情、动作或动态骨等输入。这两类均未逐项实机验收。
 - **场景** 54 条，当前菜单没有相应输入或维持预览专用策略。保留绑定不代表已在战局生效。
-- **待接** 19 条，仍缺宿主、模块或信号。**历史** 9 条，旧配置留存项，须查证迁移或停用情况。**暂缓** 2 条，Fika 不在本轮。
+- **待接** 0 条。**历史** 9 条，旧配置留存项，须查证迁移或停用情况。**暂缓** 2 条，Fika 不在本轮。
 - 134 个启动时通用绑定由 [WorkshopParity.cs](SDK/Tests/IL2CPP/WorkshopParity.cs) 检查。其余项包含窗口首次创建时注册的参数、角色动态参数、启用开关和待处理项。该测试只检查注册。控件的联动和渲染结果另见[验证步骤](VERIFY.md)。
 - 代码入口按 [Client](SDK/Client)、[IL2CPP](SDK/Client/IL2CPP)、[Diagnostics](SDK/Client/Diagnostics) 和 [Runtime](SDK/Unity/Assets/Runtime) 下的文件名或类型标识。表中提到 4.1 的入口仅供追溯。
 
@@ -19,9 +19,9 @@
 | P5.4 | 0 | 手臂倍率、双脚地形和身体模式已接入，游戏验收范围见 VERIFY.md |
 | P5.5 | 0 | 主相机和瞄具的传感器状态、风向、移动与降水已接入，实机设备和天气另验 |
 | P5.6 | 0 | 台词、游戏语音、离线按键、幅度及灵敏度已接入，实际音频来源和释放另验 |
-| P5.7 | 19 | 动作开关、预览、音频、镜头、注视、装备隐藏、两名角色的表情模式与混合、手臂避让，需要可选动作模块 |
+| P5.7 | 0 | 动作开关、预览、音频、镜头、注视、装备隐藏、两名角色的表情模式与混合、手臂避让，需要可选动作模块 |
 
-这 19 项在对应运行时可用时绑定。不要用没有消费者的控件代替功能。外部插件适配见 [Compatibility](SDK/Client/Compatibility/README.md)。
+P5.7 的 19 项随 Dance 加载和角色能力注册。远端距离衰减已有音频消费者和曲线测试，本地独舞距离恒为零，等待联机后实测多人距离。外部插件适配见 [Compatibility](SDK/Client/Compatibility/README.md)。
 
 ## 回归
 
@@ -45,17 +45,17 @@
 | 动作 | `第三人称枪模缩放` | 菜单 | WorkshopFit.Pose → WeaponType / FindHeld → PreviewGrip → UpdateInteraction，战局通过 PlayerHands，背负走 WorkshopCarry |
 | 动作 | `第一人称手臂放大` | 场景 | PreviewStage → HandBindings → ArmSkin.Set，要求本机第一人称手部 |
 | 动作 | `发丝迎风` | 条件 | PortraitRoleSettings.ApplyMotion → SecondaryMotion.HairDrag，需有动态骨与运动输入 |
-| 动作 | `切换舞步`、`原版与兼容骨架` | 待接 | 动作播放、动作选择与兼容骨架 |
+| 动作 | `切换舞步`、`原版与兼容骨架` | 条件 | WheelController.Block / WheelTick → ChooseAction → HostActions.StartHost 或 OverviewMotion.Animate |
 | 动作 | `身体惯性` | 条件 | PortraitRoleSettings.ApplyMotion → SecondaryMotion.BodyGain，需有动态骨与运动输入 |
 | 动作 | `手部高度适配` | 菜单 | WorkshopFit.Pose / PlayerHands.PlayerPose → Rig.UpdateInteraction / UpdateRelaxedPose |
 | 动作 | `双脚地形适配` | 场景 | OverviewMotion.Plant → Presentation.PlantFeet，要求地面探测和可见模型 |
 | 动作 | `眨眼回弹` | 菜单 | PortraitConfiguration → OverviewGaze.Step → recoil |
-| 动作仓库 | `白模缩略图`、`悬停预览` | 待接 | 舞蹈与可选动作模块，未接入 IL2CPP |
-| 动作镜头 | `第三人称舞蹈沿用游戏镜头`、`视角过渡时长（秒）`、`跳舞朝向` | 待接 | 舞蹈与可选动作模块，未接入 IL2CPP |
+| 动作仓库 | `白模缩略图`、`悬停预览` | 条件 | LibraryPreview.UpdateActionPreview → ActionPreview.Step / Capture，需编辑模式和预览资源 |
+| 动作镜头 | `第三人称舞蹈沿用游戏镜头`、`视角过渡时长（秒）`、`跳舞朝向` | 条件 | DanceSession.DanceTick / StageDanceView → DanceOrbit.Stage，BridgeDriver 在帧尾还原 |
 | 动作视线 | `跟随速度`、`开始转头的夹角（度）`、`启用镜头注视`、`所有场景看向摄像机`、`头部跟随强度`、`眼球跟随强度`、`主界面待机注视`、`最大转头角度（度）` | 菜单 | PortraitConfiguration.Gaze → OverviewGaze.Step / Observed，限预览待机 |
 | 动作视线 | `佩丽卡眼神微动强度` | 历史 | V8 legacySection → Role.Perlica.motion → OverviewMotion.EyeMotion |
-| 动作视线 | `跳舞时看向摄像机`、`战局舞蹈注视`、`主界面舞蹈注视` | 待接 | 舞蹈注视输入 |
-| 动作音频 | `静音距离 (米)`、`开始衰减距离 (米)`、`音量 (%)` | 待接 | 舞蹈与可选动作模块，未接入 IL2CPP |
+| 动作视线 | `跳舞时看向摄像机`、`战局舞蹈注视`、`主界面舞蹈注视` | 条件 | IPerformance.Gaze → OverviewMotion.Animate → OverviewGaze.Step，受总注视策略控制 |
+| 动作音频 | `静音距离 (米)`、`开始衰减距离 (米)`、`音量 (%)` | 条件 | PartyTick → Sound → DanceTime.Gain / LoopVoice.Sync，距离衰减需要远端动作输入 |
 | 环境光照 | `场景融合`、`脚底接触`、`局部灯光` | 场景 | WorldEnvironment 与 PortraitStyle → BindWeather，需兼容材质，冬季降雪按表面积累 |
 | 环境光照 | `跟随夜视与热成像` | 场景 | OverviewRuntime.PlayerCamera → SceneWeather.Mode → PreparePlayer，夜视提前合成，热成像写入 G-buffer |
 | 环境响应 | `积雪强度`、`角色雾化`、`远景起点`、`远景响应`、`远景终点` | 场景 | WorldEnvironment 与 PortraitStyle → BindWeather，需兼容材质，冬季降雪按表面积累 |
@@ -90,7 +90,7 @@
 | 诊断 | `角色包兼容报告` | 菜单 | OverviewRuntime.Role → CompatibilityRecord → CompatibilityGUI |
 | 诊断 | `显示帧时间` | 菜单 | ObserveCamera / ObserveLens → DiagnosticOverlay |
 | 装备适配 | `前后厚度`、`躯干轮廓修正`、`上下高度`、`识别独立腰腿挂件`、`胸挂叠穿留量`、`自动适配穿戴装备`、`左右宽度` | 菜单 | WorkshopFit → WearableFit / WorkshopCarry，依赖匹配装备槽 |
-| 装备适配 | `跳舞时隐藏枪械装备` | 待接 | 缺少舞蹈状态 |
+| 装备适配 | `跳舞时隐藏枪械装备` | 条件 | Presentation.BodyAction → WorkshopFit.Before → WorkshopCarry.ShowCarried，含淡出 |
 | 装备适配 | `装备幻化` | 菜单 | WorkshopEquipment → OutfitPolicy.Hidden → GearVisibility.Hide / Restore，战局仅本机角色走 WorkshopFit.Skip |
 | 装备显示 | `一键隐藏装备`、`隐藏背包`、`隐藏背负副武器`、`隐藏背负主武器`、`隐藏臂带`、`隐藏耳机`、`隐藏护甲`、`隐藏口袋与狗牌`、`隐藏面罩`、`隐藏手枪与刀鞘`、`隐藏头盔`、`隐藏胸挂`、`隐藏眼镜` | 菜单 | WorkshopEquipment → OutfitPolicy.Hidden → GearVisibility.Hide / Restore，战局仅本机角色走 WorkshopFit.Skip |
 | 装备渲染 | `暗部补光`、`材质细节`、`穿戴装备`、`第三人称与预览`、`环境色影响`、`金属高光`、`轮廓光`、`每相机绘制上限`、`描边宽度`、`描边强度`、`配色融合`、`手持与背负武器`、`效果混合`、`渲染模式`、`游戏风格`、`装备亮度`、`自动配色` | 菜单 | GearRendering.GearOptions / WorkshopShading.Shade → GearPass |
@@ -100,9 +100,9 @@
 | Body.Perlica | `Size` | 菜单 | RoleBindings.Size → PreviewStage.Resize，停止拖动后应用 |
 | Equipment.Daniya | `armor`、`arms`、`clearance`、`compress`、`conform`、`damping`、`earLift`、`earWidth`、`faceForward`、`glassesForward`、`glassesLift`、`glassesWidth`、`helmetDepth`、`helmetForward`、`helmetHeight`、`helmetLift`、`helmetWidth`、`mask`、`stack`、`tilt`、`vest` | 条件 | Tuning.equipment → WorkshopFit / WearableFit，需装备与对应槽位 |
 | Equipment.Perlica | `armor`、`arms`、`clearance`、`compress`、`conform`、`damping`、`earLift`、`earWidth`、`faceForward`、`glassesForward`、`glassesLift`、`glassesWidth`、`helmetDepth`、`helmetForward`、`helmetHeight`、`helmetLift`、`helmetWidth`、`mask`、`stack`、`tilt`、`vest` | 条件 | Tuning.equipment → WorkshopFit / WearableFit，需装备与对应槽位 |
-| Face.Daniya | `animation`、`mode` | 待接 | HasDanceControls 关闭，缺少动画混合输入 |
+| Face.Daniya | `animation`、`mode` | 条件 | FaceControls.PrepareFace → Presentation.Animate → FaceMix / PmxPlayer.Step |
 | Face.Daniya | `browDown`、`browFirm`、`browJoy`、`browMad`、`browSad`、`browUp`、`closeL`、`closeR`、`enabled`、`grin`、`halfEye`、`lift`、`lower`、`lowerL`、`lowerR`、`narrow`、`open`、`pupilSize`、`raiseL`、`raiseR`、`sharpEye`、`softEye`、`tongue`、`wide`、`wideEye` | 条件 | FaceControls.SyncFace / PrepareFace → Presentation，需表情通道 |
-| Face.Perlica | `animation`、`mode` | 待接 | HasDanceControls 关闭，缺少动画混合输入 |
+| Face.Perlica | `animation`、`mode` | 条件 | FaceControls.PrepareFace → Presentation.Animate → FaceMix / PmxPlayer.Step |
 | Face.Perlica | `closeL`、`closeR`、`enabled`、`lowerL`、`lowerR`、`open`、`raiseL`、`raiseR` | 条件 | FaceControls.SyncFace / PrepareFace → Presentation，需表情通道 |
 | Gaze.Daniya | `intervalMax`、`intervalMin` | 条件 | FaceControls → PrepareFace → Presentation，需微表情 |
 | General | `Enabled` | 菜单 | ClientSession.Tick → Suspend / OverviewRuntime |
@@ -119,7 +119,7 @@
 | Optics.Perlica | `fatigue`、`focus`、`hit`、`sprint` | 场景 | OpticsConfiguration → PlayerEyes → OverviewOptics → EyeResponse。Unity 以合成信号验证，仍需真实角色宿主与游戏事件实测 |
 | Performance.Daniya | `anger`、`blush`、`breath`、`doubt`、`fade`、`heart`、`index`、`joy`、`laugh`、`motion`、`pace`、`pupil`、`sad`、`squint`、`star`、`stare`、`surface`、`surprise`、`talk`、`weight`、`wink` | 条件 | RoleBindings.Sync → PmxPerformance.Set → OverviewMotion.Tick → PmxPlayer.Step，依赖对应表情或动作 |
 | Physics.Daniya | `compression`、`pressSpeed`、`releaseSpeed` | 条件 | RoleBindings.ApplyContact → UpperContactProfile，需有效接触网格 |
-| Physics.Daniya | `deflect` | 待接 | 接触回避需要动作输入 |
+| Physics.Daniya | `deflect` | 条件 | PortraitRoleSettings.ApplyContact → UpperContactSolver，Presentation.contactDance 驱动 |
 | Physics.Daniya | `drag`、`flex`、`gem`、`link`、`swing`、`wind` | 条件 | RoleBindings.SyncModule → DaniyaModule.SetParameter → DaniyaPendant / DaniyaDrape，需本地插件 |
 | Role.Daniya | `altitude`、`artInkCloth`、`artInkFace`、`artInkHair`、`artInkMetal`、`artInkSkin`、`artInkTrim`、`azimuth`、`bias`、`cheek`、`dayPreview`、`dayTone`、`direct`、`fringe`、`irisDepth`、`lash`、`menuIris`、`menuSkin`、`micro`、`napContact`、`napLock`、`napScatter`、`napShade`、`nose`、`referenceFill`、`satinBlue`、`shape`、`skinBody`、`skinFace`、`skinForm`、`soft`、`sunRim`、`triangle`、`veilAngle`、`veilBrow`、`veilDensity`、`veilFeather`、`veilGlint`、`veilIris`、`veilLash`、`veilRetention`、`veilStrength`、`veilWhite`、`waveCool`、`waveDepth`、`waveMix`、`waveValue` | 条件 | RoleBindings.Sync → RoleControl.Apply → 对应材质槽或角色参数 |
 | Role.Daniya | `wave25Mix` | 条件 | 鸣潮精修版专属，RoleBindings.Sync → Portrait.SetControl → _CB25Art.w。与旧版 waveMix 独立 |

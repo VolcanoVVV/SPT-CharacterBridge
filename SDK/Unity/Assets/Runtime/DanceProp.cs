@@ -14,9 +14,15 @@ namespace CharacterBridge {
  [NonSerialized] public Material material;
  [NonSerialized] public AnimationClip clip;
  public void Load(AssetBundle book){
+#if CB_IL2CPP
+  mesh=RigAssets.Load<Mesh>(book,"Mesh_"+model);
+  material=RigAssets.Load<Material>(book,"Mat_"+model);
+  if(animated)clip=RigAssets.Load<AnimationClip>(book,"Anim_"+key);
+#else
   mesh=book.LoadAsset<Mesh>("Mesh_"+model);
   material=book.LoadAsset<Material>("Mat_"+model);
   if(animated)clip=book.LoadAsset<AnimationClip>("Anim_"+key);
+#endif
   if(!mesh||!material||animated&&!clip||parents==null||parents.Length>256)
    throw new InvalidDataException("Missing prop resources "+key);
   for(int i=0;i<parents.Length;i++){
@@ -65,10 +71,10 @@ public sealed class PropView : IPropRenderer {
      holder.gameObject.AddComponent<MeshFilter>().sharedMesh=d.mesh;renderer=holder.gameObject.AddComponent<MeshRenderer>();
     }
     renderer.sharedMaterial=d.material;
-    var grip=d.mount.StartsWith("hand_",StringComparison.Ordinal)?Array.Find(skin.bones,b=>b.name==d.mount):null;
+    var grip=d.mount.StartsWith("hand_",StringComparison.Ordinal)?Array.Find<Transform>(skin.bones,b=>b.name==d.mount):null;
     var part=new Part{root=t.gameObject,draw=renderer,data=d,grip=grip,joints=bones};
     if(d.mount=="hands"){
-     var rig=skin.bones;
+     Transform[] rig=skin.bones;
      part.left=Array.Find(rig,b=>b.name=="hand_l");
      part.right=Array.Find(rig,b=>b.name=="hand_r");
     }

@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using BepInEx;
 using BepInEx.Unity.IL2CPP;
+using BepInEx.Unity.IL2CPP.Utils;
 using UnityEngine;
 
 namespace CharacterBridge;
@@ -14,6 +15,7 @@ public sealed class BridgePlugin : BasePlugin
     public const string Id = "com.volcano.characterbridge";
     private static BridgePlugin owner;
     private ClientSession session;
+    internal static WorkshopRuntime Workshop => owner?.session?.Workshop;
     private Action detach;
 
     public override void Load() => Start(AttachDriver, () => SptContent.Index.Count,
@@ -85,7 +87,36 @@ public sealed class BridgeDriver : MonoBehaviour
 {
     public BridgeDriver(IntPtr pointer) : base(pointer) { }
     internal ClientSession Session;
-    private void LateUpdate() => Session?.Tick();
+    private bool restoring;
+    private void LateUpdate()
+    {
+        Session?.Tick();
+        // Orbit must survive image effects, including those after onPostRender.
+        // Never start or allocate a coroutine without an active camera owner.
+        if (restoring || Session?.Workshop?.stage?.Observing != true) return;
+        restoring = true;
+        try { this.StartCoroutine(RestoreAtFrameEnd()); }
+        catch (Exception error)
+        {
+            restoring = false;
+            Session?.Workshop?.stage?.Suspend();
+            Session?.Workshop?.Note(error);
+        }
+    }
+    [Il2CppInterop.Runtime.Attributes.HideFromIl2Cpp]
+    private System.Collections.IEnumerator RestoreAtFrameEnd()
+    {
+        try
+        {
+            var wait = new WaitForEndOfFrame();
+            while (Session?.Workshop?.stage is { Observing: true } owner)
+            {
+                yield return wait;
+                owner.RestoreOrbit();
+            }
+        }
+        finally { restoring = false; }
+    }
     private void OnGUI() => Session?.Draw();
     private void OnApplicationFocus(bool focused) { if (!focused) Session?.Blur(); }
     private void OnDisable() => Session?.Suspend();

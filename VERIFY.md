@@ -48,6 +48,20 @@ WORLD SPEECH PASS 在两个真实网格上使用 48 kHz 合成双峰元音。30�
 
 合并实机验收时使用可见的角色模型，检查命令台词、无语音、关闭台词以及角色切换。只有实际语音进入口型混合器后才会记录 Speech pose active。游戏语音取远端角色的播放源或本地正在发话、未静音的 Dissonance BasicMicrophoneCapture。非默认录音后端、游戏语音、真实音源的接口裁剪与按键设备释放仍需另验。离线输入由用户自愿设置，测试不要求启用麦克风。
 
+## P5.7 · 单机动作插件
+
+在仓库根使用 PowerShell 7，指定游戏目录、编辑器及两份已验收的 Unity 6 角色工作区。动作资源独立于角色模型，私有待机仅属于原角色。共享测试包可用 SDK 的 ActionBookBuilder 在独立工程生成。该样本应包含兼容原版骨架的无道具全身动作、面部轨道和循环音频。
+
+```powershell
+./SDK/Tools/TestUnity6Interactions.ps1 -Editor $editor -Workspaces @($perlica,$daniya) -WithRoles -WithDance -ManagedCloth -VerifyInputs -SharedActions $book -SharedDigest $sha256
+./Build.ps1 -GameDir $game -WithRoles -WithDance -SkipUnity
+```
+
+- 使用同一 SDK 输入生成的 8 个资源，Core 内嵌 6 个，Dance ZIP 只增加独立插件及 library、preview 两个资源和许可。默认构建不包含 Dance。归档校验分别检查程序集、依赖方向、文件和资源散列。
+- 2026-12-23 在隔离工程重建本地 32、33、34 号共享动作。加上佩丽卡私有待机，达妮娅匹配 3 个，佩丽卡匹配 4 个。实测 CX_32 旋转峰值分别为 75.699°、108.318°，两人表情权重峰值 96.641。96 × 96 卡片有效像素分别为 1408、1069。检查提前采样、淡出、停止、音频周期和距离增益。缺少共享包时会标记 fixture=True 的替代轨道，不能用它证明跨角色兼容。
+- 在 30、60、120 Hz 下各检查 26 次环绕镜头捕获、退出、镜头接管和重新挂接。托管测试覆盖 BepInEx 发现、命令打断、账号轮盘备份与损坏文件保护。Unity 测试覆盖原版骨架的目录筛选，原版实机播放和挂点仍待测。
+- 合并实机验收时先仅安装 Core，检查 N 不被接管。再使用匹配版本的 Dance 和已注册的动作包，检查日志 Dance add-on ready 和 Wheel catalog。在总览及手动战局长按 N，滚轮换页，R 编辑，测试搜索、缩略图、悬停、拖动、退出和重登。检查武器、视线、音量、表情策略、镜头、取消和切页恢复。没有远端输入时，距离滑块不改变本地音量。Fika 与跟跳另验。
+
 ## P5 工坊
 
 ### 本地角色扩展
@@ -476,7 +490,9 @@ pwsh -NoProfile -File SDK/Tests/Test-Notices.ps1
 
 验证装备渲染器时，将 SDK/Tests/GearVisibilityTests.cs 与 SDK/Client/GearVisibility.cs 复制到隔离 Unity 工程的 Assets/Editor/，运行 GearVisibilityTests.Run，检查隐藏、按相机恢复、瞄具排除、预隐藏与销毁。另将 SDK/Tests/LicenseSmoke.cs 复制到独立 SDK 副本的 Unity/Assets/Editor/，运行 LicenseSmoke.Run 检查完整包和模型包。两个测试都无需真实角色素材。
 
-## 舞蹈联机回归测试
+## 4.1 历史舞蹈联机回归测试
+
+下列命令仅用于 4.1-legacy。当前 5.0 构建暂不支持 Fika。
 
 指定本机 Fika.Core.dll 后，用以下命令验证命令判定、转盘再次触发、主从时钟、跟跳和停止。测试使用模拟数据包，实际局域网联机和游戏内画面请按[验收清单](SDK/Docs/Dance.md)检查。
 

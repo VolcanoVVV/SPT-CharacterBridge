@@ -26,6 +26,11 @@ AssemblyLoadContext.Default.Resolving += (context, name) =>
     }
     return null;
 };
+if (args.Length == 3 && args[1] == "--dance")
+{
+    DanceTests.Run(Path.Combine(root, "BepInEx", "core"), Path.GetFullPath(args[2]));
+    return;
+}
 if (args.Length == 2 && args[1] == "--local-roles")
 {
     LocalRoles.Run();

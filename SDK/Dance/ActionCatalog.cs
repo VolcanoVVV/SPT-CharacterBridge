@@ -1,4 +1,4 @@
-using Pack=CharacterBridge.Plugin.CharacterModel;
+using Pack=CharacterBridge.WorkshopRuntime.CharacterModel;
 using System;
 using System.IO;
 using System.Linq;
@@ -32,8 +32,19 @@ public sealed partial class DancePlugin {
   catalogs.Add(model,actions);
   return actions;
  }
- void IPerformance.Attach(Plugin.RolePose layer){
+ void IPerformance.Attach(WorkshopRuntime.RolePose layer){
   try{layer.view.AddActions(Catalog(layer.source).clips);}catch(Exception e){Note(e);}
+ }
+ void IPerformance.Forget(Pack pack){
+  catalogs.Remove(pack);
+  if(selectedPack==pack){
+   ReleaseWheel(true);
+   DisposeActionPreview();
+   selectedPack=null;
+   wheel=null;
+   if(previewOnly)EndDance();
+  }
+  catalogRevision=previousModels=-1;
  }
  int catalogRevision=-1;
  void ScanActions(){
@@ -41,9 +52,9 @@ public sealed partial class DancePlugin {
   previousModels=packs.Count;
   manifestCheck=Time.unscaledTime+2;
   var index=SptContent.Index;
-  if(index.IsEmpty)return;
-  if(retryFiles.Count==0&&previousCount==index.Count&&catalogRevision==books.Count+packs.Count)return;
-  previousCount=index.Count;
+  int count=index.Count;
+  if(retryFiles.Count==0&&previousCount==count&&catalogRevision==books.Count+packs.Count)return;
+  previousCount=count;
   foreach(var key in index.Keys.Where(Library.IsKey).OrderBy(x=>x,StringComparer.Ordinal)){
    if(loadedPaths.Contains(key)||!index.TryGet(key,out var row))continue;
    AssetBundle book=null;
@@ -52,12 +63,12 @@ public sealed partial class DancePlugin {
     if(!retryFiles.Probe(key,path,row.Crc,Time.unscaledTime))continue;
     book=AssetBundle.LoadFromFile(path);
     if(!book)throw new InvalidDataException("Missing action library");
-    var pluginFolder=Path.GetDirectoryName(Info.Location);
+    var pluginFolder=Path.GetDirectoryName(Location);
     var travel=Path.Combine(pluginFolder,"Travel");
-    if(!Directory.Exists(travel))travel=Path.Combine(Path.GetDirectoryName(core.Info.Location),"Travel");
+    if(!Directory.Exists(travel))travel=Path.Combine(Path.GetDirectoryName(typeof(BridgePlugin).Assembly.Location),"Travel");
     var catalog=Library.Read(book,travel);
     books.Add(key,(book,catalog));book=null;loadedPaths.Add(key);retryFiles.Loaded(key);
-   }catch(Exception ex){Logger.LogWarning("Skipping optional actions "+key+" / "+ex.Message);}
+   }catch(Exception ex){Log.LogWarning("Skipping optional actions "+key+" / "+ex.Message);}
    finally{if(book)book.Unload(true);}
   }
   if(catalogRevision==books.Count+packs.Count)return;
@@ -73,10 +84,10 @@ public sealed partial class DancePlugin {
    if(actions.loadedBooks==books.Count+packs.Count)continue;
    var clips=new Dictionary<string,ClipData>(pack.clips);
    var moves=Library.Merge(pack.p,pack.mesh,clips,Array.Empty<Emote>(),libraries,
-    msg=>{if(notices.Add(msg))Logger.LogWarning(msg);});
+    msg=>{if(notices.Add(msg))Log.LogWarning(msg);});
    actions.moves=moves;actions.clips=clips;actions.loadedBooks=books.Count+packs.Count;
    foreach(var pair in core.targets)if(pair.rig.P==pack.p)pair.view.AddActions(clips);
-   Logger.LogInfo($"Wheel catalog {pack.p.id} count={moves.Length} books={books.Count}");
+   Log.LogInfo($"Wheel catalog {pack.p.id} count={moves.Length} books={books.Count}");
   }
   catalogRevision=books.Count+packs.Count;
  }

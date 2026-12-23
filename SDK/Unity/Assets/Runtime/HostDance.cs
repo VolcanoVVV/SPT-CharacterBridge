@@ -273,7 +273,7 @@ public sealed partial class HostDance : IDisposable {
   return true;
  }
  public void Dispose(){
-  foreach(var part in parts)try{part.Restore();}catch(Exception ex){Debug.LogException(ex);}
+  foreach(var part in parts)try{part.Restore();}catch(Exception ex){Debug.LogError(ex.ToString());}
   parts.Clear();nodes.Clear();seen.Clear();human.Clear();root=null;
   if(display){
    if(Application.isPlaying)Object.Destroy(display.gameObject);else Object.DestroyImmediate(display.gameObject);

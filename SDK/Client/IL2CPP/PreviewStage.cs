@@ -16,6 +16,8 @@ internal sealed class PreviewStage : IDisposable {
     internal Func<Rig, IEquipment> Fit;
 #if CB_IL2CPP
     internal PortraitConfiguration SpeechConfig;
+    internal WorkshopRuntime Workshop;
+    internal WorkshopRuntime.CharacterModel ActionModel;
     internal Func<SkinnedMeshRenderer, EFT.Player> PlayerOwner;
 #endif
     sealed class Host {
@@ -265,7 +267,13 @@ internal sealed class PreviewStage : IDisposable {
         PrepareMesh(rig);
         var actor = new Actor();
         actors.Add(rig, actor);
+#if CB_IL2CPP
+        actor.motion = new OverviewMotion(rig, pack, assets, Environment.TickCount, ActionModel?.clips);
+        if (ActionModel != null && Workshop?.stage != null)
+            actor.motion.Layer = Workshop.BindPose(rig, actor.motion.Presentation, ActionModel, PlayerOwner?.Invoke(rig.Drivers[0]));
+#else
         actor.motion = new OverviewMotion(rig, pack, assets, Environment.TickCount);
+#endif
         Effect.Track(rig.Skin, null);
         Effect.SetPreview(rig.Skin, !World);
         actor.motion.Attach(Effect);
@@ -514,6 +522,11 @@ internal sealed class PreviewStage : IDisposable {
             if (rig.Showing && rig.Skin && (camera.cullingMask & (1 << rig.Skin.gameObject.layer)) != 0)
             {
                 pair.Value.gaze.Observed(camera);
+#if CB_IL2CPP
+                var layer = pair.Value.motion.Layer;
+                if (layer != null && rig.Preview)
+                    layer.target.ObservePrepared(camera, rig.Skin, rig.RootTarget + Vector3.up * .55f, rig.RootTarget, 4);
+#endif
                 var actor = pair.Value;
                 if (actor.equipment != null) {
                     if (actor.fittedCamera) actor.equipment.Restore();

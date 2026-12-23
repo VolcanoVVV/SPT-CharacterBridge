@@ -43,9 +43,9 @@ public sealed partial class DancePlugin {
    if(actionPreview==null){
     if(wheel.Manipulating||time-wheel.editTime<.22f||(!cards&&wheel.PreviewMove==null)||Time.unscaledDeltaTime>.05f)return;
     if(!cardShader){
-     if(!cardBundle)cardBundle=AssetBundle.LoadFromFile(Path.Combine(Path.GetDirectoryName(Info.Location),"characterbridge-preview.bundle"));
+     if(!cardBundle)cardBundle=AssetBundle.LoadFromFile(Path.Combine(Path.GetDirectoryName(Location),"characterbridge-preview.bundle"));
      if(!cardBundle)throw new FileNotFoundException("characterbridge-preview.bundle");
-     cardShader=cardBundle.LoadAsset<Shader>("assets/actioncard.shader");
+     cardShader=RigAssets.Load<Shader>(cardBundle,"assets/actioncard.shader");
      if(!cardShader)throw new InvalidDataException("Missing action card shader");
      return;
     }
@@ -59,7 +59,7 @@ public sealed partial class DancePlugin {
    painter.PreviewAction=actionPreview.Playing;
   }catch(Exception e){
    previewFailed=true;DropPreviewCache();
-   Logger.LogWarning("Optional action previews disabled for this catalog: "+e.Message);
+   Log.LogWarning("Optional action previews disabled for this catalog: "+e.Message);
   }
  }
 }

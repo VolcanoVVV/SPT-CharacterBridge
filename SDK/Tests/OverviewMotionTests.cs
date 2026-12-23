@@ -16,6 +16,9 @@ internal static class OverviewMotionTests {
     }
 
     internal static void Run(Profile p, AssetBundle bundle, RigAssets assets, List<SkinnedMeshRenderer> parts) {
+#if CB_DANCE_TEST
+        PlaybackTests.Run(p, bundle, assets, parts);
+#endif
         var reference = ClipData.Load(bundle);
         foreach (var hz in new[] {30, 60, 120}) {
             using var rig = new Rig(p, assets.Prefab, new Matcher(p).Groups(parts).Single());

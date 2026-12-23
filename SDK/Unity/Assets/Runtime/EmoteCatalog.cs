@@ -56,16 +56,35 @@ namespace CharacterBridge {
   for(int i=0;i<slug.Length-7;i++)if(!char.IsLetterOrDigit(slug[i])&&slug[i]!='-'&&slug[i]!='_')return false;
   return true;
  }
+#if CB_IL2CPP
+ // Match Unity serialization. Never deserialize native pointers or playback state from a book.
+ static readonly System.Text.Json.JsonSerializerOptions Fields=CreateFields();
+ static System.Text.Json.JsonSerializerOptions CreateFields(){
+  var resolver=new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver();
+  resolver.Modifiers.Add(type=>{
+   for(int i=type.Properties.Count-1;i>=0;i--)
+    if(type.Properties[i].AttributeProvider is not System.Reflection.FieldInfo field||
+       field.IsDefined(typeof(NonSerializedAttribute),false))type.Properties.RemoveAt(i);
+  });
+  return new(){IncludeFields=true,TypeInfoResolver=resolver};
+ }
+#endif
  public static Library Read(AssetBundle library)=>Read(library,null);
  public static Library Read(AssetBundle library,string localTravel){
+#if CB_IL2CPP
+  var assets=library.LoadAllAssets(Il2CppInterop.Runtime.Il2CppType.Of<TextAsset>()).Select(x=>x.Cast<TextAsset>()).ToArray();
+  var audio=library.LoadAllAssets(Il2CppInterop.Runtime.Il2CppType.Of<AudioClip>()).Select(x=>x.Cast<AudioClip>()).ToDictionary(a=>a.name);
+  var catalog=System.Text.Json.JsonSerializer.Deserialize<Library>(assets.Single(t=>t.name=="Emotes").text,Fields);
+#else
   var assets=library.LoadAllAssets<TextAsset>();
   var audio=library.LoadAllAssets<AudioClip>().ToDictionary(a=>a.name);
   var catalog=JsonUtility.FromJson<Library>(assets.Single(t=>t.name=="Emotes").text);
+#endif
   if(catalog==null||string.IsNullOrWhiteSpace(catalog.profile)||catalog.items==null||catalog.items.Length>254)throw new InvalidDataException("Catalog profile");
   var names=new HashSet<string>();var ids=new HashSet<int>();var available=new Dictionary<string,ClipData>();
   var originals=Directory.Exists(localTravel)?new Dictionary<string,byte[]>():null;
   foreach(var track in assets)if(track.name!="Emotes"){
-   var bytes=track.bytes;
+   byte[] bytes=track.bytes;
    ClipData.Decode(bytes,available,true);
    if(originals!=null&&bytes.Length>5&&bytes[4]==1){
     using var rd=new BinaryReader(new MemoryStream(bytes,5,bytes.Length-5));

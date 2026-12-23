@@ -14,8 +14,8 @@ $sdk = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'CBLicenses.ps1')
 & (Join-Path $PSScriptRoot 'CheckVersion.ps1')
 $version = (Get-Content -LiteralPath "$sdk/VERSION" -Raw).Trim()
-if ($WithDance -or $FikaDll) {
-    throw 'The P5 workshop preview does not yet include Dance or Fika.'
+if ($FikaDll) {
+    throw 'The P5 workshop preview does not yet include Fika.'
 }
 if (!$GameDir -or !(Test-Path -LiteralPath $GameDir -PathType Container)) {
     throw 'Pass -GameDir or set CB_GAME to the SPT 5.0.0 game root.'
@@ -58,6 +58,7 @@ if ($SkipUnity) {
         $receipt = "$candidate/UnityInputs.sha256"
         if (!(Test-Path -LiteralPath $receipt -PathType Leaf)) { continue }
         Assert-CbPlainPath $receipt -IgnorePins
+        if ($WithDance -and !(Test-Path -LiteralPath "$candidate/characterbridge-library.bundle" -PathType Leaf)) { continue }
         if ($inputs.Count -and ($inputs -join "`n") -ceq ((Get-Content -LiteralPath $receipt) -join "`n")) {
             $resources = $candidate
             break
@@ -65,13 +66,15 @@ if ($SkipUnity) {
     }
     if (!$resources) { throw 'No matching verified Core build. Rebuild without -SkipUnity.' }
 } else {
-    $work = & "$PSScriptRoot/TestUnity6.ps1" -Editor $Editor -VerifyInputs -BuildBundles -PassThru
+    $work = & "$PSScriptRoot/TestUnity6.ps1" -Editor $Editor -VerifyInputs -BuildBundles -PassThru -WithDance:$WithDance
     $resources = Join-Path $work 'Build/ClientResources'
 }
 Assert-CbPlainPath "$resources/SHA256SUMS.txt" -IgnorePins
 $hashes = @(Get-Content -LiteralPath "$resources/SHA256SUMS.txt")
-if ($hashes.Count -ne 6) { throw 'Expected six Core bundles' }
-foreach ($part in 'gear','edge','eyes','lens','scene','render') {
+$parts = @('gear','edge','eyes','lens','scene','render')
+if ($WithDance -or $hashes.Count -eq 8) { $parts += 'library','preview' }
+if ($hashes.Count -ne $parts.Count) { throw "Expected $($parts.Count) verified bundles" }
+foreach ($part in $parts) {
     $file = "characterbridge-$part.bundle"
     Assert-CbUnity6Bundle "$resources/$file"
     if ($hashes -cnotcontains "$((Get-FileHash -LiteralPath "$resources/$file").Hash)  $file") { throw "Changed Core bundle $file" }
@@ -82,6 +85,13 @@ $test = "$sdk/Tests/IL2CPP"
 if ($LASTEXITCODE) { throw 'IL2CPP compilation failed' }
 & dotnet "$test/bin/Release/net10.0/ClientLifecycleTests.dll" $GameDir
 if ($LASTEXITCODE) { throw 'IL2CPP lifecycle checks failed' }
+if ($WithDance) {
+    & dotnet build "$sdk/Dance/CharacterBridge.Dance.csproj" -c Release --nologo -v:q -warnaserror "-p:GameDir=$GameDir" "-p:ClientResources=$resources"
+    if ($LASTEXITCODE) { throw 'Dance IL2CPP compilation failed' }
+    $danceBin = "$sdk/Dance/bin/Release/net10.0"
+    & dotnet "$test/bin/Release/net10.0/ClientLifecycleTests.dll" $GameDir --dance "$danceBin/CharacterBridge.Dance.dll"
+    if ($LASTEXITCODE) { throw 'Dance IL2CPP regression' }
+}
 if ($WithRoles) {
     # Build trusted local plugins for their individual role archives. The
     # core ZIP must keep working without any role plugin installed.
@@ -110,8 +120,26 @@ if (!$CoreOnly) {
 Copy-CbNotices $stage
 $zip = Join-Path $run "Volcano-CharacterBridge-IL2CPP-P5-Workshop-$version.zip"
 [IO.Compression.ZipFile]::CreateFromDirectory($stage,$zip)
-Copy-Item -LiteralPath "$resources/SHA256SUMS.txt" -Destination "$run/Core.sha256"
-& "$PSScriptRoot/TestClientPackages.ps1" -Directory $run -GameDir $GameDir -Foundation -CoreOnly:$CoreOnly
-$hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
-[IO.File]::WriteAllText("$run/SHA256.txt", "$hash  $([IO.Path]::GetFileName($zip))`n")
-Write-Host "P5 workshop preview | $zip | SHA256 $hash"
+$hashes | Select-Object -First 6 | Set-Content -LiteralPath "$run/Core.sha256" -Encoding utf8
+$archives = @($zip)
+if ($WithDance) {
+    $optional = "$run/Dance"
+    $path = "$optional/BepInEx/plugins/CharacterBridge.Dance"
+    [void][IO.Directory]::CreateDirectory($path)
+    Copy-Item -LiteralPath "$danceBin/CharacterBridge.Dance.dll" -Destination $path
+    foreach ($part in 'library','preview') {
+        Copy-Item -LiteralPath "$resources/characterbridge-$part.bundle" -Destination $path
+    }
+    Copy-CbNotices $optional
+    $addon = "$run/Volcano-CharacterBridge-Dance-$version.zip"
+    [IO.Compression.ZipFile]::CreateFromDirectory($optional,$addon)
+    $hashes | Select-Object -Last 2 | Set-Content -LiteralPath "$run/Dance.sha256" -Encoding utf8
+    $archives += $addon
+}
+& "$PSScriptRoot/TestClientPackages.ps1" -Directory $run -GameDir $GameDir -Foundation -CoreOnly:$CoreOnly -WithDance:$WithDance
+$checks = foreach ($archive in $archives) {
+    $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+    Write-Host "P5 workshop preview | $archive | SHA256 $hash"
+    "$hash  $([IO.Path]::GetFileName($archive))"
+}
+$checks | Set-Content -LiteralPath "$run/SHA256.txt" -Encoding utf8

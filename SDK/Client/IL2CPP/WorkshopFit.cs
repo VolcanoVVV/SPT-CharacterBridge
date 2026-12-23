@@ -374,11 +374,17 @@ internal sealed partial class WorkshopRuntime
                     targets.Add(binding.Display);
         }
 
+        HeldVisuals danceItem;
+
         public void Before(Camera camera)
         {
             if (!ValidOwner || !External) return;
             if (rig.Skin.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly) return;
-            if (!rig.Preview && !gripFailed)
+            bool dancing = owner.Dancing(rig);
+            if (dancing && rig.Preview && held)
+                (danceItem ??= new HeldVisuals()).Refresh(held.gameObject);
+            else danceItem?.Restore();
+            if (!dancing && !rig.Preview && !gripFailed)
             {
                 try { DrawPlayer(camera); }
                 catch (Exception e)
@@ -388,7 +394,7 @@ internal sealed partial class WorkshopRuntime
                     gripFailed = true;
                 }
             }
-            else if (rig.Preview && held && !gripFailed)
+            else if (!dancing && rig.Preview && held && !gripFailed)
             {
                 try
                 {
@@ -410,7 +416,7 @@ internal sealed partial class WorkshopRuntime
             }
             else reportedScale = -1;
             if (failed || observer != owner) return;
-            ShowCarried(camera);
+            ShowCarried(camera, dancing && owner.stage?.HideCarried == true);
             foreach (var binding in bindings.Values) if (!binding.Skinned) binding.Apply(camera);
             Shade(camera);
         }
@@ -427,6 +433,7 @@ internal sealed partial class WorkshopRuntime
 
         public void Restore()
         {
+            danceItem?.Restore();
             magazine.Restore();
             auxiliary.Restore();
             offset.Restore();

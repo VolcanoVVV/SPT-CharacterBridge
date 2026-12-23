@@ -16,6 +16,8 @@ internal sealed class OverviewMotion : IDisposable {
     internal bool Cull;
     internal int TerrainMask;
 #if CB_IL2CPP
+    internal WorkshopRuntime.RolePose Layer;
+    int extensionAction;
     internal Func<SkinnedMeshRenderer, EFT.Player> PlayerOwner;
     float supportAt = -1, supportY;
     bool terrainFailed;
@@ -43,13 +45,18 @@ internal sealed class OverviewMotion : IDisposable {
     internal bool ClothReady => animation?.ClothReady ?? false;
     internal float EyeMotion = 1, AmbientRotation = 1;
 
-    internal OverviewMotion(Rig rig, AssetBundle bundle, RigAssets assets, int seed) {
-        this.rig = rig;
-        var p = rig.P;
+    internal static Dictionary<string, ClipData> ReadClips(Profile p, AssetBundle bundle, RigAssets assets, bool actions) {
         var clips = new Dictionary<string, ClipData>(StringComparer.Ordinal);
         var path = "assets/output/" + p.id.ToLowerInvariant() + "/tracks.bytes";
         if (assets.Addresses.Has(path))
-            ClipData.Decode(RigAssets.Load<TextAsset>(bundle, path).bytes, clips, false);
+            ClipData.Decode(RigAssets.Load<TextAsset>(bundle, path).bytes, clips, actions);
+        return clips;
+    }
+
+    internal OverviewMotion(Rig rig, AssetBundle bundle, RigAssets assets, int seed, Dictionary<string, ClipData> shared = null) {
+        this.rig = rig;
+        var p = rig.P;
+        var clips = shared ?? ReadClips(p, bundle, assets, false);
         Validate(p.outfit.blink, clips);
         Validate(p.outfit.ambient, clips);
         animation = new Presentation(rig, clips, seed, false);
@@ -89,7 +96,29 @@ internal sealed class OverviewMotion : IDisposable {
         animation.EyeMotionStrength = EyeMotion;
         optics?.Prepare(dt, animation);
         if (performance != null) animation.BlinkGain = art.role.performance.Get("blink", 1);
-        animation.Animate(dt, art.blink && (performance == null || animation.BlinkGain > .01f), art.ambient, 0, 0);
+        int action = 0;
+        float elapsed = 0, yaw = 0;
+        float? heading = null;
+        bool follow = false;
+#if CB_IL2CPP
+        if (Layer?.host.stage is { } stage) {
+            if (Layer.actor) yaw = Layer.actor.Rotation.x;
+            var pose = stage.Sample(Layer, yaw);
+            action = pose.id;
+            elapsed = pose.elapsed;
+            heading = pose.heading;
+            follow = stage.Gaze(rig.Preview);
+        }
+        if (action != 0 || extensionAction != 0)
+            API.Foundation.Advance(rig.ExtensionActor, ref extensionAction, elapsed >= 0 ? action : 0, Mathf.Max(0, elapsed));
+#endif
+        Animate(dt, art.blink && (performance == null || animation.BlinkGain > .01f), art.ambient, action, elapsed, heading, yaw, follow, optics, gaze);
+    }
+
+    internal void Animate(float dt, bool blink, bool ambient, int action, float elapsed, float? heading, float yaw,
+                          bool follow, OverviewOptics optics = null, OverviewGaze gaze = null) {
+        var art = rig.P.art;
+        animation.Animate(dt, blink, ambient, action, elapsed, heading, yaw);
         bool visible = rig.Preview || !Cull || rig.Skin.isVisible;
 #if CB_IL2CPP
         Plant(dt, visible);
@@ -103,13 +132,18 @@ internal sealed class OverviewMotion : IDisposable {
         if (performance != null && visible) {
             performance.Face = animation.Face;
             performance.Mix = animation.FaceMix;
-            performance.Step(dt, animation.ActionId, 0);
+            performance.Step(dt, animation.ActionId, Mathf.Max(0, elapsed));
         }
         optics?.Apply(dt, animation);
-        gaze?.Step(dt, animation.EyeMotionActive, optics?.Motion ?? 1);
+        gaze?.Step(dt, animation.EyeMotionActive, optics?.Motion ?? 1, animation.ActionId != 0, follow);
     }
 
     public void Dispose() {
+#if CB_IL2CPP
+        Layer?.host.targets.Remove(Layer);
+        Layer = null;
+        if (extensionAction != 0) API.Foundation.Advance(rig.ExtensionActor, ref extensionAction, 0, 0);
+#endif
         var previous = animation;
         animation = null;
         try { secondary?.Stop(); }

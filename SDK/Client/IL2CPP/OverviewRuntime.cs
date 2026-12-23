@@ -157,7 +157,10 @@ internal sealed partial class OverviewRuntime : IDisposable
     {
         var current = listener;
         if (current != null && current.mainThread == Environment.CurrentManagedThreadId)
+        {
+            current.rendering.Workshop?.stage?.Invalidate(__instance);
             current.players.Changed(__instance);
+        }
     }
     static void WorldEnded(EFT.GameWorld __instance)
     {
@@ -169,7 +172,13 @@ internal sealed partial class OverviewRuntime : IDisposable
             finally { current.players.End(__instance); }
         }
     }
-    static void ViewReady(EFT.UI.PlayerModelView __instance) => Enqueue(__instance);
+    static void ViewReady(EFT.UI.PlayerModelView __instance)
+    {
+        Enqueue(__instance);
+        var current = listener;
+        if (current != null && current.mainThread == Environment.CurrentManagedThreadId)
+            current.rendering.Workshop?.stage?.Preview(__instance);
+    }
     static void Enqueue(Component component)
     {
         var current = listener;
@@ -352,7 +361,16 @@ internal sealed partial class OverviewRuntime : IDisposable
         try
         {
             worldCamera = PlayerCamera(camera, out bool primary);
-            if (primary && rendering.Body == ViewMode && !liftFailed)
+            var provider = rendering.Workshop?.stage;
+            if (provider != null)
+            {
+                provider.RememberView(camera);
+                provider.Background(camera, null);
+                if (primary) provider.OrbitCamera(camera);
+                else if (!worldCamera && provider.Active && camera.targetTexture)
+                    provider.Observe(camera, FindView(camera), 2);
+            }
+            if (primary && provider?.Observing != true && rendering.Body == ViewMode && !liftFailed)
                 try { RenderLift(camera); }
                 catch (Exception error) { liftFailed = true; RestoreLift(); log("View offset skipped: " + error.Message); }
             if (!worldCamera && menusEnabled && camera.targetTexture && (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.Preview))
@@ -373,6 +391,7 @@ internal sealed partial class OverviewRuntime : IDisposable
     private void After(Camera camera)
     {
         if (!subscribed || !camera) return;
+        rendering.Workshop?.stage?.AfterCamera(camera);
         if (liftedCamera == camera) RestoreLift();
         RestoreLenses(camera);
         rendering.Workshop?.AfterCamera(camera);
@@ -391,7 +410,7 @@ internal sealed partial class OverviewRuntime : IDisposable
             menusEnabled = enabled;
             faulted = false;
         }
-        if (!discovery.HasVerified)
+        if (!discovery.HasVerified && rendering.Workshop?.stage == null)
         {
             if (subscribed) Dispose();
             faulted = false;
@@ -525,6 +544,7 @@ internal sealed partial class OverviewRuntime : IDisposable
         private AssetBundleCreateRequest request;
         private AssetBundle bundle;
         private PortraitRoleSettings settings;
+        WorkshopRuntime.CharacterModel model;
         internal PreviewStage stage;
         internal PreviewStage world;
         internal void StopSpeech() => world?.StopSpeech();
@@ -582,6 +602,7 @@ internal sealed partial class OverviewRuntime : IDisposable
                 owner.inspected[key] = file;
                 return;
             }
+            model = owner.rendering.Workshop?.RegisterActions(profile, bundle, assets);
             templates = assets.Avatar.sharedMaterials;
             owner.Activate();
             settings = owner.rendering.BindRole(profile, templates, assets.Avatar.sharedMesh);
@@ -604,6 +625,8 @@ internal sealed partial class OverviewRuntime : IDisposable
             var next = new PreviewStage(profile, bundle, assets, templates, shader, file.Crc, settings.Eyes,
                 owner.rendering.Gaze, player ? owner.players.Ready : owner.AllowRig, settings.ApplyMotion, owner.Report,
                 player ? owner.players.Owns : null);
+            next.ActionModel = model;
+            next.Workshop = owner.rendering.Workshop;
             try
             {
                 if (player)
@@ -769,6 +792,8 @@ internal sealed partial class OverviewRuntime : IDisposable
             try { try { previous?.Dispose(); } finally { gameplay?.Dispose(); } }
             finally
             {
+                owner.rendering.Workshop?.ReleaseActions(model);
+                model = null;
                 var pending = request;
                 request = null;
                 var owned = bundle;

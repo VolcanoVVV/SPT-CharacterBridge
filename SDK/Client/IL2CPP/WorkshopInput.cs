@@ -63,7 +63,8 @@ internal sealed partial class WorkshopRuntime
     static bool AllowUI()
     {
         var studio = active;
-        if (studio == null || !studio.Blocks) return true;
+        if (studio == null) return true;
+        if (!studio.Blocks) return studio.stage?.OwnsCursor != true;
         try
         {
             if (studio.OwnsPointer()) return false;
@@ -89,12 +90,29 @@ internal sealed partial class WorkshopRuntime
     // IL2CPP receives native collection wrappers. Filter in place without
     // allocating a managed List/float[] or replacing the game's buffers.
     bool observedCapture;
+    readonly System.Collections.Generic.List<ECommand> commands = new(16);
+    readonly float[] look = new float[Math.Max(6, Math.Max(Math.Max((int)EAxis.TurnY, (int)EAxis.LookY),
+        Math.Max((int)EAxis.TurnX, (int)EAxis.LookX)) + 1)];
+
+    bool CapturePerformance(Commands source, Il2CppStructArray<float> axes)
+    {
+        var provider = stage;
+        if (provider == null || !performanceEnabled) return false;
+        if (!provider.Active) return provider.Block();
+        commands.Clear();
+        if (source != null) for (int i = 0, count = source.Count; i < count; ++i) commands.Add(source[i]);
+        int n = axes == null ? 0 : Math.Min(axes.Length, look.Length);
+        for (int i = 0; i < n; ++i) look[i] = axes[i];
+        Array.Clear(look, n, look.Length - n);
+        return provider.Capture(commands, look);
+    }
     static void Capture(Commands __0, Il2CppStructArray<float> __1)
     {
         var studio = active;
-        if (studio == null || !studio.Blocks) return;
+        if (studio == null) return;
         try
         {
+            if (!studio.Blocks && !studio.CapturePerformance(__0, __1)) return;
             if (__0 != null)
                 for (int i = __0.Count - 1; i >= 0; --i)
                     if (!ReleaseEdge(__0[i])) __0.RemoveAt(i);
@@ -113,6 +131,6 @@ internal sealed partial class WorkshopRuntime
 
     static void ShowCursor(EFT.InputSystem.InputManager __instance)
     {
-        if (active?.Blocks == true) __instance._shouldLockCursor = ECursorResult.ShowCursor;
+        if (active?.Blocks == true || active?.stage?.OwnsCursor == true) __instance._shouldLockCursor = ECursorResult.ShowCursor;
     }
 }

@@ -9,17 +9,17 @@ public sealed partial class DancePlugin {
  int backdropFrame=-1;
  bool Editing=>wheel!=null&&wheel.open&&wheel.edit&&core.Enabled&&painter!=null;
  void Background(Camera cam,RenderTexture resolved=null){
-  if(!Editing||blurFailed||!cam||cam.cameraType!=CameraType.Game||cam.stereoEnabled)return;
-  var main=Plugin.SceneCamera;
+  if(!Editing||blurFailed||!cam||cam.cameraType!=CameraType.Game)return;
+  var main=EFT.CameraControl.CameraManager.Instance?.Camera;
   if(main&&main.isActiveAndEnabled){
    if(cam!=main)return;
-   if(!resolved&&core.ScaledHook&&Plugin.HasScaledOutput(cam)){backdrop?.Detach();return;}
+
   }else if(cam.targetTexture||cam.rect!=new Rect(0,0,1,1)||cam.clearFlags==CameraClearFlags.Depth||cam.clearFlags==CameraClearFlags.Nothing)return;
   try{
    if(backdrop==null){
-    if(!libraryAssets)libraryAssets=AssetBundle.LoadFromFile(Path.Combine(Path.GetDirectoryName(Info.Location),"characterbridge-library.bundle"));
+    if(!libraryAssets)libraryAssets=AssetBundle.LoadFromFile(Path.Combine(Path.GetDirectoryName(Location),"characterbridge-library.bundle"));
     if(!libraryAssets)throw new FileNotFoundException("Missing characterbridge-library.bundle");
-    backdrop=new LibraryBlur(libraryAssets.LoadAsset<Shader>("assets/libraryblur.shader"));
+    backdrop=new LibraryBlur(RigAssets.Load<Shader>(libraryAssets,"assets/libraryblur.shader"));
    }
    if(resolved)backdrop.Sample(resolved);
    else if(cam.rect==new Rect(0,0,1,1))backdrop.Attach(cam);

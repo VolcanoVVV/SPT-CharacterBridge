@@ -111,7 +111,7 @@ $hashes = foreach ($name in $names) {
     "$((Get-FileHash -LiteralPath $file.FullName).Hash)  $($file.Name)"
 }
 $hashes | Set-Content -LiteralPath "$work/Build/ClientResources/SHA256SUMS.txt" -Encoding utf8
-if ($VerifyInputs -and !$WithDance) {
+if ($VerifyInputs) {
     Get-Content -LiteralPath "$sdk/SHA256SUMS.txt" | Where-Object { $_ -cmatch '  Unity/(Assets|Packages|ProjectSettings|ShaderSources)/' } |
         Set-Content -LiteralPath "$work/Build/ClientResources/UnityInputs.sha256" -Encoding utf8
 }

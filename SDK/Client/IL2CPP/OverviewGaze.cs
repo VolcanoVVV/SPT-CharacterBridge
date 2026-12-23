@@ -39,11 +39,11 @@ internal sealed class OverviewGaze : IDisposable {
         } catch (Exception error) { Disable(error); }
     }
 
-    internal void Step(float dt, bool keepMicro, float eyeGain) {
+    internal void Step(float dt, bool keepMicro, float eyeGain, bool dancing = false, bool follow = false) {
         if (!Ready) return;
         try {
             gaze.recoil?.Step(dt, settings.rebound);
-            selected = CameraGaze.Selected(settings.enabled, settings.all, rig.Preview, false, settings.idle, false, true, false);
+            selected = CameraGaze.Selected(settings.enabled, settings.all, rig.Preview, dancing, settings.idle, follow, true, true);
             if (!selected) { target.Reset(); return; }
             delta = dt;
             micro = keepMicro;

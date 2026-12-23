@@ -8,10 +8,10 @@ internal sealed partial class WorkshopRuntime
     internal sealed partial class RoleBindings
     {
         // Only the optional Dance module can supply animation tracks for this policy.
-        static bool HasDanceControls => false;
+        static bool HasDanceControls => BridgePlugin.Workshop?.stage != null;
         ConfigEntry<float> bodySize;
         internal float Size => BodySize.Normalize(bodySize.Value);
-        ConfigEntry<float> pressure, pressSpeed, releaseSpeed;
+        ConfigEntry<float> pressure, deflect, pressSpeed, releaseSpeed;
 
         internal void BindContact(ConfigFile cfg, Profile profile, Mesh mesh)
         {
@@ -26,6 +26,7 @@ internal sealed partial class WorkshopRuntime
                 cfg.Bind("Physics." + profile.id, key, 1f, new ConfigDescription(name,
                     new AcceptableValueRange<float>(min, max), Tag(profile, "上身接触", name, order, true)));
             pressure = Slider("compression", "受压形变", 0, 1.25f, 20);
+            if (HasDanceControls) deflect = Slider("deflect", "舞蹈手臂避让", 0, 1, 19);
             pressSpeed = Slider("pressSpeed", "受压速度", .2f, 3, 18);
             releaseSpeed = Slider("releaseSpeed", "回弹速度", .2f, 3, 17);
         }
@@ -34,6 +35,7 @@ internal sealed partial class WorkshopRuntime
         {
             if (pressure == null || contact == null) return;
             contact.pressure = float.IsFinite(pressure.Value) ? pressure.Value : 1;
+            contact.correction = deflect != null && float.IsFinite(deflect.Value) ? deflect.Value : 1;
             contact.response = float.IsFinite(pressSpeed.Value) ? pressSpeed.Value : 1;
             contact.recovery = float.IsFinite(releaseSpeed.Value) ? releaseSpeed.Value : 1;
         }

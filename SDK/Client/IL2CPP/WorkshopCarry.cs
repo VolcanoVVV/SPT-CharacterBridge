@@ -179,7 +179,7 @@ internal sealed partial class WorkshopRuntime
             }
         }
 
-        void ShowCarried(Camera camera)
+        void ShowCarried(Camera camera, bool hideForAction)
         {
             if (ignored.Count > 0) extras.Hide(camera, ignored, held);
             if (carried.Count == 0) return;
@@ -189,7 +189,7 @@ internal sealed partial class WorkshopRuntime
             float scale = ArmSize.DisplayFactor(rig.ArmRatio, owner.gunScale.Value, rig.P.ik);
             foreach (var (visual, mount, key) in carried)
             {
-                bool hide = active && loadout.Hide(mount, key, handKey, selected, false);
+                bool hide = hideForAction || active && loadout.Hide(mount, key, handKey, selected, false);
                 if (mount == Mount.Extra && !hide) continue;
                 bool side = mount == Mount.Holster;
                 visual.Apply(camera, hide, !side, side ? 1 : scale, held);

@@ -95,6 +95,7 @@ internal sealed partial class WorkshopRuntime : IDisposable
 
     void Open(string focus)
     {
+        stage?.CancelInput();
         Attach();
         externalWindow.YieldToWorkshop(OptionalPlugins.ConfigWindow);
         var save = Config.SaveOnConfigSet;
@@ -251,6 +252,9 @@ internal sealed partial class WorkshopRuntime : IDisposable
 
     internal void Suspend()
     {
+        performanceEnabled = false;
+        overview = null;
+        stage?.Suspend();
         ResetDiagnostics();
         diagnosticsFailed = false;
         Close();

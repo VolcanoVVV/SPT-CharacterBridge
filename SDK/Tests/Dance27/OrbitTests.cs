@@ -3,7 +3,9 @@ using CharacterBridge;
 using Object=UnityEngine.Object;
 public static class OrbitTests {
  static void Check(bool ok,string name){if(!ok)throw new System.Exception(name);}
+#if !CB_DANCE_TEST
  public static void All(){Run();AllMotion.Run();}
+#endif
  public static void Run(){
   var rig=new GameObject("Rig");
   var cam=new GameObject("Gameplay").AddComponent<Camera>();

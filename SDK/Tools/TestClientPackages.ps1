@@ -22,8 +22,10 @@ if($WithFika){
     if($WithDance){$expected.DanceFika=@("$dance/CharacterBridge.Dance.Fika.dll")}
 }
 if ($Foundation) {
-    if ($WithDance -or $WithFika) { throw 'Unexpected P5 workshop add-on' }
+    $optional = $expected.Dance
+    if ($WithFika) { throw 'Unexpected P5 workshop add-on' }
     $expected = @{'IL2CPP-P5-Workshop' = @("$core/CharacterBridge.dll","$core/CharacterBridge.API.dll")}
+    if ($WithDance) { $expected.Dance = $optional }
     if (!$CoreOnly) { $expected['IL2CPP-P5-Workshop'] += 'SPT_Runtime/user/mods/CharacterBridge.Server/CharacterBridge.Server.dll' }
 }
 if(@(Get-ChildItem -LiteralPath $Directory -File -Filter '*.zip').Count -ne $expected.Count){throw 'Unexpected package count'}
@@ -36,6 +38,13 @@ foreach($name in $expected.Keys){
         if(Compare-Object $expected[$name] $entries.FullName -CaseSensitive){throw "Invalid files in $file"}
         foreach($entry in $entries){
             if(!$entry.Length){throw "Empty $entry"}
+            if ($Foundation -and $name -eq 'Dance' -and $entry.Name -like '*.bundle') {
+                $payload = $entry.Open()
+                try { $digest = (Get-FileHash -InputStream $payload -Algorithm SHA256).Hash }
+                finally { $payload.Dispose() }
+                $receipt = @(Get-Content -LiteralPath "$Directory/Dance.sha256")
+                if ($receipt.Count -ne 2 -or $receipt -cnotcontains "$digest  $($entry.Name)") { throw "Unverified $entry" }
+            }
             if($entry.Name -notlike '*.dll'){continue}
             $stream=$entry.Open()
             $buffer=[IO.MemoryStream]::new()
@@ -57,7 +66,7 @@ foreach($name in $expected.Keys){
                     }
                 }elseif('CharacterBridge.Dance' -notin $refs -or 'DanceV3' -notin $types){throw "Missing dance relay in $entry"}
                 if ($Foundation) {
-                    $project = if ($entry.Name -eq 'CharacterBridge.Server.dll') { 'SharedServer' } else { 'Client' }
+                    $project = if ($name -eq 'Dance') { 'Dance' } elseif ($entry.Name -eq 'CharacterBridge.Server.dll') { 'SharedServer' } else { 'Client' }
                     $source = "$PSScriptRoot/../$project/bin/Release/net10.0/$($entry.Name)"
                     if ($project -eq 'SharedServer' -and ('SPTarkov.Server.Core' -notin $refs -or 'WorkshopRouter' -notin $types -or 'Registration' -notin $types)) {
                         throw 'Incomplete registration module'

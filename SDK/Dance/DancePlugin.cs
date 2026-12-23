@@ -1,4 +1,6 @@
-using Pack=CharacterBridge.Plugin.CharacterModel;
+global using BepInEx.Unity.IL2CPP.Configuration;
+using BepInEx.Unity.IL2CPP;
+using Pack=CharacterBridge.WorkshopRuntime.CharacterModel;
 using System;
 using System.Collections.Generic;
 using BepInEx;
@@ -11,8 +13,11 @@ namespace CharacterBridge {
 [BepInPlugin("com.volcano.characterbridge.dance","Volcano-CharacterBridge Dance",BridgeRelease.Version)]
 [BepInDependency("com.volcano.characterbridge",BridgeRelease.Version)]
 [BepInProcess("EscapeFromTarkov.exe")]
-public sealed partial class DancePlugin:BaseUnityPlugin,IPerformance {
- Plugin core;
+public sealed partial class DancePlugin:BasePlugin,IPerformance {
+ WorkshopRuntime core;
+ ConfigEntry<float> transition;
+ int occlusionMask;
+ static string Location=>typeof(DancePlugin).Assembly.Location;
  IReadOnlyList<Pack> packs=>core.Models;
  ConfigEntry<bool> gazeDance,gazeMenu,gazeRaid,hideCarried;
  ConfigEntry<KeyboardShortcut> danceKey;
@@ -21,20 +26,26 @@ public sealed partial class DancePlugin:BaseUnityPlugin,IPerformance {
  const string CameraFacing="摄像机朝向",ModelFacing="模型朝向";
  bool PanelBlocks=>core.PanelBlocks;
  bool ConfigShown=>core.ConfigShown;
- static Player Local=>Plugin.Local;
- static bool Alive(Player p)=>Plugin.Alive(p);
- static bool Busy(Player p)=>Plugin.Busy(p);
- static string BusyReason(Player p)=>Plugin.BusyReason(p);
- static bool TextEntry()=>Plugin.TextEntry();
- void Once(string message){if(notices.Add(message))Logger.LogInfo(message);}
+ static Player Local=>Comfort.Common.Singleton<GameWorld>.Instance?.MainPlayer;
+ static bool Alive(Player p)=>p&&p.HealthController?.IsAlive==true;
+ static bool Busy(Player p)=>BusyReason(p)!=null;
+ static string BusyReason(Player p){
+  if(p.IsInventoryOpened)return "inventory";
+  if(p.HandsController?.IsAiming==true)return "aim";
+  if(p.IsSprintEnabled)return "sprint";
+  if(p.MovementContext!=null&&p.MovementContext.PlayerAnimatorGetIsVaulting())return "vault";
+  return null;
+ }
+ void Once(string message){if(notices.Add(message))Log.LogInfo(message);}
  void Note(Exception ex)=>core.Note(ex);
  // Retain the old configuration keys. Only the add-on binds these entries.
  ConfigEntry<T> General<T>(string section,string key,T initial,string help)=>core.General(section,key,initial,help);
  ConfigEntry<T> General<T>(string section,string key,T initial,ConfigDescription desc)=>core.General(section,key,initial,desc);
- bool initialized;
- void Awake(){
-  core=Plugin.owner;
-  if(!core){Logger.LogError("CharacterBridge core unavailable");enabled=false;return;}
+ public override void Load(){
+  core=BridgePlugin.Workshop??throw new InvalidOperationException("CharacterBridge core unavailable");
+  if(core.stage!=null)throw new InvalidOperationException("Duplicate performance provider");
+  transition=General("动作镜头","视角过渡时长（秒）",.42f,new ConfigDescription("第一和第三人称之间的视角过渡。0 为立即切换。",new AcceptableValueRange<float>(0,1.2f)));
+  occlusionMask=LayerMask.GetMask("HighPolyCollider","LowPolyCollider","Terrain","Default");
   SetupParty();SetupActionPreview();
   compatibleDances=General("动作","原版与兼容骨架",true,"允许本地玩家与角色预览使用动作库。支持标准人体骨架和兼容的独立蒙皮，停止时恢复原绑定。");
   danceKey=General("动作","切换舞步",new KeyboardShortcut(KeyCode.N),"长按打开动作转盘，滚轮换页，R 编辑，再选当前动作停止。");
@@ -44,21 +55,18 @@ public sealed partial class DancePlugin:BaseUnityPlugin,IPerformance {
   gazeMenu=General("动作视线","主界面舞蹈注视",true,"主界面及角色预览播放动作时看向镜头，受跳舞总开关控制。");
   gazeRaid=General("动作视线","战局舞蹈注视",true,"战局中播放动作时看向主相机，不改变角色移动方向。");
   gazeDance=General("动作视线","跳舞时看向摄像机",true,"主界面和战局跳舞时注视镜头的总开关。");
-  initialized=true;
- }
- void OnEnable(){
-  if(!initialized)return;
   core.stage=this;
-  Logger.LogInfo("Dance add-on ready");
+  Log.LogInfo("Dance add-on ready");
  }
- void OnDisable(){
-  if(!core||!ReferenceEquals(core.stage,this))return;
+ public override bool Unload(){
+  if(core==null||!ReferenceEquals(core.stage,this))return true;
   core.stage=null;
-  Suspend();
- }
- void OnDestroy(){
-  foreach(var book in books.Values)if(book.bundle)book.bundle.Unload(false);
-  books.Clear();catalogs.Clear();
+  try{Suspend();}
+  finally{
+   foreach(var book in books.Values)if(book.bundle)book.bundle.Unload(false);
+   books.Clear();catalogs.Clear();
+  }
+  return true;
  }
  void IPerformance.Suspend()=>Suspend();
  void Suspend(){
@@ -84,7 +92,6 @@ public sealed partial class DancePlugin:BaseUnityPlugin,IPerformance {
   if(!focused){ReleaseWheel(true);blockedClick=false;}
  }
  void IPerformance.Draw(){
-  Hint();
   if(painter==null||wheel==null)return;
   if(backdropFrame!=Time.frameCount)painter.Backdrop=null;
   painter.Draw(wheel,Time.unscaledTime,ActionBus.Current,keyLabel);
@@ -125,7 +132,7 @@ public sealed partial class DancePlugin:BaseUnityPlugin,IPerformance {
     return pair.rig.BodyHeading.Value;
   return Mathf.Repeat(actor.Rotation.x,360);
  }
- PoseSample IPerformance.Sample(Plugin.RolePose layer,float yaw){
+ PoseSample IPerformance.Sample(WorkshopRuntime.RolePose layer,float yaw){
   var r=layer.rig;
   var state=ActionBus.Read(layer.actor,r.Preview);
   var move=Match(layer.source,state.id,state.key);

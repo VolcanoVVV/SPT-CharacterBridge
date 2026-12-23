@@ -1,42 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <RootNamespace>CharacterBridge</RootNamespace>
-    <TargetFramework>netstandard2.1</TargetFramework>
-    <LangVersion>latest</LangVersion>
-    <GameDir Condition="'$(GameDir)'==''">$(CB_GAME)</GameDir>
-    <Managed>$(GameDir)\EscapeFromTarkov_Data\Managed</Managed>
+    <TargetFramework>net10.0</TargetFramework>
     <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../VERSION').Trim())</Version>
-    <DefineConstants>$(DefineConstants);CB_CLIENT</DefineConstants>
+    <DefineConstants>$(DefineConstants);CB_CLIENT;CB_IL2CPP;CB_MANAGED_CLOTH</DefineConstants>
     <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/..'))=/_/Bridge</PathMap>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
+  <Import Project="../Il2Cpp.props" />
   <Import Project="../RuntimeItems.props" />
   <ItemGroup>
-    <Reference Include="Sirenix.Serialization"><HintPath>$(Managed)\Sirenix.Serialization.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Newtonsoft.Json"><HintPath>$(Managed)\Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
     <ProjectReference Include="../Client/CharacterBridge.csproj" />
     <Compile Include="$(DanceRuntime)" />
-    <Reference Include="DissonanceVoip"><HintPath>$(Managed)\DissonanceVoip.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.AudioModule"><HintPath>$(Managed)\UnityEngine.AudioModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.PhysicsModule"><HintPath>$(Managed)\UnityEngine.PhysicsModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.InputLegacyModule"><HintPath>$(Managed)\UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="0Harmony"><HintPath>$(GameDir)\BepInEx\core\0Harmony.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="spt-common"><HintPath>$(GameDir)/BepInEx/plugins/spt/spt-common.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="spt-custom"><HintPath>$(GameDir)\BepInEx\plugins\spt\spt-custom.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="BepInEx"><HintPath>$(GameDir)\BepInEx\core\BepInEx.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine"><HintPath>$(Managed)\UnityEngine.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.CoreModule"><HintPath>$(Managed)\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.AnimationModule"><HintPath>$(Managed)\UnityEngine.AnimationModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.AssetBundleModule"><HintPath>$(Managed)\UnityEngine.AssetBundleModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.JSONSerializeModule"><HintPath>$(Managed)\UnityEngine.JSONSerializeModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="AnimationSystem.Types"><HintPath>$(Managed)\AnimationSystem.Types.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Assembly-CSharp"><HintPath>$(Managed)\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Comfort"><HintPath>$(Managed)\Comfort.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Comfort.Unity"><HintPath>$(Managed)\Comfort.Unity.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Unity.Postprocessing.Runtime"><HintPath>$(Managed)\Unity.Postprocessing.Runtime.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.IMGUIModule"><HintPath>$(Managed)\UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.TextRenderingModule"><HintPath>$(Managed)\UnityEngine.TextRenderingModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.UI"><HintPath>$(Managed)\UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Unity.TextMeshPro"><HintPath>$(Managed)\Unity.TextMeshPro.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="$(LoaderCore)/BepInEx.Unity.Common.dll" Private="false" />
+    <Reference Include="$(Interop)/UnityEngine.InputLegacyModule.dll;$(Interop)/UnityEngine.AudioModule.dll;$(Interop)/UnityEngine.AnimationModule.dll;$(Interop)/UnityEngine.IMGUIModule.dll;$(Interop)/UnityEngine.TextRenderingModule.dll;$(Interop)/UnityEngine.UI.dll;$(Interop)/UnityEngine.UIModule.dll;$(Interop)/Unity.TextMeshPro.dll" Private="false" />
+    <Reference Include="$(Interop)/PlayerEnums.dll;$(Interop)/Comfort.dll;$(Interop)/Diz.Binding.dll;$(Interop)/AnimationSystem.Types.dll;$(Interop)/NetworkPackets.dll;$(Interop)/Sirenix.Serialization.dll" Private="false" />
   </ItemGroup>
 </Project>

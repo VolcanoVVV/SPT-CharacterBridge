@@ -20,7 +20,13 @@ internal sealed class ActionPreview : IDisposable {
  Vector3 origin;
  Mesh mesh;
  ComputeBuffer weights,palette;
- Matrix4x4[] bind,pose;
+ Matrix4x4[] bind;
+#if CB_IL2CPP
+ Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Matrix4x4> pose;
+ Il2CppSystem.Array upload;
+#else
+ Matrix4x4[] pose;
+#endif
  Vector4 framing;
  Material paint;
  MaterialPropertyBlock[] blocks;
@@ -55,7 +61,12 @@ internal sealed class ActionPreview : IDisposable {
    var influence=mesh.boneWeights;
    if(influence.Length!=mesh.vertexCount)throw new NotSupportedException("Preview weights unavailable");
    weights=new ComputeBuffer(influence.Length,32);
+#if CB_IL2CPP
+   weights.SetData(new Il2CppSystem.Array(influence.Pointer));
+   upload=new Il2CppSystem.Array(pose.Pointer);
+#else
    weights.SetData(influence);
+#endif
    palette=new ComputeBuffer(bind.Length,64);
    var b=mesh.bounds;
    framing=new Vector4(b.center.x,b.center.y,b.center.z, .91f/Mathf.Max(b.extents.x,b.extents.y));
@@ -101,7 +112,11 @@ internal sealed class ActionPreview : IDisposable {
    float x=Mathf.Abs(local.m03-framing.x),y=Mathf.Abs(local.m13-framing.y);
    reach=Mathf.Max(reach,Mathf.Max(x,y));
   }
+#if CB_IL2CPP
+  palette.SetData(upload);
+#else
   palette.SetData(pose);
+#endif
   var frame=framing;
   frame.w=1/Mathf.Max(radius,reach+radius*.18f);
   buffer.Clear();

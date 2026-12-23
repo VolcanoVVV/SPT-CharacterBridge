@@ -33,8 +33,8 @@ public sealed partial class Portrait {
 internal sealed partial class WorkshopRuntime {
  GearPass paint;
  bool paintFailed,reportedGear;
- ConfigEntry<T> General<T>(string section,string key,T value,string help)=>Config.Bind(section,key,value,help);
- ConfigEntry<T> General<T>(string section,string key,T value,ConfigDescription desc)=>Config.Bind(section,key,value,desc);
+ internal ConfigEntry<T> General<T>(string section,string key,T value,string help)=>Config.Bind(section,key,value,help);
+ internal ConfigEntry<T> General<T>(string section,string key,T value,ConfigDescription desc)=>Config.Bind(section,key,value,desc);
 #else
 public sealed partial class Plugin {
  GearPass gear;

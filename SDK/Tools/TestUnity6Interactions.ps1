@@ -6,6 +6,9 @@ param(
     [switch] $VerifyInputs,
     [switch] $ManagedCloth,
     [switch] $WithRoles,
+    [switch] $WithDance,
+    [string] $SharedActions,
+    [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $SharedDigest,
     [string] $CompareCloth,
     [ValidateRange(60,3600)][int] $TimeoutSeconds=900
 )
@@ -13,13 +16,18 @@ $ErrorActionPreference = 'Stop'
 $sdk = Split-Path -Parent $PSScriptRoot
 . "$PSScriptRoot/WorkspaceCleanup.ps1"
 . "$PSScriptRoot/Unity6Checks.ps1"
+if ($SharedActions -or $SharedDigest) {
+    if (!$WithDance -or !$SharedActions -or !$SharedDigest) { throw 'Provide -WithDance, -SharedActions and -SharedDigest together.' }
+    $SharedActions = (Get-Item -LiteralPath $SharedActions).FullName
+    Assert-CbUnity6Bundle $SharedActions
+}
 if (!$Workspaces.Count) { throw 'Supply at least one verified local role workspace.' }
 if ($CompareCloth) {
     if (!$ManagedCloth) { throw 'Use -ManagedCloth to compare with a component run.' }
     Assert-CbPlainPath "$CompareCloth/Run.log" -IgnorePins
     $reference = Get-Content -LiteralPath "$CompareCloth/Run.log"
 }
-$trial = & "$PSScriptRoot/TestUnity6.ps1" -Editor $Editor -PassThru -BuildBundles -VerifyInputs:$VerifyInputs
+$trial = & "$PSScriptRoot/TestUnity6.ps1" -Editor $Editor -PassThru -BuildBundles -WithDance:$WithDance -VerifyInputs:$VerifyInputs
 $receipt = Get-Content -LiteralPath "$sdk/SHA256SUMS.txt"
 $inputs = @{
     'Author/upper.paths'='upper.paths'
@@ -55,6 +63,11 @@ $inputs = @{
     'Client/LensPass.cs'='Unity/Assets/LensPass.cs'
     'Tests/GearVisibilityTests.cs'='Unity/Assets/GearVisibilityTests.cs'
 }
+if ($WithDance) {
+    foreach ($script in 'Tests/Dance27/OrbitWitness.cs','Tests/Dance27/OrbitTests.cs','Dance/ActionPreview.cs','Tests/PlaybackTests.cs') {
+        $inputs[$script] = 'Unity/Assets/' + [IO.Path]::GetFileName($script)
+    }
+}
 foreach ($key in $inputs.Keys) {
     $source = Join-Path $sdk $key
     $dest = Join-Path $trial $inputs[$key]
@@ -64,10 +77,11 @@ foreach ($key in $inputs.Keys) {
         throw "SDK input changed: $key"
     }
 }
-if ($ManagedCloth) {
+if ($ManagedCloth -or $WithDance) {
     $rsp = "$trial/Unity/Assets/csc.rsp"
     if (Test-Path -LiteralPath $rsp) { throw "Unexpected compiler settings in new test project" }
-    Set-Content -LiteralPath $rsp -Encoding utf8 -Value '-define:CB_MANAGED_CLOTH'
+    $symbols = @(if ($ManagedCloth) { 'CB_MANAGED_CLOTH' }; if ($WithDance) { 'CB_DANCE_TEST' })
+    Set-Content -LiteralPath $rsp -Encoding utf8 -Value ('-define:' + ($symbols -join ';'))
 }
 $ids = [Collections.Generic.List[string]]::new()
 $stage = "$trial/ServerStage"
@@ -93,7 +107,11 @@ foreach ($workspace in $Workspaces) {
     $name = $id.ToLowerInvariant()
     Assert-CbPlainPath "$workspace/role-bundles.sha256" -IgnorePins
     $hashes = Get-Content -LiteralPath "$workspace/role-bundles.sha256"
-    foreach ($key in "characterbridge/$name.bundle","volcano_$name/head.bundle","volcano_$name/top.bundle","volcano_$name/bottom.bundle","volcano_$name/hands.bundle") {
+    $keys = @("characterbridge/$name.bundle","volcano_$name/head.bundle","volcano_$name/top.bundle","volcano_$name/bottom.bundle","volcano_$name/hands.bundle")
+    if ($WithDance -and ($hashes -clike "*  characterbridge/actions/$name.bundle")) {
+        $keys += "characterbridge/actions/$name.bundle"
+    }
+    foreach ($key in $keys) {
         $rel = "SPT_Runtime/user/mods/Volcano-$id/bundles/$key"
         $src = "$workspace/ServerStage/$rel"
         Assert-CbUnity6Bundle $src
@@ -103,6 +121,11 @@ foreach ($workspace in $Workspaces) {
         if ($hashes -cnotcontains "$((Get-FileHash -LiteralPath $dest).Hash)  $key") { throw "Changed bundle $key" }
     }
 }
+if ($SharedActions) {
+    $file = "$stage/shared-actions.bundle"
+    [IO.File]::Copy($SharedActions,$file,$false)
+    if ((Get-FileHash -LiteralPath $file).Hash -ne $SharedDigest) { throw 'Changed shared action bundle' }
+}
 # These legacy Editor tests read CB_GAME. Keep their inputs local and prevent inherited trace writes.
 $game = $env:CB_GAME
 $trace = $env:CB_WRIST_TRACE
@@ -110,6 +133,7 @@ try {
     $env:CB_GAME = $stage
     $env:CB_WRIST_TRACE = $null
     $run = @{ Editor=(Get-Item -LiteralPath $Editor).FullName; Workspace=$trial; TimeoutSeconds=$TimeoutSeconds }
+    if ($WithDance) { Invoke-CbUnity6 @run -Step Orbit -Method 'OrbitTests.Run' -Expected 'ORBIT PASS' }
     Invoke-CbUnity6 @run -Step Scene -Method 'SceneReceiverTests.Run' -Expected 'SCENE FIXTURE PASS'
     Invoke-CbUnity6 @run -Step Surface -Method 'PmxSurfaceTests.Run' -Expected 'PMX SURFACE PASS'
     # Only the legacy ink fixture expects a loose shared shader. Reuse the
@@ -171,6 +195,7 @@ try {
                     "WORKSHOP FIT PASS $id"
                     "WORKSHOP FIRST CAMERA PASS $id"
                     "PORTRAIT SCISSOR PASS $id"
+                    if ($WithDance) { "PLAYBACK PASS $id " }
                     "WORKSHOP MOTION PASS $id"
                     "PORTRAIT EYES PASS $id"
                     "EYE SIGNALS PASS $id"

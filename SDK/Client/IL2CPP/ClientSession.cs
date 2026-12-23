@@ -15,6 +15,7 @@ internal sealed class ClientSession : IDisposable
     private readonly PortraitConfiguration rendering;
     private OverviewRuntime overview;
     private WorkshopRuntime workshop;
+    internal WorkshopRuntime Workshop => workshop;
     internal void AttachWorkshop(ConfigFile config)
     {
         bool save = config.SaveOnConfigSet;
@@ -26,10 +27,14 @@ internal sealed class ClientSession : IDisposable
         }
         finally { config.SaveOnConfigSet = save; }
     }
-    internal void Draw() => workshop?.Draw();
+    internal void Draw()
+    {
+        workshop?.Draw();
+        if (enabled.Value) workshop?.stage?.Draw();
+    }
     internal void Blur()
     {
-        try { overview?.StopSpeech(); }
+        try { workshop?.stage?.Focus(false); overview?.StopSpeech(); }
         finally { workshop?.Blur(); }
     }
     private Action end;
@@ -80,12 +85,14 @@ internal sealed class ClientSession : IDisposable
             log("CharacterBridge LateUpdate active");
         }
 
+        workshop?.TickPerformance(overview);
         discovery?.Tick();
         if (discovery != null)
         {
             bool show = preview.Value;
-            if (discovery.HasVerified) overview ??= new OverviewRuntime(discovery, log, rendering);
+            if (discovery.HasVerified || workshop?.stage != null) overview ??= new OverviewRuntime(discovery, log, rendering);
             overview?.Tick(show);
+            workshop?.stage?.Late();
         }
         // The sampler is dormant between captures. Resource verification runs independently.
         bool collect = capture.Value;

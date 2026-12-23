@@ -1,4 +1,4 @@
-using Pack=CharacterBridge.Plugin.CharacterModel;
+using Pack=CharacterBridge.WorkshopRuntime.CharacterModel;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -41,10 +41,18 @@ public sealed partial class DancePlugin {
   return fromPreview?preview:world??(packs.Count==1?packs[0]:null);
  }
  bool wheelPreview;
+ bool imeActive;
+ IMECompositionMode previousIME;
+ void SetSearchIME(bool active){
+  if(active==imeActive)return;
+  if(active)previousIME=Input.imeCompositionMode;
+  Input.imeCompositionMode=active?IMECompositionMode.On:previousIME;
+  imeActive=active;
+ }
  string wheelFile;
  string AccountPath(){
   var app=Comfort.Common.Singleton<EFT.ClientApplication<EFT.IEftSession>>.Instance;
-  var profile=app?.GetClientBackEndSession()?.Profile;
+  var profile=app?.Session?.Profile;
   return AccountWheelStore.PathFor(BepInEx.Paths.ConfigPath,profile?.AccountId);
  }
  // Save to the account captured when opening, even during logout or shutdown.
@@ -90,20 +98,20 @@ public sealed partial class DancePlugin {
   int frame=Time.frameCount;
   bool fresh=wheelPress.Sample((int)key,held,held&&Input.GetKeyDown(key),frame);
   if(PanelBlocks||ConfigShown||!core.Enabled||!Application.isFocused){
-   if(fresh&&Application.isFocused&&!PanelBlocks&&!WheelTyping())Logger.LogInfo("Wheel ignored: settings or disabled");
+   if(fresh&&Application.isFocused&&!PanelBlocks&&!WheelTyping())Log.LogInfo("Wheel ignored: settings or disabled");
    wheelPress.Consume();
    return PanelBlocks;
   }
   if(pressing)return true;
   bool suppressed=blockFrame==frame||blockedClick;
-  if(!suppressed&&JoinPressed()){wheelPress.Consume();return true;}
+
   if(fresh){
    // IsDown rejects unrelated stance and movement keys, including on the
    // frame after interrupt. Preserve exact matching for configured chords.
    bool chord=System.Linq.Enumerable.Any(shortcut.Modifiers);
    bool typing=WheelTyping();
    if(!WheelPress.Allowed(chord,chord&&shortcut.IsPressed(),!chord&&WheelModifier(key),typing)){
-    if(!typing)Logger.LogInfo("Wheel ignored: shortcut modifiers");
+    if(!typing)Log.LogInfo("Wheel ignored: shortcut modifiers");
     return suppressed;
    }
    wheelPress.Begin(Time.unscaledTime);
@@ -111,17 +119,17 @@ public sealed partial class DancePlugin {
   if(suppressed)return true;
   if(!wheelPress.Pending)return false;
   if(!wheelPress.CanWait(Time.unscaledTime)||(!fresh&&WheelTyping())){
-   wheelPress.Consume();Logger.LogInfo("Wheel cancelled: context unavailable");return false;
+   wheelPress.Consume();Log.LogInfo("Wheel cancelled: context unavailable");return false;
   }
   var pack=LocalPack(out wheelPreview);
   if(ActionBus.Active&&(pack==null||Catalog(pack).moves.Length==0))pack=selectedPack;
   if(pack==null||(!ActionBus.Active&&Catalog(pack).moves.Length==0)){
-   if(fresh)Logger.LogInfo($"Wheel waiting for local rig returning={returning} preview={wheelPreview} layers={core.targets.Count}");
+   if(fresh)Log.LogInfo($"Wheel waiting for local rig returning={returning} preview={wheelPreview} layers={core.targets.Count}");
    return false;
   }
   wheelPress.Consume();
-  if(!SelectPack(pack)){Logger.LogInfo("Wheel ignored: catalog unavailable");return false;}
-  Logger.LogInfo($"Wheel hold role={pack.p.id} preview={wheelPreview} returning={returning}");
+  if(!SelectPack(pack)){Log.LogInfo("Wheel ignored: catalog unavailable");return false;}
+  Log.LogInfo($"Wheel hold role={pack.p.id} preview={wheelPreview} returning={returning}");
   pressing=true;heldKey=key;keyLabel=heldKey.ToString();
   downAt=wheelPress.Began;return true;
  }
@@ -132,12 +140,12 @@ public sealed partial class DancePlugin {
   if(ownsCursor){
    ownsCursor=false;Cursor.lockState=oldLock;Cursor.visible=oldVisible;
   }
-  core.SetSearchIME(false);
+  SetSearchIME(false);
   if(!wasOpen)return;
   HideActionPreview();ClearBackground();
   blockFrame=Time.frameCount;blockedClick=Input.GetMouseButton(0)||Input.GetMouseButton(1);
   int id=wheel.Close(Time.unscaledTime,cancel,ActionBus.Current);SaveLayout();
-  if(!cancel)Logger.LogInfo($"Wheel commit role={selectedPack?.p.id} id={id} preview={wheelPreview} edit={wheel.edit} slot={wheel.hot}");
+  if(!cancel)Log.LogInfo($"Wheel commit role={selectedPack?.p.id} id={id} preview={wheelPreview} edit={wheel.edit} slot={wheel.hot}");
   if(id==WheelState.Stop)EndDance(true);else if(id>0)ChooseAction(id);
  }
  void WheelTick(){
@@ -160,7 +168,7 @@ public sealed partial class DancePlugin {
    if(painter==null)painter=new WheelPainter();
    oldLock=Cursor.lockState;oldVisible=Cursor.visible;ownsCursor=true;
    wheel.Show(t);startPoint=Input.mousePosition;moved=false;
-   Logger.LogInfo($"Wheel opened role={selectedPack?.p.id} preview={wheelPreview} returning={returning}");
+   Log.LogInfo($"Wheel opened role={selectedPack?.p.id} preview={wheelPreview} returning={returning}");
   }
   Cursor.lockState=CursorLockMode.None;Cursor.visible=true;
   if(Input.GetKeyDown(KeyCode.R)&&!wheel.searching){if(wheel.pinned){ReleaseWheel(true);return;}wheel.ToggleEdit(t);moved=true;if(!wheel.edit){HideActionPreview();ClearBackground();}}
@@ -171,7 +179,7 @@ public sealed partial class DancePlugin {
   float scroll=Input.mouseScrollDelta.y;
   if(Mathf.Abs(scroll)>.001f)wheel.Turn(scroll<0?1:-1,t);
   wheel.Point(moved?point:wheel.center,t,Input.GetMouseButtonDown(0),Input.GetMouseButton(0),Input.GetMouseButtonUp(0),Input.GetMouseButtonDown(1));
-  core.SetSearchIME(wheel.searching);
+  SetSearchIME(wheel.searching);
   if(wheel.ShouldClose(up)||(Input.GetMouseButtonDown(0)&&wheel.CanStop(ActionBus.Current)))ReleaseWheel(false);
   else UpdateActionPreview(t);
  }
