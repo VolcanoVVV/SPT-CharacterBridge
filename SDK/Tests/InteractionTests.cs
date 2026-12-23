@@ -231,6 +231,37 @@ public static class InteractionTests {
    Debug.Log("BINDINGS PASS "+p.id+" 120 updates="+allocated);
   }finally{Object.DestroyImmediate(alternate.gameObject);}
  }
+ static void CheckOverviewOwnership(Profile p,GameObject prefab,List<SkinnedMeshRenderer> parts){
+  var root=new GameObject("Preview owner");
+  var errors=new List<Exception>();
+  var original=parts.Select(part=>part.transform.parent).ToArray();
+  try{
+   foreach(var part in parts)part.transform.SetParent(root.transform,true);
+   using(var view=new OverviewRig(root.transform,p,prefab,parts,errors.Add)){
+    Check(view.Tick()&&view.Current.Preview&&view.Current.Skin.enabled&&!view.Current.Skin.forceRenderingOff,
+      "visible overview skin");
+    var model=view.Current.Model;
+    parts[0].transform.SetParent(original[0],true);
+    Check(!view.Tick()&&!model&&parts.All(part=>!part.forceRenderingOff),"pooled slot escaped preview");
+   }
+   using(var mixed=new OverviewRig(root.transform,p,prefab,parts,errors.Add)){
+    Check(!mixed.Tick()&&errors.Count==1&&errors[0].Message=="Foreign overview driver"&&
+          parts.All(part=>!part.forceRenderingOff),"foreign driver rollback");
+   }
+   parts[0].transform.SetParent(root.transform,true);
+   using(var next=new OverviewRig(root.transform,p,prefab,parts,errors.Add)){
+    Check(next.Tick(),"preview reentry");
+    parts[1].enabled=false;
+    Check(!next.Tick()&&!parts[1].enabled&&parts.All(part=>!part.forceRenderingOff),"outfit change restore");
+    parts[1].enabled=true;
+   }
+   Check(errors.Count==1,"unexpected preview errors");
+   Debug.Log("OVERVIEW OWNERSHIP PASS "+p.id);
+  }finally{
+   for(int i=0;i<parts.Count;i++)parts[i].transform.SetParent(original[i],true);
+   Object.DestroyImmediate(root);
+  }
+ }
  static void CheckHandBindings(Profile p,GameObject prefab,string dir){
   var file=Path.GetFullPath(Path.Combine(dir,"volcano_"+p.id.ToLowerInvariant(),"hands.bundle"));
   var bundle=AssetBundle.LoadFromFile(file);
@@ -353,6 +384,7 @@ public static class InteractionTests {
    Check(resolved&&resolved==pack.LoadAsset<Shader>(RigAddresses.Portrait),"wrong embedded shader");
    Debug.Log("DISPLAY PASS "+id+" pmx="+listed+" shader="+resolved.name);
    CheckRoster(p,matcher,parts);CheckBindings(p,prefab,parts);
+   CheckOverviewOwnership(p,prefab,parts);
    CheckHandBindings(p,prefab,dir);
    CheckMaterialChannels(p,prefab,pack);
    int frames=CharacterBridge.Tests.BodyExercise.Run(p,prefab,paths,parts.Select(part=>part.sharedMesh).ToArray()).Count();

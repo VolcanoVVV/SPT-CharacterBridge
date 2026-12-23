@@ -79,6 +79,7 @@ try {
                     "BINDINGS PASS $id"
                     "BODY PROBE PASS $id frames=31"
                     "OVERVIEW PASS $id updates=120 bytes=0"
+                    "OVERVIEW OWNERSHIP PASS $id"
                     "HAND BINDINGS PASS $id updates=120 bytes=0"
                     "MATERIAL CHANNELS PASS $id controls="
                     "ALLOC $id 120 updates=0"

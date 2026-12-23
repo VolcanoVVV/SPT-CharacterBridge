@@ -36,6 +36,35 @@ internal static class OverviewTests
 
     internal static void Run()
     {
+        var demand = new OverviewDemand();
+        var file = new RoleDiscovery.FileStamp("pilot", 7, 123, 456);
+        long now = 0;
+        foreach (int delay in new[] { 1000, 2000, 4000, 8000, 8000 })
+        {
+            Check(demand.Allow("pilot", file, now));
+            demand.Incomplete(now);
+            now += delay;
+            Check(!demand.Allow("pilot", file, now - 1));
+        }
+        demand.Reject();
+        Check(!demand.Allow("pilot", file, now + 60000));
+        Check(demand.Allow("pilot", file with { Crc = 123 }, now));
+        demand.Reject();
+        Check(demand.Allow("other", file, now));
+        demand.Reject();
+        demand.Clear();
+        Check(demand.Allow("other", file, now));
+        var profile = new Profile { id = "Pilot", selectors = ["Pilot_bottom", "Pilot_top", "Pilot_head"] };
+        OverviewDemand.Validate("Pilot", profile);
+        foreach (string[] bad in new string[][] { ["Pilot_top"], ["Pilot_bottom", "Pilot_top", "foreign_head"],
+                                                  ["Pilot_head", "Pilot_head", "Pilot_bottom"] })
+        {
+            profile.selectors = bad;
+            try { OverviewDemand.Validate("Pilot", profile); }
+            catch (InvalidDataException) { continue; }
+            throw new Exception("Unrelated overview selectors accepted");
+        }
+        Console.WriteLine("PASS overview retry delay, rejection isolation and host selector ownership");
         using var slot = new OverviewSlot();
         var cancelled = new Load();
         slot.Begin(cancelled);

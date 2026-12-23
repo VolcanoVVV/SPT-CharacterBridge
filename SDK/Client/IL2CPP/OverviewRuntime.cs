@@ -10,6 +10,7 @@ namespace CharacterBridge;
 internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> log)
 {
     private readonly OverviewSlot slot = new();
+    private readonly OverviewDemand demand = new();
     private readonly List<SkinnedMeshRenderer> skins = new();
     private EFT.UI.OverallScreen screen;
     private EFT.UI.PlayerModelView view;
@@ -41,13 +42,15 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
             bool changed = current != view || actor != body;
             if (changed)
             {
+                demand.Clear();
                 view = current;
                 actor = body;
                 inspectAt = now + 500;
             }
             if (slot.Busy)
             {
-                slot.Tick(!changed && body && discovery.TryVerified(key, out var stamp) && stamp == file);
+                try { slot.Tick(!changed && body && discovery.TryVerified(key, out var stamp) && stamp == file); }
+                catch (Exception error) { Reject(error); }
                 if (!slot.Busy) inspectAt = now + 500;
                 return;
             }
@@ -56,20 +59,31 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
             var id = Inspect(body);
             if (id == null) return;
             key = CharacterAsset.Key(id);
-            if (!discovery.TryVerified(key, out file) || !RoleDiscovery.StillCurrent(key, file)) return;
-            slot.Begin(new Load(this, body, key, file));
+            if (!discovery.TryVerified(key, out file) || !demand.Allow(key, file, now)) return;
+            try
+            {
+                if (RoleDiscovery.StillCurrent(key, file)) slot.Begin(new Load(this, body, key, file));
+            }
+            catch (Exception error) { Reject(error); }
         }
         catch (Exception error)
         {
-            // A bad pack or unsupported call must not throw every frame.
+            // A failure accessing the native UI must not throw every frame.
             faulted = true;
             Release();
             log("Overview preview disabled until reset: " + error);
         }
     }
 
+    private void Reject(Exception error)
+    {
+        demand.Reject();
+        log("Skipped overview " + key + " until outfit, view or file changes: " + error);
+    }
+
     private void ResetView()
     {
+        demand.Clear();
         screen = null;
         view = null;
         actor = null;
@@ -127,11 +141,16 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
                 string id = OverviewRig.Select(runtime.skins);
                 if (id == null || CharacterAsset.Key(id) != key) return false;
                 var profile = CharacterAsset.ReadDisplay(bundle, key, out var assets);
-                if (profile.id != id) throw new InvalidDataException("Overview ID mismatch " + key);
+                OverviewDemand.Validate(id, profile);
                 CharacterAsset.ResolveDisplay(profile, bundle, null, assets);
                 rig = new OverviewRig(body.transform, profile, assets.Prefab, runtime.skins, error => failure ??= error);
                 if (failure != null) throw new InvalidOperationException("Overview binding " + key, failure);
-                if (rig.Current == null) return false;
+                if (rig.Current == null)
+                {
+                    runtime.demand.Incomplete(Environment.TickCount64);
+                    return false;
+                }
+                runtime.demand.Clear();
                 runtime.Report("Bound overview " + key);
                 return true;
             }
