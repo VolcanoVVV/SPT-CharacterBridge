@@ -29,17 +29,29 @@ public sealed partial class Portrait {
  static readonly LightingRig fallbackStudio=new LightingRig();
 }
 
+#if CB_IL2CPP
+internal sealed partial class WorkshopRuntime {
+ GearPass paint;
+ bool paintFailed,reportedGear;
+ ConfigEntry<T> General<T>(string section,string key,T value,string help)=>Config.Bind(section,key,value,help);
+ ConfigEntry<T> General<T>(string section,string key,T value,ConfigDescription desc)=>Config.Bind(section,key,value,desc);
+#else
 public sealed partial class Plugin {
  GearPass gear;
  bool gearFailed,reportedGear;
  float gearRetry;
+#endif
  readonly GearPass.Options gearOpt=new GearPass.Options();
  ConfigEntry<string> gearMode,gearStyle;
  ConfigEntry<bool> gearFP,gearTP,gearWear,gearGuns,gearDye,gearLogs;
  ConfigEntry<float> gearDistance,gearBudget,gearLight,gearFill,gearSpec,gearRim,gearInk,gearWidth,gearEnv,gearDetail,gearMix,gearTint;
  static readonly string[] styleKeys={"","Neutral","WutheringWaves","StarRail","Genshin","Zenless","Endfield","Honkai3","Neverness"};
  static readonly string[] styleLabels={"跟随角色","通用","鸣潮","崩坏星穹铁道","原神","绝区零","终末地","崩坏3","异环"};
+#if CB_IL2CPP
+ void SetupShading(){
+#else
  void SetupGear(){
+#endif
   const string sec="装备渲染";
   ConfigEntry<float> Knob(string key,float value,float max,string help,float min=0)=>General(sec,key,value,new ConfigDescription(help,new AcceptableValueRange<float>(min,max)));
   gearMode=General(sec,"渲染模式",GearPass.Semi,new ConfigDescription("仅作用于已替换角色的可见装备。原版关闭全部附加绘制。夜视、热成像、特殊材质始终保留原版。",
@@ -71,6 +83,7 @@ public sealed partial class Plugin {
   o.spec=gearSpec.Value;o.texture=gearDetail.Value;o.width=gearWidth.Value;o.ink=gearInk.Value;o.rim=gearRim.Value;
   o.autoColor=gearDye.Value;o.dye=gearTint.Value;
  }
+#if !CB_IL2CPP
  // Cache inventory ownership, never scan a camera's world renderers.
  sealed class GearInventory {
   public PlayerBody owner;
@@ -209,5 +222,6 @@ public sealed partial class Plugin {
   fpGear.Clear();foreach(var l in layers.Values)l.gearItems.Clear();
   gear?.Dispose();gear=null;
  }
+#endif
 }
 }

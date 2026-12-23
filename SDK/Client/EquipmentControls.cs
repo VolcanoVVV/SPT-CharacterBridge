@@ -3,11 +3,16 @@ using System.IO;
 using BepInEx.Configuration;
 using UnityEngine;
 namespace CharacterBridge {
+#if CB_IL2CPP
+internal sealed partial class WorkshopRuntime {
+ sealed partial class Tuning {
+#else
 public sealed partial class Plugin {
  sealed partial class RoleBindings {
+#endif
   public readonly FitValues equipment=new FitValues();
   string fitPath,fitId;
-  float saveAt;
+  long saveAt;
   bool pendingFit;
   void BindEquipment(ConfigFile cfg,string id,string label){
    if(string.IsNullOrEmpty(id)||!Array.TrueForAll(id.ToCharArray(),char.IsLetterOrDigit))return;
@@ -34,17 +39,26 @@ public sealed partial class Plugin {
      "仅调整本角色的展示外观。复位恢复自动值。";
     var entry=cfg.Bind("Equipment."+id,f.key,f.initial,new ConfigDescription(help,new AcceptableValueRange<float>(f.lo,f.hi),attr));
     if(imported)entry.Value=equipment[f.key];else equipment.Set(f,entry.Value);
-    entry.SettingChanged+=(_,__)=>{
-     equipment.Set(f,entry.Value);pendingFit=true;saveAt=Time.unscaledTime+.4f;
+    EventHandler changed=(_,__)=>{
+     equipment.Set(f,entry.Value);
+     if(fitPath==null)return;
+     pendingFit=true;saveAt=Environment.TickCount64+400;
+#if CB_IL2CPP
+     schedule(this);
+#endif
     };
+    entry.SettingChanged+=changed;
+#if CB_IL2CPP
+    release.Add(()=>entry.SettingChanged-=changed);
+#endif
    }
   }
   public void SaveFit(bool force=false){
-   if(!pendingFit||fitPath==null||!force&&Time.unscaledTime<saveAt)return;
+   if(!pendingFit||fitPath==null||!force&&Environment.TickCount64<saveAt)return;
    pendingFit=false;
    try{
     Directory.CreateDirectory(Path.GetDirectoryName(fitPath));
-    string temp=fitPath+".tmp";
+    string temp=fitPath+"."+Guid.NewGuid().ToString("N")+".tmp";
     File.WriteAllText(temp,equipment.Encode(fitId));
     if(File.Exists(fitPath))File.Replace(temp,fitPath,null);else File.Move(temp,fitPath);
    }catch(Exception ex){Debug.LogWarning("CharacterBridge 装备设置保存失败 "+fitId+" "+ex.Message);}

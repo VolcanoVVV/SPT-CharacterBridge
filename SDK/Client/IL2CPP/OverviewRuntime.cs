@@ -206,6 +206,7 @@ internal sealed class OverviewRuntime : IDisposable
                 try { role.Before(camera); }
                 catch (Exception error) { role.Fault(camera, error); }
             }
+            rendering.Workshop?.CommitShading(camera);
         }
         catch (Exception error) { log("Preview discovery failed: " + error); }
         finally { scanning = false; }
@@ -380,6 +381,11 @@ internal sealed class OverviewRuntime : IDisposable
             owner.inspected[key] = file;
             stage = new PreviewStage(profile, bundle, assets, templates, shader, file.Crc, settings.Eyes,
                 owner.rendering.Gaze, AllowRig, settings.ApplyMotion, owner.log);
+            if (owner.rendering.Workshop is { } workshop)
+            {
+                var effect = stage.Effect;
+                stage.Fit = rig => workshop.Fit(rig, effect, templates);
+            }
             Apply();
             foreach (var skin in waiting) stage.Observe(skin);
             waiting.Clear();

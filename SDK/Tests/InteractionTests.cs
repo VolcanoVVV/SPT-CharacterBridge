@@ -25,7 +25,7 @@ public static class InteractionTests {
   }
   Check(count>0,"no installed test roles");
 
-  if(!rifles&&!props&&!wrists){GearVisibilityTests.Run();MeleeGripTests.Run();}
+  if(!rifles&&!props&&!wrists){GearVisibilityTests.Run();GearPassTests.Run();MeleeGripTests.Run();}
   Debug.Log("INTERACTION complete");
  }
  // Use the three native forearm segments, including a continuous crossing

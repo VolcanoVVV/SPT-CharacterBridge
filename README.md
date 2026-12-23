@@ -1,10 +1,10 @@
 # Volcano-CharacterBridge
 
-**第一作者 / Lead author**　[VolcanoVVV](https://github.com/VolcanoVVV)　·　**开发版**　0.9.0 P4 Preview　·　**目标环境**　SPT 5.0.0 / EFT 1.3.5.48982
+**第一作者 / Lead author**　[VolcanoVVV](https://github.com/VolcanoVVV)　·　**开发版**　0.9.0 P5 Workshop　·　**目标环境**　SPT 5.0.0 / EFT 1.3.5.48982
 
 当前 main 提供 IL2CPP 客户端启动、配置迁移、空载诊断、共享服务端注册与资源发现。Unity 6000.5.7f1 已验证客户端资源构建及佩丽卡、达妮娅的独立回读。[构建与验证](VERIFY.md) · [移植计划](MIGRATION-5.0.md)
 
-P4 Preview 仅供开发验证。原生角色总览绑定默认关闭。客户端包含 Unity 6 的六个核心资源，按需加载角色内置或共享渲染器。总览实机画面和战局仍待验收。验证包与旧版共用插件 GUID，请在独立的 5.0 测试环境使用。4.1.6 的完整功能保留在 `4.1-legacy` 分支。
+P5 Workshop 仅供开发验证。账号选择、自定义和总览已确认 Portrait 实机显示。按 **左 Ctrl + F11** 打开角色工坊。新配置默认开启总览绑定，沿用旧配置时请检查「诊断 → 总览绑定」。切换套装或语音会写入服务端档案，请先备份。[工坊验收](VERIFY.md#p5-工坊)仍在进行，战局和 Dance 尚未验收。验证包与旧版共用插件 GUID，请在独立的 5.0 测试环境使用。4.1.6 的完整功能保留在 `4.1-legacy` 分支。
 
 ## 4.1.6 历史功能与构建说明
 

@@ -44,6 +44,8 @@ $inputs = @{
     'Client/IL2CPP/PreviewHostTint.cs'='Unity/Assets/PreviewHostTint.cs'
     'Client/IL2CPP/HandBindings.cs'='Unity/Assets/HandBindings.cs'
     'Client/GearVisibility.cs'='Unity/Assets/GearVisibility.cs'
+    'Client/GearPass.cs'='Unity/Assets/GearPass.cs'
+    'Tests/GearPassTests.cs'='Unity/Assets/GearPassTests.cs'
     'Tests/GearVisibilityTests.cs'='Unity/Assets/GearVisibilityTests.cs'
 }
 foreach ($key in $inputs.Keys) {
@@ -109,6 +111,7 @@ try {
     }
     foreach ($mode in 'Run','Rifles','Props','Wrists') {
         $markers = @('INTERACTION complete')
+        if ($mode -eq 'Run') { $markers += 'WORKSHOP GEAR PASS' }
         if ($mode -eq 'Run') { $markers += 'GEAR VISIBILITY PASS','GRIP complete','CB MENU PASS original flags/late child/replacement/nested view/cleanup/offset' }
         Invoke-CbUnity6 @run -Step $mode -Method "InteractionTests.$mode" -Expected $markers
         $lines = Get-Content -LiteralPath "$trial/$mode.log"
@@ -130,6 +133,7 @@ try {
                     "PORTRAIT CORE PASS $id"
                     "PREVIEW SURFACES PASS $id"
                     "WORKSHOP RESIZE PASS $id"
+                    "WORKSHOP FIT PASS $id"
                     "PORTRAIT EYES PASS $id"
                     "PORTRAIT GAZE PASS $id"
                     foreach ($rate in 30,60,120) { "OVERVIEW MOTION PASS $id managed=$([bool]$ManagedCloth) hz=$rate " }

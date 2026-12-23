@@ -1,5 +1,27 @@
 # 构建与验证
 
+## P5 工坊
+
+在干净的 5.0 工作副本运行。将 `$game` 指向 5.0 游戏根目录，`$p` 和 `$d` 分别指向两名试点角色已回读的 Unity 6 构建工作区，`$env:CB_UNITY` 指向 6000.5.7f1 的 Unity.exe。
+
+```powershell
+$tests = './SDK/Tests/IL2CPP/ClientLifecycleTests.csproj'
+dotnet run --project $tests -c Release "-p:GameDir=$game" -- $game
+dotnet run --project $tests -c Release "-p:GameDir=$game" -- $game --rig $p $d
+./SDK/Tools/TestUnity6Interactions.ps1 -Workspaces @($p,$d) -VerifyInputs -ManagedCloth
+./Build.ps1 -GameDir $game -SkipUnity
+```
+
+- 检查导航、鼠标归属、原生输入过滤策略、菜单限制、装备隐藏优先级、角色配置与 API 重绑。两套角色分别检查装备和手部参数导入、保存和事件解除。托管空载计时不包含游戏输入和原生渲染。
+- Unity D3D11 日志要求两套角色都有 `WORKSHOP RESIZE PASS` 和 `WORKSHOP FIT PASS`。逐次测试 80%、115%、100% 的绑定替换、异层头像、漏掉相机结束回调和混搭释放。这里用测试对象验证装备回调的次序，实际 EFT 槽位由游戏验证。
+- `WORKSHOP GEAR PASS` 使用实际 Gear 着色器与不透明测试几何体，对照原版像素验证补光、半写实与完整 NPR，检查镜片、隐藏物件、视锥外物件、缓存和相机命令释放。生成的验证包位于 `SDK/Build/Packages/0.9.0-P5-Workshop-*`。
+
+实机首轮已观察到工坊开关、1910×1002 重绘和当前总览刷新。首轮只列出已穿戴角色，已修正未穿戴角色的眼部资源初始化顺序，并将输入过滤移至 5.0 的 InputPreset。以下项目保留实机验收记录。
+
+1. 备份 5.0debug 档案、配置和插件。在总览按左 Ctrl + F11，应有两张角色页、`Workshop native input captured` 和 `Workshop outfits available=2/2`。试验搜索、清除、折叠、缩放、拖动出界、背景操作、Esc 返回和 F12 重绑。切换参数页不触发换装。
+2. 核对当前角色刷新、另一角色整套保存、重新进入总览后的外观和语音列表。核对服务端只变更头部、上衣、手套和下装。原生试穿期间拒绝提交。仅测试列表时不要点选其他语音。
+3. 核对尺寸、表情、光照、装备幻化与分项、手持和穿戴物、关闭预览后的恢复。记录 `Workshop fitting` 和存在兼容材质时的 `Workshop gear`。没有穿戴物时不要求绘制。留意相机切换、池化复用、重复提交和角色失效。此次验证不进战局，单独记录未测的第一人称、战局及选装模块。
+
 ## 0.9.0 P3 · Unity 6 预检与资源验收
 
 从全新检出的仓库根目录用 PowerShell 7 运行。指定 6000.5.7f1 的 Unity.exe 和 .NET SDK。第一条测试只读编辑器引用，不启动 Unity。后两条需要编辑器授权与可用的 D3D11 设备，分别在新的副本中构建并回读资源。

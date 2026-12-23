@@ -7,6 +7,13 @@ namespace CharacterBridge {
 // once. The individual host surfaces and assembled rigs use one compositor.
 // Only LateUpdate may animate a clone or take ownership of host visibility.
 internal sealed class PreviewStage : IDisposable {
+    internal interface IEquipment : IDisposable {
+        void Pose(float delta);
+        void Restore();
+        void Before(Camera camera);
+        void After(Camera camera);
+    }
+    internal Func<Rig, IEquipment> Fit;
     sealed class Host {
         internal SkinnedMeshRenderer skin;
         internal Mesh mesh;
@@ -21,15 +28,19 @@ internal sealed class PreviewStage : IDisposable {
     }
 
     sealed class Actor : IDisposable {
+        internal IEquipment equipment;
+        internal Camera fittedCamera;
         internal OverviewMotion motion;
         internal OverviewOptics optics;
         internal OverviewGaze gaze;
         internal void Restore() {
+            fittedCamera = null;
+            equipment?.Restore();
             gaze.Restore();
             optics.Restore();
         }
         public void Dispose() {
-            try { gaze?.Dispose(); }
+            try { try { equipment?.Dispose(); } finally { gaze?.Dispose(); } }
             finally {
                 try { optics?.Dispose(); }
                 finally { motion?.Dispose(); }
@@ -156,6 +167,7 @@ internal sealed class PreviewStage : IDisposable {
         Effect.SetPreview(rig.Skin, true);
         actor.optics = new OverviewOptics(rig, Effect, eyes, log);
         actor.gaze = new OverviewGaze(rig, gaze, log);
+        actor.equipment = Fit?.Invoke(rig);
         log?.Invoke($"Preview rig {profile.id} eyes={actor.optics.Active} film={EyeDriver.Filter != null} lids={actor.optics.Lids}");
     }
 
@@ -167,8 +179,9 @@ internal sealed class PreviewStage : IDisposable {
     }
 
     void Pose(Rig rig) {
-        rig.UpdatePose();
         var actor = actors[rig];
+        if (actor.equipment == null) rig.UpdatePose();
+        else actor.equipment.Pose(delta);
         actor.motion.Tick(delta, actor.optics, actor.gaze);
     }
 
@@ -231,7 +244,15 @@ internal sealed class PreviewStage : IDisposable {
         foreach (var pair in actors) {
             var rig = pair.Key;
             if (rig.Showing && rig.Skin && (camera.cullingMask & (1 << rig.Skin.gameObject.layer)) != 0)
+            {
                 pair.Value.gaze.Observed(camera);
+                var actor = pair.Value;
+                if (actor.equipment != null) {
+                    if (actor.fittedCamera) actor.equipment.Restore();
+                    actor.fittedCamera = camera;
+                    actor.equipment.Before(camera);
+                }
+            }
         }
         if (cameras.Add(camera))
             log?.Invoke($"Portrait prepared {profile.id} camera={camera.name} path={camera.actualRenderingPath} size={camera.pixelWidth}x{camera.pixelHeight} target={camera.targetTexture.width}x{camera.targetTexture.height} samples={Effect.LastSamples} draws={Effect.LastDraws} hosts={Effect.LastHosts} rigs={actors.Count} mode={Effect.Status}");
@@ -239,7 +260,13 @@ internal sealed class PreviewStage : IDisposable {
     }
 
     internal void After(Camera camera) {
-        if (disposed || !camera || finished.Contains(camera) || !cameras.Contains(camera)) return;
+        if (disposed || !camera) return;
+        foreach (var actor in actors.Values) {
+            if (actor.fittedCamera != camera) continue;
+            actor.fittedCamera = null;
+            actor.equipment.After(camera);
+        }
+        if (finished.Contains(camera) || !cameras.Contains(camera)) return;
         if (!Effect.ReadWork(camera, out var bytes, out var pixels) || pixels <= 0) return;
         finished.Add(camera);
         log?.Invoke($"Portrait post-render {profile.id} camera={camera.name} pixels={pixels} bufferBytes={bytes}");

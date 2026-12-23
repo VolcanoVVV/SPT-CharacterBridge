@@ -41,6 +41,7 @@ internal sealed partial class WorkshopRuntime : IDisposable
     StudioPanel panel;
     bool requested, opened, blockedClick, painted, oldVisible, ime, inputFault;
     int closedFrame = -1;
+    bool observerFailed;
     CursorLockMode oldLock;
     IMECompositionMode oldIME;
     Func<bool> configShown;
@@ -60,7 +61,10 @@ internal sealed partial class WorkshopRuntime : IDisposable
     internal bool Opened => opened;
     internal bool Register(Profile p)
     {
-        if (!packs.TryAdd(p.id, p.art.role?.label ?? p.id)) return false;
+        if (packs.ContainsKey(p.id)) return false;
+        var label = p.art.role?.label ?? p.id;
+        RegisterTuning(p.id, label);
+        packs.Add(p.id, label);
         ControlVersion++;
         log($"Workshop role {p.id} controls={p.art.role?.controls?.Length ?? 0}");
         return true;
@@ -118,14 +122,18 @@ internal sealed partial class WorkshopRuntime : IDisposable
         log("Workshop open, roles=" + packs.Count + " settings=" + Config.Count);
     }
 
-    internal void Tick(OverviewRuntime overview)
+    internal void Tick(OverviewRuntime overview, bool enabled)
     {
         if (inputFault) return;
         try
         {
             SyncControls();
-            ObserveMenus();
-            UpdateGear();
+            FlushTuning(false);
+            if (enabled)
+            {
+                if (!observerFailed) ObserveMenus();
+                UpdateGear();
+            }
             if (opened || pending != null || queued != null) TickOutfits();
             if (blockedClick && !Input.GetMouseButton(0) && !Input.GetMouseButton(1))
             {
@@ -169,9 +177,9 @@ internal sealed partial class WorkshopRuntime : IDisposable
 
     void Fault(Exception error)
     {
-        inputFault = true;
         log("Workshop disabled until re-enabled: " + error);
-        Close();
+        try { Suspend(); }
+        finally { inputFault = true; }
     }
 
     internal void Blur()
@@ -212,7 +220,9 @@ internal sealed partial class WorkshopRuntime : IDisposable
         closedFrame = -1;
         Detach();
         StopMenus();
+        FlushTuning(true);
         gear.Restore();
+        ClearShading();
         hidden.Clear();
         gearFailed = false;
         gearAt = 0;
@@ -222,6 +232,8 @@ internal sealed partial class WorkshopRuntime : IDisposable
     {
         Suspend();
         ReleaseControls();
+        foreach (var values in tuning.Values) values.Dispose();
+        tuning.Clear();
         panel?.Dispose();
     }
 }

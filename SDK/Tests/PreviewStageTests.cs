@@ -7,6 +7,26 @@ using CharacterBridge;
 using Object = UnityEngine.Object;
 
 internal static class PreviewStageTests {
+    sealed class Fitting : PreviewStage.IEquipment {
+        readonly Rig rig;
+        internal Camera current;
+        internal int poses, begins, ends, releases;
+        internal Fitting(Rig rig) { this.rig = rig; }
+        public void Pose(float delta) { ++poses; rig.UpdatePose(); }
+        public void Before(Camera camera) {
+            Require(!current && releases == 0, "Overlapping equipment pass");
+            current = camera;
+            ++begins;
+        }
+        public void After(Camera camera) {
+            Require(current == camera && releases == 0, "Unexpected equipment pass");
+            ++ends;
+            Restore();
+        }
+        public void Restore() { current = null; }
+        public void Dispose() { Restore(); ++releases; }
+    }
+
     static void Require(bool ok, string message) {
         if (!ok) throw new InvalidDataException(message);
     }
@@ -36,6 +56,12 @@ internal static class PreviewStageTests {
                     Debug.Log(message);
                 });
             style.Apply(stage.Effect);
+            var fittings = new List<Fitting>();
+            stage.Fit = rig => {
+                var item = new Fitting(rig);
+                fittings.Add(item);
+                return item;
+            };
             camera.enabled = false;
             camera.allowMSAA = camera.allowHDR = false;
             camera.targetTexture = target;
@@ -143,15 +169,22 @@ internal static class PreviewStageTests {
                 Require(stage.Actors == 1 && stage.Effect.LastHosts == 0 && stage.Effect.LastDraws == 1,
                     "Double draw or missing full preview " + string.Join(",", errors));
                 Require(parts.All(s => s.forceRenderingOff), "Host not suppressed");
+                Require(fittings.Count == 1 && fittings[0].poses > 0 && fittings[0].begins == 1 &&
+                    fittings[0].ends == 1, "Missing actor equipment callbacks");
                 foreach (float scale in new[] { .8f, 1.15f, 1f }) {
+                    var last = fittings.Last();
+                    var countBefore = fittings.Count;
                     stage.Resize(scale);
                     stage.Tick(1f / 60);
+                    Require(last.releases == 1 && fittings.Count == countBefore + 1,
+                        "Previous equipment survived a resize");
                     camera.Render();
                     Require(stage.Actors == 1 && stage.Effect.LastDraws == 1 &&
                         stage.Effect.LastHosts == 0 && parts.All(s => s.forceRenderingOff),
                         "Preview size did not replace its owned rig " + scale);
                     stage.Resize(scale);
                     stage.Tick(1f / 60);
+                    Require(fittings.Count == countBefore + 1, "Rebound unchanged size");
                 }
                 Debug.Log("WORKSHOP RESIZE PASS " + p.id);
                 // A face card may have the exact same three pieces as the
@@ -168,7 +201,9 @@ internal static class PreviewStageTests {
                     }
                     stage.Tick(1f / 60);
                     camera.cullingMask = 1 << 23;
+                    int draws = fittings.Last().begins;
                     var frame = Read("EquippedCard");
+                    Require(fittings.Last().begins == draws, "Equipment leaked into another layer");
                     Require(stage.Actors == 1 && stage.Effect.LastHosts == 3 && stage.Effect.LastDraws == 3 &&
                         card.All(s => !s.forceRenderingOff) && parts.All(s => s.forceRenderingOff) &&
                         frame.Count(c => c.r + 2 * c.g + c.b >= 480) > 200, "Equipped card lost its own hosts");
@@ -178,12 +213,18 @@ internal static class PreviewStageTests {
                 } finally {
                     foreach (var copy in card) if (copy) Object.DestroyImmediate(copy.gameObject);
                 }
+                Require(stage.Prepare(camera) && fittings.Last().current == camera, "Missing camera pass");
                 stage.Restore();
+                Require(!fittings.Last().current, "Equipment left active after missed post-render");
+                stage.After(camera);
                 parts[1].enabled = false;
                 stage.Tick(1f / 60);
                 camera.Render();
                 Require(stage.Actors == 0 && stage.Effect.LastHosts == 2 && parts.All(s => !s.forceRenderingOff), "Failed mixed outfit fallback");
                 parts[1].enabled = true;
+                Require(fittings.All(item => item.releases == 1 && !item.current),
+                    "Mixed outfit retained equipment bindings");
+                Debug.Log("WORKSHOP FIT PASS " + p.id);
                 Require(errors.Count == 0, "Stage errors " + string.Join(",", errors));
                 Debug.Log($"PREVIEW SURFACES PASS {p.id} firstFrame={changed} account=3 rig=1 mixed=2");
             } finally {

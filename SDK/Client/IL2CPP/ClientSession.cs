@@ -60,12 +60,15 @@ internal sealed class ClientSession : IDisposable
     internal void Tick()
     {
         if (end == null) return;
-        workshop?.Tick(overview);
         if (!enabled.Value)
         {
-            if (running) SuspendPreview();
+            if (running) Suspend();
+            // Keep the shortcut so the user can re-enable the plugin. Do
+            // not install preview observers or touch equipment while off.
+            workshop?.Tick(null, false);
             return;
         }
+        workshop?.Tick(overview, true);
         if (!running)
         {
             running = true;

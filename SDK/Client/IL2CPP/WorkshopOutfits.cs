@@ -62,10 +62,17 @@ internal sealed partial class WorkshopRuntime
                 prefix: Hook(nameof(ViewClosed)));
             bindings.Patch(AccessTools.DeclaredMethod(typeof(InGameBundles), "TakePhrasePath", new[] { typeof(string) }),
                 prefix: Hook(nameof(ResolveVoice)));
+            bindings.Patch(AccessTools.DeclaredMethod(typeof(PlayerBody.SlotView), "DestroyCurrentModel", Type.EmptyTypes),
+                prefix: Hook(nameof(BeforeUndress)));
             observer = this;
             log("Workshop preview and clothing observers ready");
         }
-        catch (Exception e) { log("Workshop observer unavailable: " + e); }
+        catch (Exception e)
+        {
+            StopMenus();
+            observerFailed = true;
+            log("Workshop observer unavailable: " + e);
+        }
     }
 
     static bool ResolveVoice(string __0, ref string __result)
@@ -119,6 +126,7 @@ internal sealed partial class WorkshopRuntime
 
     void StopMenus()
     {
+        observerFailed = false;
         if (observer == this) observer = null;
         var hooks = bindings;
         bindings = null;
@@ -139,7 +147,7 @@ internal sealed partial class WorkshopRuntime
 
     string Block(EFT.Profile profile)
     {
-        if (observer != this) return "工坊预览接口尚未就绪";
+        if (observer != this) return "请启用客户端并等待工坊预览接口就绪";
         var screen = EftScreenManager.Instance?.CurrentBaseScreenController;
         var world = Singleton<GameWorld>.Instance;
         if (profile == null || profile.Side == EPlayerSide.Savage || (world && !world.TryCast<HideoutGameWorld>()) ||
@@ -356,6 +364,7 @@ internal sealed partial class WorkshopRuntime
             if (inventory && inventory.isActiveAndEnabled) inventory._oldCustomization[Part.Voice] = voice;
             foreach (var row in closet.sounds) row.current = row.id == op.Value;
             closet.voiceMessage = "语音已保存，新建角色实例后生效";
+            log("Workshop voice save confirmed");
             return;
         }
         op.Suit.PutOn(op.Live);
@@ -363,6 +372,7 @@ internal sealed partial class WorkshopRuntime
             foreach (var slot in Saved)
                 if (slot != Part.Voice) inventory._oldCustomization[slot] = op.Live[slot];
         RefreshOutfits();
+        log("Workshop outfit save confirmed " + op.Value);
         panel?.Chosen(packs[op.Value]);
         Reload(profile);
     }

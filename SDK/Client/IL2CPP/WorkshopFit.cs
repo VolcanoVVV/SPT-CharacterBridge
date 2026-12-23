@@ -1,0 +1,344 @@
+using System;
+using System.Collections.Generic;
+using BepInEx.Configuration;
+using EFT;
+using EFT.InventoryLogic;
+using EFT.UI;
+using UnityEngine;
+using Region = CharacterBridge.WearableFit.Region;
+
+namespace CharacterBridge;
+
+internal sealed partial class WorkshopRuntime
+{
+    internal sealed partial class Tuning : IDisposable
+    {
+        readonly List<Action> release = new();
+        readonly Action<Tuning> schedule;
+        internal Tuning(ConfigFile cfg, string id, string label, Action<Tuning> schedule)
+        {
+            this.schedule = schedule;
+            bool save = cfg.SaveOnConfigSet;
+            cfg.SaveOnConfigSet = false;
+            try { BindEquipment(cfg, id, label); BindHands(cfg, id, label); }
+            catch { Dispose(); throw; }
+            finally { cfg.SaveOnConfigSet = save; }
+        }
+        internal bool Save(bool force)
+        {
+            if (pendingFit) SaveFit(force);
+            if (pendingHands) SaveHands(force);
+            return !pendingFit && !pendingHands;
+        }
+        public void Dispose()
+        {
+            foreach (var stop in release) stop();
+            release.Clear();
+        }
+    }
+
+    readonly Dictionary<string, Tuning> tuning = new(StringComparer.OrdinalIgnoreCase);
+    readonly List<Tuning> pendingWrites = new();
+    void Schedule(Tuning item)
+    {
+        if (!pendingWrites.Contains(item)) pendingWrites.Add(item);
+    }
+    void FlushTuning(bool force)
+    {
+        for (int i = pendingWrites.Count - 1; i >= 0; i--)
+            if (pendingWrites[i].Save(force)) pendingWrites.RemoveAt(i);
+    }
+    readonly HashSet<Equipment> fitted = new();
+    ConfigEntry<bool> autoFit, stack;
+    ConfigEntry<float> width, height, depth, surface, handHeight, gunScale;
+    void SetupFit()
+    {
+        const string section = "装备适配";
+        autoFit = Config.Bind(section, "自动适配穿戴装备", true, "按展示骨架调整角色预览穿戴物。关闭后恢复原骨骼。");
+        stack = Config.Bind(section, "胸挂叠穿留量", false, "有可见的护甲时，为外层胸挂留出空间。");
+        ConfigEntry<float> Slider(string group, string key, string help, float min, float max) =>
+            Config.Bind(group, key, 1f, new ConfigDescription(help, new AcceptableValueRange<float>(min, max)));
+        ConfigEntry<float> Axis(string key) => Slider(section, key, "穿戴物自动适配结果的倍率。", .75f, 1.35f);
+        width = Axis("左右宽度");
+        height = Axis("上下高度");
+        depth = Axis("前后厚度");
+        surface = Slider(section, "躯干轮廓修正", "按角色静止网格调整装备轮廓。", 0, 1);
+        handHeight = Slider("动作", "手部高度适配", "角色预览按肩线、臂长和可达范围调整双手与手持物。", 0, 1.5f);
+        gunScale = Slider("动作", "第三人称枪模缩放", "按臂展缩放预览手持枪械。", 0, ArmSize.MaxStrength);
+    }
+
+    void RegisterTuning(string id, string label)
+    {
+        if (!tuning.ContainsKey(id)) tuning.Add(id, new Tuning(Config, id, label, Schedule));
+    }
+
+    internal PreviewStage.IEquipment Fit(Rig rig, Portrait effect, Material[] templates)
+    {
+        if (observer != this) return null;
+        var view = rig.Drivers[0].GetComponentInParent<PlayerModelView>(true);
+        if (!view || !view.PlayerBody || !tuning.TryGetValue(rig.P.id, out var values)) return null;
+        var result = new Equipment(this, rig, view, values);
+        result.effect = effect;
+        rig.GearPortrait = effect;
+        try { result.look = GearPass.Look.From(templates); }
+        catch (Exception e) { log("Workshop gear using default palette: " + e.Message); }
+        fitted.Add(result);
+        return result;
+    }
+
+    static void BeforeUndress(PlayerBody.SlotView __instance)
+    {
+        if (observer == null || __instance == null || observer.fitted.Count == 0 && observer.hidden.Count == 0) return;
+        try
+        {
+            observer.gear.Restore();
+            observer.gearAt = 0;
+            observer.hidden.Clear();
+            var body = __instance._playerBody;
+            foreach (var item in observer.fitted)
+                if (item.Body == body) item.Reset();
+        }
+        catch (Exception e) { observer.log("Workshop undress: " + e.Message); }
+    }
+
+    sealed partial class Equipment : PreviewStage.IEquipment
+    {
+        readonly WorkshopRuntime owner;
+        readonly Rig rig;
+        readonly PlayerModelView view;
+        readonly Tuning values;
+        internal readonly PlayerBody Body;
+        readonly Dictionary<Renderer, WearableBinding> bindings = new();
+        readonly Dictionary<Renderer, (Transform bone, Region zone)> requested = new();
+        readonly List<Renderer> stale = new();
+        readonly RenderOffset offset = new();
+        WearableFit fit;
+        WearShape shape;
+        WearableBinding cover;
+        float armRoom;
+        int lastCount = -1;
+        Transform held;
+        int mask;
+        bool failed, layered;
+        long next;
+
+        internal Equipment(WorkshopRuntime owner, Rig rig, PlayerModelView view, Tuning values)
+        {
+            this.owner = owner;
+            this.rig = rig;
+            this.view = view;
+            this.values = values;
+            Body = view.PlayerBody;
+        }
+
+        public void Pose(float dt)
+        {
+            if (failed || observer != owner || !view || !Body || view.PlayerBody != Body)
+            {
+                if (fit != null) Reset();
+                held = null;
+                rig.UpdatePose();
+                return;
+            }
+            try
+            {
+                var weapon = view._playerModelLoader?._weaponPrefab;
+                held = weapon && weapon.gameObject.activeInHierarchy && weapon.transform.IsChildOf(rig.Anchor)
+                    ? weapon.transform : null;
+                if (held)
+                {
+                    int type = view.ModelPlayerPoser ? view.ModelPlayerPoser._weaponAnimationType : -1;
+                    var mode = type == PlayerModelLoader.MELEE_WEAPON ? HoldMotion.Melee :
+                        type == PlayerModelLoader.THROWABLE_WEAPON ? HoldMotion.Throwable : HoldMotion.Shared;
+                    float strength = rig.ArmRatio < 1 && type is 0 or 1 ? owner.gunScale.Value : 0;
+                    rig.UpdateInteraction(held, mode, owner.handHeight.Value, strength, values.hands,
+                        dt, 0, MotionContacts.Quality.High);
+                }
+                else
+                {
+                    bool enabled = owner.autoFit.Value;
+                    rig.UpdateRelaxedPose(owner.handHeight.Value, enabled ? values.equipment["arms"] : 0,
+                        enabled ? values.equipment["clearance"] * .001f + armRoom : 0);
+                }
+                if (!owner.autoFit.Value) { if (fit != null) Reset(); return; }
+                var adjustment = new Vector3(owner.width.Value, owner.height.Value, owner.depth.Value);
+                if (fit != null && (fit.Adjustment != adjustment || fit.Revision != values.equipment.Revision ||
+                    strengthAtBind != owner.surface.Value) && !owner.Dragging) Reset();
+                if (fit == null)
+                {
+                    fit = new WearableFit(rig, adjustment, owner.surface.Value, values.equipment, 0);
+                    strengthAtBind = owner.surface.Value;
+                }
+                if (!fit.Ready) return;
+                if (Environment.TickCount64 >= next || owner.mask != mask || owner.stack.Value != layered) Refresh();
+                foreach (var binding in bindings.Values) binding.Update();
+                ApplySurface();
+            }
+            catch (Exception e)
+            {
+                failed = true;
+                Reset();
+                owner.log("Workshop equipment fallback " + rig.P.id + ": " + e);
+                rig.UpdatePose();
+            }
+        }
+        float strengthAtBind;
+
+        // Only visible chest garments affect contact, compression and cloth.
+        // Reuse the baked mesh and let WearShape throttle fallback baking.
+        void ApplySurface()
+        {
+            bool armor = false, vest = false;
+            WearableBinding coverage = null;
+            foreach (var binding in bindings.Values)
+            {
+                if (!WearableFit.Garment(binding.Zone) || !binding.HasSurface) continue;
+                if (binding.Zone == Region.Armor) armor = true;
+                else vest = true;
+                if (binding.Coverage != null && (coverage == null || binding.Zone == Region.Armor))
+                    coverage = binding;
+            }
+            float weight = armor ? (vest ? 1 : .9f) : vest ? .65f : 0;
+            if (weight == 0 || cover != coverage)
+            {
+                shape?.Dispose();
+                shape = null;
+                cover = coverage;
+            }
+            rig.GearDamping = Mathf.Clamp01(weight * values.equipment["damping"]);
+            if (weight == 0)
+            {
+                armRoom = 0;
+                rig.GearJob = null;
+                return;
+            }
+            var profile = fit.Profile;
+            armRoom = weight * Mathf.Clamp(.031f + profile.Sample(profile.width, .7f) - profile.halfSpan, .024f, .068f);
+            if (shape == null && WearShape.Prepare(rig, fit))
+                shape = new WearShape(rig, fit, coverage?.Coverage);
+            shape?.Set(weight * values.equipment["compress"]);
+        }
+
+        void Collect(Renderer renderer, Transform bone, Region zone)
+        {
+            if (!renderer || renderer.isPartOfStaticBatch || renderer == rig.Skin ||
+                fit.Owns(renderer.transform) || Array.IndexOf(rig.Drivers, renderer) >= 0 ||
+                GearVisibility.Held(renderer.transform, held)) return;
+            // Native arrays often expose only the Renderer wrapper.
+            Renderer typed = MeshRendererOf(renderer);
+            if (!typed || typed is SkinnedMeshRenderer skin && skin.sharedMesh &&
+                skin.sharedMesh.name == rig.P.firstPerson) return;
+            requested.TryAdd(typed, (bone, zone));
+        }
+
+        void CollectRoot(Transform root, Transform bone, Region zone)
+        {
+            if (!root || rig.Anchor.IsChildOf(root) || root == rig.Anchor || fit.Owns(root)) return;
+            foreach (var item in root.GetComponentsInChildren<Renderer>(true)) Collect(item, bone, zone);
+        }
+
+        void Refresh()
+        {
+            next = Environment.TickCount64 + 500;
+            mask = owner.mask;
+            layered = owner.stack.Value;
+            requested.Clear();
+            var slots = Body.SlotViews;
+            int count = slots?.Count ?? 0;
+            bool armor = false;
+            if (layered && (mask & 16) == 0)
+                for (int i = 0; i < count; i++)
+                {
+                    var slot = slots.GetByIndex(i);
+                    if (slot?.EquipmentSlot != EquipmentSlot.ArmorVest || slot.Renderers == null) continue;
+                    foreach (var r in slot.Renderers)
+                        if (r && r.enabled && r.gameObject.activeInHierarchy && !r.forceRenderingOff) { armor = true; break; }
+                }
+            for (int i = 0; i < count; ++i)
+            {
+                var slot = slots.GetByIndex(i);
+                if (slot == null) continue;
+                int bit = SlotBit(slot.EquipmentSlot);
+                if ((bit & OutfitPolicy.Worn) == 0 || (mask & bit) != 0) continue;
+                var zone = slot.EquipmentSlot switch
+                {
+                    EquipmentSlot.Eyewear => Region.Eyes, EquipmentSlot.Headwear => Region.Helmet,
+                    EquipmentSlot.Earpiece => Region.Headset, EquipmentSlot.FaceCover => Region.Mask,
+                    EquipmentSlot.ArmorVest => Region.Armor,
+                    EquipmentSlot.TacticalVest => armor ? Region.OuterTorso : Region.Vest,
+                    _ => Region.Auto
+                };
+                var bone = slot._bone;
+                if (slot.Renderers is { } items) foreach (var item in items) Collect(item, bone, zone);
+                if (slot.Model) CollectRoot(slot.Model.transform, bone, zone);
+                if (slot.Dresses is { } dresses) foreach (var dress in dresses) if (dress) CollectRoot(dress.transform, bone, zone);
+            }
+            foreach (var (renderer, binding) in bindings)
+                if (!requested.TryGetValue(renderer, out var target) || !binding.Matches(renderer, target.bone, target.zone))
+                {
+                    binding.Dispose();
+                    stale.Add(renderer);
+                }
+            foreach (var old in stale) bindings.Remove(old);
+            stale.Clear();
+            foreach (var (renderer, target) in requested)
+            {
+                if (bindings.TryGetValue(renderer, out var existing)) { existing.RefreshMaterials(); continue; }
+                var binding = new WearableBinding(fit, renderer, target.bone, target.zone);
+                if (binding.Bound) bindings.Add(renderer, binding);
+                else binding.Dispose();
+            }
+            if (lastCount != bindings.Count)
+            {
+                lastCount = bindings.Count;
+                owner.log($"Workshop fitting {rig.P.id} slots={count} bound={lastCount} held={(bool)held}");
+            }
+        }
+
+        public void Before(Camera camera)
+        {
+            if (failed || observer != owner) return;
+            if (held && !camera.transform.IsChildOf(held) && rig.MatchesGrip(held))
+                offset.Apply(camera, held, rig.ItemOffset, rig.ItemPivot, Mathf.Lerp(1, rig.ItemScale, rig.P.ik));
+            foreach (var binding in bindings.Values) if (!binding.Skinned) binding.Apply(camera);
+            Shade(camera);
+        }
+
+        public void After(Camera camera)
+        {
+            offset.After(camera);
+            foreach (var binding in bindings.Values) binding.After(camera);
+        }
+
+        public void Restore()
+        {
+            offset.Restore();
+            foreach (var binding in bindings.Values) binding.Restore();
+        }
+
+        internal void Reset()
+        {
+            armRoom = rig.GearDamping = 0;
+            rig.GearJob = null;
+            shape?.Dispose();
+            shape = null;
+            cover = null;
+            gatherAt = 0;
+            items.Clear();
+            seen.Clear();
+            next = 0;
+            offset.Restore();
+            foreach (var binding in bindings.Values) binding.Dispose();
+            bindings.Clear();
+            requested.Clear();
+            fit?.Dispose();
+            fit = null;
+        }
+        public void Dispose()
+        {
+            owner.fitted.Remove(this);
+            try { Reset(); }
+            finally { rig.GearPortrait = null; }
+        }
+    }
+}

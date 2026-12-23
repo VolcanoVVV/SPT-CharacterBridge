@@ -66,7 +66,7 @@ public sealed class GearPass : IDisposable {
  readonly List<Camera> stale=new List<Camera>();
  readonly MaterialBuffer inputs=new MaterialBuffer(8);
  readonly HashSet<Renderer> submitted=new HashSet<Renderer>();
- readonly Plane[] planes=new Plane[6];
+ readonly Portrait.PlaneBuffer planes=new Portrait.PlaneBuffer();
  readonly Dictionary<(Material,Group),Paint> cache=new Dictionary<(Material,Group),Paint>();
  readonly List<(Material,Group)> expired=new List<(Material,Group)>();
  static readonly int Key=Shader.PropertyToID("_CBGearKey"),Sky=Shader.PropertyToID("_CBGearSky"),
@@ -82,10 +82,14 @@ public sealed class GearPass : IDisposable {
  public int Attached=>installed.Count;
  public int Skipped{get;private set;}
  public int Hits{get;private set;}
- public GearPass(){
+ public GearPass():this(Embedded()){}
+ static AssetBundle Embedded(){
   using var stream=typeof(GearPass).Assembly.GetManifestResourceStream("CharacterBridge.Gear.bundle")??throw new FileNotFoundException("Gear payload");
   using var bytes=new MemoryStream();stream.CopyTo(bytes);
-  bundle=AssetBundle.LoadFromMemory(bytes.ToArray());
+  return AssetBundle.LoadFromMemory(bytes.ToArray());
+ }
+ internal GearPass(AssetBundle payload){
+  bundle=payload;
   try{
    if(!bundle)throw new InvalidDataException("Gear bundle unavailable");
 #if CB_IL2CPP
@@ -103,7 +107,12 @@ public sealed class GearPass : IDisposable {
  // Classification happens at cache miss only. An opaque queue alone does not
  // distinguish a lens from its metal housing (e.g. rear lenses use queue 2000).
  static bool Recognized(Material src,string name){
-  if(!src.shader||src.renderQueue>2499||src.renderQueue<1900||!src.HasProperty("_MainTex")||!(src.GetTexture("_MainTex") is Texture2D))return false;
+  if(!src.shader||src.renderQueue>2499||src.renderQueue<1900||!src.HasProperty("_MainTex"))return false;
+#if CB_IL2CPP
+  if(!src.GetTexture("_MainTex")?.TryCast<Texture2D>())return false;
+#else
+  if(!(src.GetTexture("_MainTex") is Texture2D))return false;
+#endif
   var shader=src.shader.name;
   if(shader!="p0/Reflective/Bumped Specular SMap"&&shader!="p0/Reflective/Bumped Specular SMap_Decal"&&
      shader!="p0/Reflective/Specular"&&shader!="Standard"&&shader!="Standard (Specular setup)")return false;
@@ -187,7 +196,7 @@ public sealed class GearPass : IDisposable {
   if(disposed||!cam)throw new InvalidOperationException("Gear camera unavailable");
   Abort();End(cam);
   camera=cam;cap=Mathf.Clamp(budget,1,256);Draws=Skipped=Hits=0;
-  GeometryUtility.CalculateFrustumPlanes(cam,planes);
+  planes.Calculate(cam);
   buffer=pool.Count==0?new CommandBuffer{name="CharacterBridge / Gear 1.0"}:pool.Pop();
  }
  public void Subject(Options o,Look look,Frame light,float fade,bool lite){
@@ -208,12 +217,12 @@ public sealed class GearPass : IDisposable {
   buffer.SetGlobalVector(Dye,new Vector4(color.x,color.y,color.z,o.autoColor?o.dye:0));
   eligible=true;
  }
- public bool InView(Renderer r)=>GeometryUtility.TestPlanesAABB(planes,r.bounds);
+ public bool InView(Renderer r)=>planes.Intersects(r.bounds);
  public bool Full=>Draws>=cap;
  public void Draw(Renderer r,Group group){
   if(!eligible||Full||!r||!r.enabled||r.forceRenderingOff||!r.gameObject.activeInHierarchy||
      r.shadowCastingMode==ShadowCastingMode.ShadowsOnly||(camera.cullingMask&(1<<r.gameObject.layer))==0||
-     r.isPartOfStaticBatch||!GeometryUtility.TestPlanesAABB(planes,r.bounds)||!submitted.Add(r))return;
+     r.isPartOfStaticBatch||!InView(r)||!submitted.Add(r))return;
   Mesh mesh=r is SkinnedMeshRenderer sm?sm.sharedMesh:r is MeshRenderer&&r.TryGetComponent<MeshFilter>(out var filter)?filter.sharedMesh:null;
   if(!mesh||mesh.subMeshCount==0)return;
   r.GetSharedMaterials(inputs);

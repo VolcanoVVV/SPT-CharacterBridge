@@ -142,6 +142,7 @@ static class RigMetadataTests
 
     static void Workshop(Profile p)
     {
+        Tuning(p.id);
         var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".cfg");
         var cfg = new BepInEx.Configuration.ConfigFile(path, false) { SaveOnConfigSet = false };
         // Validate live config entries without constructing a native EyeSettings or Mesh.
@@ -166,6 +167,30 @@ static class RigMetadataTests
             Console.WriteLine($"PASS workshop {p.id} controls={count} rebind and API");
         }
         finally { CharacterBridge.API.Workshop.Clear(); }
+    }
+
+    static void Tuning(string role)
+    {
+        var folder = Directory.CreateTempSubdirectory("CB-Workshop-").FullName;
+        var file = new BepInEx.Configuration.ConfigFile(Path.Combine(folder, "test.cfg"), false)
+            { SaveOnConfigSet = false };
+        int changes = 0;
+        using var tuning = new WorkshopRuntime.Tuning(file, role, role, _ => changes++);
+        Check(file.Count == FitValues.Schema.Length + HandValues.Schema.Length, "partial tuning schema");
+        var arms = file.Bind("Equipment." + role, "arms", 1f);
+        var depth = file.Bind("Hands." + role, "depth", 0f);
+        arms.Value = .5f;
+        depth.Value = 5f;
+        Check(changes == 2 && tuning.Save(true), "override writes");
+        tuning.Dispose();
+        arms.Value = 1;
+        depth.Value = 0;
+        Check(changes == 2 && tuning.equipment["arms"] == .5f && tuning.hands["depth"] == 5,
+            "disposed settings still subscribed");
+        using var copy = new WorkshopRuntime.Tuning(file, role, role, _ => changes++);
+        Check(changes == 2 && arms.Value == .5f && depth.Value == 5 && copy.Save(false),
+            "hand or equipment override import");
+        Console.WriteLine($"PASS workshop {role} tuning={file.Count} JSON persistence and release");
     }
 
     internal static void Export(string workspace)

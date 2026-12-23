@@ -18,6 +18,8 @@ internal sealed partial class WorkshopRuntime
 
     void SetupGear()
     {
+        SetupFit();
+        SetupShading();
         closet.names = new[] { "头盔", "耳机", "面罩", "眼镜", "护甲", "胸挂", "背包", "臂带",
             "口袋与狗牌", "背负主武器", "背负副武器", "手枪与刀鞘" };
         closet.all = Config.Bind("装备显示", "一键隐藏装备", false, "隐藏当前角色预览的穿戴和收纳装备，保留手中武器。");
@@ -46,6 +48,7 @@ internal sealed partial class WorkshopRuntime
 
     void UpdateGear()
     {
+        RecoverShading();
         gear.Restore();
         if (gearFailed) return;
         int next = 0;
@@ -95,5 +98,9 @@ internal sealed partial class WorkshopRuntime
             camera.cameraType is CameraType.Game or CameraType.Preview) gear.Hide(camera, hidden, null);
     }
 
-    internal void AfterCamera(Camera camera) => gear.Restore(camera);
+    internal void AfterCamera(Camera camera)
+    {
+        gear.Restore(camera);
+        EndShading(camera);
+    }
 }

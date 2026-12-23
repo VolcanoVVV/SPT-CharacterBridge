@@ -16,7 +16,7 @@ internal sealed class PortraitResources : IDisposable {
         this.load = load ?? Embedded;
     }
 
-    static AssetBundle Embedded(string part) {
+    internal static AssetBundle Embedded(string part) {
         string name = "CharacterBridge." + part + ".bundle";
         using var stream = typeof(PortraitResources).Assembly.GetManifestResourceStream(name)
             ?? throw new FileNotFoundException(name);
