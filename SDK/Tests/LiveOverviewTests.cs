@@ -11,7 +11,7 @@ internal static class LiveOverviewTests {
         if (!condition) throw new InvalidDataException(message);
     }
 
-    static int Draw(Rig rig, Shader shader) {
+    static int Draw(Rig rig, Shader shader, PortraitStyle style) {
         const int width = 512, height = 768;
         var mesh = rig.Skin.sharedMesh;
         var measured = Portrait.MeasureSlots(mesh);
@@ -35,6 +35,17 @@ internal static class LiveOverviewTests {
             camera.orthographicSize = 1.2f;
             camera.cullingMask = 1 << rig.Skin.gameObject.layer;
             camera.targetTexture = target;
+            var descriptor = target.descriptor;
+            const Camera.MonoOrStereoscopicEye mono = Camera.MonoOrStereoscopicEye.Mono;
+            Require(PortraitInput.MonoPreview(descriptor, mono), "Rejected mono UI texture");
+            Require(!PortraitInput.MonoPreview(descriptor, Camera.MonoOrStereoscopicEye.Left) &&
+                    !PortraitInput.MonoPreview(descriptor, Camera.MonoOrStereoscopicEye.Right), "Accepted active stereo eye");
+            descriptor.vrUsage = VRTextureUsage.TwoEyes;
+            Require(!PortraitInput.MonoPreview(descriptor, mono), "Accepted packed stereo");
+            descriptor.vrUsage = VRTextureUsage.None;
+            descriptor.dimension = UnityEngine.Rendering.TextureDimension.Tex2DArray;
+            descriptor.volumeDepth = 2;
+            Require(!PortraitInput.MonoPreview(descriptor, mono), "Accepted layered target");
             camera.transform.position = rig.RootTarget + Vector3.forward * 4;
             camera.transform.rotation = Quaternion.LookRotation(Vector3.back);
             Color32[] Read(string label = null) {
@@ -57,6 +68,7 @@ internal static class LiveOverviewTests {
             int pixels = toon.Count(c => !c.Equals(blank[0]));
             Require(pixels > 512 && pixels < width * height * 3 / 4, "Unexpected preview coverage " + pixels);
             using (var portrait = new OverviewPortrait(rig, shader, 0, Debug.Log)) {
+                style.Apply(portrait.Effect);
                 var painted = Read("Portrait");
                 portrait.Tick();
                 Require(portrait.Completed == 1 && portrait.Prepared == 1, "Missing camera callbacks " + portrait.Status);
@@ -106,6 +118,7 @@ internal static class LiveOverviewTests {
             var layoutToon = Read("LayoutToon");
             Debug.Log($"PORTRAIT layout {rig.P.id} path={camera.actualRenderingPath} rect={camera.rect} pixel={camera.pixelWidth}x{camera.pixelHeight} target={target.width}x{target.height}");
             using (var portrait = new OverviewPortrait(rig, shader, 0, Debug.Log)) {
+                style.Apply(portrait.Effect);
                 var result = Read("LayoutPortrait");
                 portrait.Tick();
                 Require(portrait.Completed == 1 && portrait.Prepared == 1, "Layout camera rejected " + portrait.Status);
@@ -182,7 +195,25 @@ internal static class LiveOverviewTests {
                 var rig = trial.Current;
                 Require(rig.Anchor == bones[0] && rig.Skin.gameObject.layer == actor.layer, "Wrong anchor or layer");
                 trial.Tick();
-                pixels = Draw(rig, shader);
+                int loads = 0;
+                using (var resources = new PortraitResources(part => {
+                    loads++;
+                    return AssetBundle.LoadFromFile(Path.GetFullPath("../Build/ClientResources/characterbridge-" + part.ToLowerInvariant() + ".bundle"));
+                })) {
+                    resources.Activate();
+                    resources.Activate();
+                    Require(loads == 2 && resources.Active && resources.Contour, "Duplicate or missing Core shader load");
+                    var shared = resources.Renderer(new RigAddresses(Array.Empty<string>()));
+                    Require(shared && RigAssets.Load<Shader>(shared, RigAddresses.Portrait).name == "CharacterBridge/Portrait" &&
+                            shared == resources.Renderer(new RigAddresses(Array.Empty<string>())) &&
+                            !resources.Renderer(new RigAddresses(new[] {RigAddresses.Portrait})) && loads == 3, "Renderer selection");
+                    var style = new PortraitStyle();
+                    style.Apply(resources.Contour, 1);
+                    pixels = Draw(rig, shader, style);
+                    resources.Release();
+                    Require(!resources.Active && !resources.Contour && !shared && Portrait.lighting == null, "Core resource leak");
+                    Debug.Log("PORTRAIT CORE PASS " + p.id);
+                }
                 Vector3 initial = rig.Model.transform.position;
                 Vector3 before = bones[0].position;
                 Quaternion rotation = bones[0].rotation;

@@ -355,7 +355,11 @@ internal sealed class EF30Frame {
  static readonly Vector3[] dirs={Vector3.right,Vector3.left,Vector3.up,Vector3.down,Vector3.forward,Vector3.back};
  readonly Color[] colors=new Color[6];
  readonly Transform[] hinge=new Transform[4],ends=new Transform[4];
+#if CB_IL2CPP
+ readonly Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector4> data=new(4);
+#else
  readonly Vector4[] data=new Vector4[4];
+#endif
  readonly Vector4[] targets=new Vector4[3],smooth=new Vector4[3];
  float next=-1,last=-1;
  Vector3 position;

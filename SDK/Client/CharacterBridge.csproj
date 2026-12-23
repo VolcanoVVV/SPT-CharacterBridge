@@ -10,7 +10,16 @@
   </PropertyGroup>
   <Import Project="../Il2Cpp.props" />
   <Import Project="../RuntimeItems.props" />
-  <!-- Only ported modules enter the IL2CPP build. Never embed Unity 2022 bundles. -->
+  <!-- Standalone managed tests need no Unity install. BuildClient supplies a
+       verified Unity 6 output directory and checks every resource in the ZIP. -->
+  <ItemGroup Condition="'$(ClientResources)' != ''">
+    <EmbeddedResource Include="$(ClientResources)/characterbridge-edge.bundle" LogicalName="CharacterBridge.Edge.bundle" />
+    <EmbeddedResource Include="$(ClientResources)/characterbridge-scene.bundle" LogicalName="CharacterBridge.Scene.bundle" />
+    <EmbeddedResource Include="$(ClientResources)/characterbridge-render.bundle" LogicalName="CharacterBridge.Render.bundle" />
+    <EmbeddedResource Include="$(ClientResources)/characterbridge-gear.bundle" LogicalName="CharacterBridge.Gear.bundle" />
+    <EmbeddedResource Include="$(ClientResources)/characterbridge-lens.bundle" LogicalName="CharacterBridge.Lens.bundle" />
+    <EmbeddedResource Include="$(ClientResources)/characterbridge-eyes.bundle" LogicalName="CharacterBridge.Eyes.bundle" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../API/CharacterBridge.API.csproj" />
     <Reference Include="$(Interop)/Sirenix.Serialization.dll" Private="false" />

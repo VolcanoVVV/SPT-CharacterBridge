@@ -17,8 +17,13 @@ public sealed partial class Portrait {
   if(receiver&&receiver.shader==shader)return;
   ActorShadows.ResetLights();Free(receiver);receiver=null;
   if(!shader)return;
-  if(!shader.isSupported||shader.passCount!=2||shader.name!="Hidden/CharacterBridge/SceneReceiver")throw new NotSupportedException("SceneReceiver");
-  receiver=new Material(shader){hideFlags=HideFlags.HideAndDontSave};
+  if(!shader.isSupported||shader.name!="Hidden/CharacterBridge/SceneReceiver")throw new NotSupportedException("SceneReceiver");
+  // The player can strip Shader.get_passCount while retaining Material.passCount.
+  var candidate=new Material(shader){hideFlags=HideFlags.HideAndDontSave};
+  try{
+   if(candidate.passCount!=2)throw new NotSupportedException("SceneReceiver passes");
+   receiver=candidate;
+  }catch{Free(candidate);throw;}
  }
  static Vector4 RegionOf(Material m,int role){
   Vector4 v=m.HasProperty("_CBPart")?m.GetVector("_CBPart"):Vector4.zero;
@@ -88,7 +93,11 @@ public sealed partial class Portrait {
   readonly Light[] best=new Light[Shortlist];
   readonly float[] scores=new float[Shortlist];
   readonly Vector3[] hits=new Vector3[Shortlist];
-  readonly Vector4[] pos=new Vector4[Count],rgb=new Vector4[Count],axis=new Vector4[Count];
+#if CB_IL2CPP
+  readonly Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector4> pos=new(Count),rgb=new(Count),axis=new(Count),facial=new(Count);
+#else
+  readonly Vector4[] pos=new Vector4[Count],rgb=new Vector4[Count],axis=new Vector4[Count],facial=new Vector4[Count];
+#endif
   readonly Light[] current=new Light[Count];
   readonly Vector3[] target=new Vector3[Count],lastPos=new Vector3[Count];
   readonly float[] nextTest=new float[Count];
@@ -148,7 +157,6 @@ public sealed partial class Portrait {
   // Older inline PMX receivers apply a second, high-contrast point light
   // after the painted facial shadow. Integrate most of that energy on the
   // head plane. Keep spots pixel-local so a flashlight can cross the face.
-  readonly Vector4[] facial=new Vector4[Count];
   public Vector3 FaceIrradiance(Surface s,int count,float amount){
    Vector3 origin=s.eyeL&&s.eyeR?(s.eyeL.position+s.eyeR.position)*.5f:s.head.position;
    var front=s.head.TransformDirection(Vector3.Cross(s.headRight,s.headUp)).normalized;
@@ -163,7 +171,7 @@ public sealed partial class Portrait {
     float transfer=amount*.91f;
     float power=rgb[i].w*(1-q)*(1-q)/(1+6*q);
     sum+=(Vector3)rgb[i]*(power*transfer*(.055f+.20f*wrap));
-    facial[i].w*=1-transfer;
+    var faceColor=facial[i];faceColor.w*=1-transfer;facial[i]=faceColor;
    }
    return sum;
   }

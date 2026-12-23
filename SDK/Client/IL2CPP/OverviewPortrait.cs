@@ -15,6 +15,7 @@ internal sealed class OverviewPortrait : IDisposable {
     internal int Completed { get; private set; }
     internal int Candidates { get; private set; }
     internal string Status => fx.Status;
+    internal Portrait Effect => fx;
 
     internal OverviewPortrait(Rig rig, Shader shader, uint crc, Action<string> log) {
         if (rig == null || !rig.Preview || !rig.Showing) throw new InvalidOperationException("Missing overview rig");
@@ -56,7 +57,11 @@ internal sealed class OverviewPortrait : IDisposable {
             Candidates++;
             if (Candidates == 1) {
                 var target = camera.targetTexture;
-                var size = target ? $"{target.width}x{target.height}" : "screen";
+                var size = "screen";
+                if (target) {
+                    var desc = target.descriptor;
+                    size = $"{target.width}x{target.height} dimension={desc.dimension} slices={desc.volumeDepth} vr={desc.vrUsage} eye={camera.stereoActiveEye}";
+                }
                 var scaled = PortraitPlatform.Scaled ? $"{camera.scaledPixelWidth}x{camera.scaledPixelHeight}" : "unavailable";
                 log?.Invoke($"Portrait input {rig.P.id} camera={camera.name} type={camera.cameraType} path={camera.actualRenderingPath} rect={camera.rect} pixels={camera.pixelRect} scaled={scaled} target={size} stereo={PortraitPlatform.Stereo && camera.stereoEnabled}");
             }

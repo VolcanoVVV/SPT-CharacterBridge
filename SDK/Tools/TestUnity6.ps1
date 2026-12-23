@@ -19,6 +19,7 @@ if ($exe.Name -ne 'Unity.exe' -or $exe.VersionInfo.ProductVersion -notmatch '^60
 }
 $sdk = Split-Path -Parent $PSScriptRoot
 . "$PSScriptRoot/WorkspaceCleanup.ps1"
+. "$PSScriptRoot/Unity6Checks.ps1"
 Assert-CbPlainPath $sdk -IgnorePins
 if (Test-Path -LiteralPath "$sdk/Build") { Assert-CbPlainPath "$sdk/Build" -IgnorePins }
 # Keep space for Unity's package cache paths, including inside a clean checkout.
@@ -40,7 +41,9 @@ foreach ($line in [IO.File]::ReadLines("$sdk/SHA256SUMS.txt")) {
     $target = Join-Path $work $path
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
     [IO.File]::Copy($source, $target, $false)
-    if ($VerifyInputs -and (Get-FileHash -LiteralPath $target).Hash -ne $line.Substring(0,64)) {
+    if ($VerifyInputs -and $BuildBundles) {
+        Assert-CbCoreInput $target $line.Substring(0,64) -IsolatedCopy
+    } elseif ($VerifyInputs -and (Get-FileHash -LiteralPath $target).Hash -ne $line.Substring(0,64)) {
         throw "SDK input checksum mismatch: $path"
     }
     $files++
@@ -99,7 +102,6 @@ if (!$BuildBundles) {
 
 $method = if ($WithDance) { 'Build' } else { 'BuildCore' }
 $expected = if ($WithDance) { 'eight' } else { 'six' }
-. "$PSScriptRoot/Unity6Checks.ps1"
 Invoke-CbUnity6 -Editor $exe.FullName -Workspace $work -Step editor -Method "CharacterBridge.EditorTools.ClientResources.$method" -Expected "Verified $expected CharacterBridge client bundles." -TimeoutSeconds $TimeoutSeconds
 $names = @('gear','edge','eyes','lens','scene','render')
 if ($WithDance) { $names += 'library','preview' }
@@ -109,5 +111,9 @@ $hashes = foreach ($name in $names) {
     "$((Get-FileHash -LiteralPath $file.FullName).Hash)  $($file.Name)"
 }
 $hashes | Set-Content -LiteralPath "$work/Build/ClientResources/SHA256SUMS.txt" -Encoding utf8
+if ($VerifyInputs -and !$WithDance) {
+    Get-Content -LiteralPath "$sdk/SHA256SUMS.txt" | Where-Object { $_ -cmatch '  Unity/(Assets|Packages|ProjectSettings|ShaderSources)/' } |
+        Set-Content -LiteralPath "$work/Build/ClientResources/UnityInputs.sha256" -Encoding utf8
+}
 Write-Host "Unity 6 PASS $expected bundles. The isolated output is not deployed."
 if ($PassThru) { $work }

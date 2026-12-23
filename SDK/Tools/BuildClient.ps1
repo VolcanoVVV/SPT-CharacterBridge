@@ -22,7 +22,7 @@ if (!$GameDir -or !(Test-Path -LiteralPath $GameDir -PathType Container)) {
 }
 $GameDir = (Resolve-Path -LiteralPath $GameDir).Path
 
-# The preview uses embedded role renderers. Never reuse old Core bundles.
+# Validate the player before running the editor or using cached resources.
 $required = [ordered]@{
     'EscapeFromTarkov.exe' = '^1\.3\.5\.48982$'
     'UnityPlayer.dll' = '^6000\.5\.7f1(?: |$)'
@@ -39,9 +39,45 @@ if (!(Test-Path -LiteralPath "$GameDir/BepInEx/interop/Assembly-CSharp.dll" -Pat
     throw 'Missing IL2CPP interop. Launch this SPT build once to generate its references.'
 }
 
+. "$PSScriptRoot/WorkspaceCleanup.ps1"
+. "$PSScriptRoot/Unity6Checks.ps1"
+if ($SkipUnity) {
+    Assert-CbPlainPath "$sdk/Build" -IgnorePins
+    $inputs = @(Get-Content "$sdk/SHA256SUMS.txt" | Where-Object { $_ -cmatch '  Unity/(Assets|Packages|ProjectSettings|ShaderSources)/' })
+    foreach ($line in $inputs) {
+        $path = Join-Path $sdk $line.Substring(66)
+        if ($line.Substring(66) -match '(^|/)\.\.?(/|$)|//|[ .](/|$)|[\\:]') { throw 'Invalid Unity input' }
+        Assert-CbPlainPath $path -IgnorePins
+        Assert-CbCoreInput $path $line.Substring(0,64)
+    }
+    $resources = $null
+    foreach ($dir in (Get-ChildItem -LiteralPath "$sdk/Build" -Directory -Filter 'Unity6-*' | Sort-Object LastWriteTime -Descending)) {
+        if ($dir.Name -cnotmatch '^Unity6-[a-f0-9]{12}$') { continue }
+        $candidate = Join-Path $dir.FullName 'Build/ClientResources'
+        $receipt = "$candidate/UnityInputs.sha256"
+        if (!(Test-Path -LiteralPath $receipt -PathType Leaf)) { continue }
+        Assert-CbPlainPath $receipt -IgnorePins
+        if ($inputs.Count -and ($inputs -join "`n") -ceq ((Get-Content -LiteralPath $receipt) -join "`n")) {
+            $resources = $candidate
+            break
+        }
+    }
+    if (!$resources) { throw 'No matching verified Core build. Rebuild without -SkipUnity.' }
+} else {
+    $work = & "$PSScriptRoot/TestUnity6.ps1" -Editor $Editor -VerifyInputs -BuildBundles -PassThru
+    $resources = Join-Path $work 'Build/ClientResources'
+}
+Assert-CbPlainPath "$resources/SHA256SUMS.txt" -IgnorePins
+$hashes = @(Get-Content -LiteralPath "$resources/SHA256SUMS.txt")
+if ($hashes.Count -ne 6) { throw 'Expected six Core bundles' }
+foreach ($part in 'gear','edge','eyes','lens','scene','render') {
+    $file = "characterbridge-$part.bundle"
+    Assert-CbUnity6Bundle "$resources/$file"
+    if ($hashes -cnotcontains "$((Get-FileHash -LiteralPath "$resources/$file").Hash)  $file") { throw "Changed Core bundle $file" }
+}
 # The test project builds the real client and API via ProjectReference.
 $test = "$sdk/Tests/IL2CPP"
-& dotnet build "$test/ClientLifecycleTests.csproj" -c Release --nologo -v:q -warnaserror "-p:GameDir=$GameDir"
+& dotnet build "$test/ClientLifecycleTests.csproj" -c Release --nologo -v:q -warnaserror "-p:GameDir=$GameDir" "-p:ClientResources=$resources"
 if ($LASTEXITCODE) { throw 'IL2CPP compilation failed' }
 & dotnet "$test/bin/Release/net10.0/ClientLifecycleTests.dll" $GameDir
 if ($LASTEXITCODE) { throw 'IL2CPP lifecycle checks failed' }
@@ -66,6 +102,7 @@ if (!$CoreOnly) {
 Copy-CbNotices $stage
 $zip = Join-Path $run "Volcano-CharacterBridge-IL2CPP-P4-Preview-$version.zip"
 [IO.Compression.ZipFile]::CreateFromDirectory($stage,$zip)
+Copy-Item -LiteralPath "$resources/SHA256SUMS.txt" -Destination "$run/Core.sha256"
 & "$PSScriptRoot/TestClientPackages.ps1" -Directory $run -GameDir $GameDir -Foundation -CoreOnly:$CoreOnly
 $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
 [IO.File]::WriteAllText("$run/SHA256.txt", "$hash  $([IO.Path]::GetFileName($zip))`n")

@@ -18,7 +18,7 @@ if ($CompareCloth) {
     Assert-CbPlainPath "$CompareCloth/Run.log" -IgnorePins
     $reference = Get-Content -LiteralPath "$CompareCloth/Run.log"
 }
-$trial = & "$PSScriptRoot/TestUnity6.ps1" -Editor $Editor -PassThru -VerifyInputs:$VerifyInputs
+$trial = & "$PSScriptRoot/TestUnity6.ps1" -Editor $Editor -PassThru -BuildBundles -VerifyInputs:$VerifyInputs
 $receipt = Get-Content -LiteralPath "$sdk/SHA256SUMS.txt"
 $inputs = @{
     'Author/upper.paths'='upper.paths'
@@ -34,6 +34,8 @@ $inputs = @{
     'Client/IL2CPP/BodyBindings.cs'='Unity/Assets/BodyBindings.cs'
     'Client/IL2CPP/OverviewRig.cs'='Unity/Assets/OverviewRig.cs'
     'Client/IL2CPP/OverviewPortrait.cs'='Unity/Assets/OverviewPortrait.cs'
+    'Client/IL2CPP/PortraitResources.cs'='Unity/Assets/PortraitResources.cs'
+    'Client/IL2CPP/PortraitStyle.cs'='Unity/Assets/PortraitStyle.cs'
     'Client/IL2CPP/OverviewMotion.cs'='Unity/Assets/OverviewMotion.cs'
     'Client/IL2CPP/HandBindings.cs'='Unity/Assets/HandBindings.cs'
     'Client/GearVisibility.cs'='Unity/Assets/GearVisibility.cs'
@@ -83,6 +85,7 @@ try {
     $env:CB_GAME = $stage
     $env:CB_WRIST_TRACE = $null
     $run = @{ Editor=(Get-Item -LiteralPath $Editor).FullName; Workspace=$trial; TimeoutSeconds=$TimeoutSeconds }
+    Invoke-CbUnity6 @run -Step Scene -Method 'SceneReceiverTests.Run' -Expected 'SCENE FIXTURE PASS'
     foreach ($mode in 'Run','Rifles','Props','Wrists') {
         $markers = @('INTERACTION complete')
         if ($mode -eq 'Run') { $markers += 'GEAR VISIBILITY PASS','GRIP complete','CB MENU PASS original flags/late child/replacement/nested view/cleanup/offset' }
@@ -103,6 +106,7 @@ try {
                     "LIVE OVERVIEW PASS $id"
                     "PORTRAIT OVERVIEW PASS $id"
                     "PORTRAIT layout pixels $id"
+                    "PORTRAIT CORE PASS $id"
                     foreach ($rate in 30,60,120) { "OVERVIEW MOTION PASS $id managed=$([bool]$ManagedCloth) hz=$rate " }
                     "HAND BINDINGS PASS $id updates=120 bytes=0"
                     "MATERIAL CHANNELS PASS $id controls="

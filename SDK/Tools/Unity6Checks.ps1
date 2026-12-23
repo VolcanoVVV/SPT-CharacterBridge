@@ -1,5 +1,18 @@
 #requires -Version 7.0
 # Dot-source from the SDK checks. Run each step in a fresh editor process.
+function Assert-CbCoreInput([string]$Path, [string]$Digest, [switch]$IsolatedCopy) {
+    if ((Get-FileHash -LiteralPath $Path).Hash -eq $Digest) { return }
+    # Some Windows checkouts predate the SDK's LF attributes. Accept only
+    # exact recorded bytes after CRLF conversion, never edit a source.
+    $utf = [Text.UTF8Encoding]::new($false,$true)
+    $source = $utf.GetString([IO.File]::ReadAllBytes($Path))
+    $canonical = $utf.GetBytes($source.Replace("`r`n","`n"))
+    if ($source.Contains([char]0) -or [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($canonical)) -ne $Digest) {
+        throw "Changed Unity input $Path"
+    }
+    if ($IsolatedCopy) { [IO.File]::WriteAllBytes($Path,$canonical) }
+}
+
 function Invoke-CbUnity6 {
     param(
         [string]$Editor, [string]$Workspace, [string]$Step, [string]$Method,

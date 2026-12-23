@@ -35,6 +35,12 @@ namespace CharacterBridge {
   readonly Matrix4x4 clip;
   readonly float near;
   public Rect Full=>new Rect(0,0,width,height);
+  // The 5.0 inventory camera can report stereoEnabled for its ordinary UI
+  // texture. Never make this exception for a backbuffer, an eye pass, an
+  // array, a volume or a texture carrying an XR usage flag.
+  internal static bool MonoPreview(RenderTextureDescriptor target,Camera.MonoOrStereoscopicEye eye)=>
+   eye==Camera.MonoOrStereoscopicEye.Mono&&target.dimension==TextureDimension.Tex2D&&
+   target.volumeDepth==1&&target.vrUsage==VRTextureUsage.None;
   public PortraitInput(Camera cam,int w,int h,bool crop):this(cam,w,h,crop,false){}
   internal PortraitInput(Camera cam,int w,int h,bool crop,bool overview){
    external=w>0&&h>0;
@@ -55,8 +61,10 @@ namespace CharacterBridge {
    viewport=layout?cam.pixelRect:new Rect(0,0,width,height);
    bool corner=external&&rect.x==0f&&rect.y==0f&&rect.width>0f&&rect.width<1f&&Mathf.Approximately(rect.width,rect.height);
    bool supported=cam.cameraType==CameraType.Game||(cam.cameraType==CameraType.Preview&&cam.targetTexture);
+   bool stereo=PortraitPlatform.Stereo&&cam.stereoEnabled;
+   bool invalidEye=overview&&target?!MonoPreview(target.descriptor,cam.stereoActiveEye):stereo;
    rejection=!supported?"camera type":
-    PortraitPlatform.Stereo&&cam.stereoEnabled?"stereo":
+    invalidEye?"stereo or layered target":
     !full&&!corner&&!layout?"partial backbuffer":
     width<=0||height<=0?"empty target":
     layout&&!(viewport.width>0&&viewport.height>0&&viewport.x>=0&&viewport.y>=0&&

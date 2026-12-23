@@ -7,8 +7,10 @@ namespace CharacterBridge;
 
 // Opt-in preview only. Scan renderers only on the native OverallScreen.
 // Unity objects, requests and renderer ownership stay on the LateUpdate thread.
-internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> log)
+internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> log, PortraitConfiguration rendering)
 {
+    private readonly PortraitResources resources = new();
+    private int terrainMask;
     private readonly OverviewSlot slot = new();
     private readonly OverviewDemand demand = new();
     private readonly List<SkinnedMeshRenderer> skins = new();
@@ -28,6 +30,7 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
             {
                 ResetView();
                 slot.Tick(false);
+                if (!slot.Busy) resources.Release();
                 return;
             }
             long now = Environment.TickCount64;
@@ -101,6 +104,24 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
     {
         ResetView();
         Release();
+        try { resources.Dispose(); }
+        catch (Exception error) { log("Portrait release failed: " + error); }
+    }
+
+    private PortraitRoleSettings BindRole(Rig rig) => rendering.BindRole(rig);
+
+    private void ApplyStyle(Portrait fx, PortraitRoleSettings role, bool initial)
+    {
+        if (!rendering.Refresh() && !initial) return;
+        if (!resources.Active)
+        {
+            terrainMask = LayerMask.GetMask("HighPolyCollider", "Terrain", "LowPolyCollider", "Default", "StaticObject");
+            resources.Activate();
+            log("Portrait Unity 6 EdgeResolve and SceneReceiver ready");
+        }
+        rendering.Style.Apply(resources.Contour, terrainMask);
+        rendering.Style.Apply(fx);
+        role.Apply(fx);
     }
 
     private string Inspect(EFT.PlayerBody body)
@@ -128,6 +149,7 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
         private OverviewRig rig;
         private OverviewMotion motion;
         private OverviewPortrait portrait;
+        private PortraitRoleSettings role;
         private Exception failure;
         public bool IsDone => request.isDone;
 
@@ -144,7 +166,7 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
                 if (id == null || CharacterAsset.Key(id) != key) return false;
                 var profile = CharacterAsset.ReadDisplay(bundle, key, out var assets);
                 OverviewDemand.Validate(id, profile);
-                var shader = CharacterAsset.ResolveDisplay(profile, bundle, null, assets);
+                var shader = CharacterAsset.ResolveDisplay(profile, bundle, runtime.resources.Renderer(assets.Addresses), assets);
                 rig = new OverviewRig(body.transform, profile, assets.Prefab, runtime.skins, error => failure ??= error,
                     candidate => motion = new OverviewMotion(candidate, bundle, assets, Environment.TickCount));
                 if (failure != null) throw new InvalidOperationException("Overview binding " + key, failure);
@@ -153,7 +175,9 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
                     runtime.demand.Incomplete(Environment.TickCount64);
                     return false;
                 }
+                role = runtime.BindRole(rig.Current);
                 portrait = new OverviewPortrait(rig.Current, shader, file.Crc, runtime.Report);
+                runtime.ApplyStyle(portrait.Effect, role, true);
                 runtime.demand.Clear();
                 runtime.Report("Bound overview " + key);
                 return true;
@@ -168,6 +192,7 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
             if (active)
             {
                 motion.Tick(Time.unscaledDeltaTime);
+                runtime.ApplyStyle(portrait.Effect, role, false);
                 portrait.Tick();
             }
             return active;
@@ -181,6 +206,7 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
                 finally
                 {
                     portrait = null;
+                    role = null;
                     try { motion?.Dispose(); }
                     finally
                     {

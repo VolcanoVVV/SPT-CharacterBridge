@@ -12,6 +12,7 @@ internal sealed class ClientSession : IDisposable
     private readonly Action<string> log;
     private readonly RoleDiscovery discovery;
     private readonly ConfigEntry<bool> preview;
+    private readonly PortraitConfiguration rendering;
     private OverviewRuntime overview;
     private Action end;
     private IdleSample sample;
@@ -34,7 +35,8 @@ internal sealed class ClientSession : IDisposable
             config.SaveOnConfigSet = false;
             enabled = config.Bind("General", "Enabled", true, "启用 CharacterBridge 客户端。");
             preview = config.Bind("诊断", "总览绑定", false,
-                "P4 实验功能。仅在角色总览中预览已验证的完整套装，当前只支持包内渲染器。");
+                "P4 实验功能。仅在角色总览中预览已验证的完整套装。");
+            rendering = new PortraitConfiguration(config);
             capture = config.Bind("诊断", "空载采样", false,
                 "开启后预热 120 帧，记录 600 帧的 LateUpdate 间隔。关闭再开启可重新采样。");
         }
@@ -60,7 +62,7 @@ internal sealed class ClientSession : IDisposable
         if (discovery != null)
         {
             bool show = preview.Value;
-            if (show && discovery.HasVerified) overview ??= new OverviewRuntime(discovery, log);
+            if (show && discovery.HasVerified) overview ??= new OverviewRuntime(discovery, log, rendering);
             overview?.Tick(show);
         }
         // The sampler is dormant between captures. Resource verification runs independently.
@@ -110,6 +112,6 @@ internal sealed class ClientSession : IDisposable
         if (finish == null) return;
         end = null;
         try { Suspend(); }
-        finally { finish(); }
+        finally { rendering.Dispose(); finish(); }
     }
 }

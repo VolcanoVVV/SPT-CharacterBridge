@@ -1,0 +1,116 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Threading;
+using BepInEx.Configuration;
+
+namespace CharacterBridge;
+
+internal sealed class PortraitConfiguration : IDisposable
+{
+    readonly ConfigFile file;
+    readonly List<Action> read = new();
+    int revision = 1, applied;
+    internal readonly PortraitStyle Style = new();
+    internal PortraitRoleSettings BindRole(Rig rig) => new(file, rig);
+
+    internal PortraitConfiguration(ConfigFile file)
+    {
+        this.file = file;
+        var rig = Style.rig;
+        const string mode = "场景切换", studio = "预览摄影棚", day = "日间室外", shade = "室内与夜间";
+        const string section = "Lighting 3.0", weather = "环境响应", ink = "外轮廓", render = "渲染";
+        Bind(mode,"三场景光照",true,"独立控制预览、室外与暗处光照。",v => Style.lighting = v);
+        Bind(mode,"多光源响应",true,"感知环境色与局部灯光。",v => rig.sceneResponse = v);
+        Bind(mode,"兼容旧角色",true,"启用旧角色的场景光照。",v => rig.legacy = v);
+        Bind(section,"自适应光照",true,"仅影响声明 Lighting 3 的材质。",v => rig.adaptive = v);
+        Bind(section,"画面测光",true,"近距离室内的异步亮度采样。",v => rig.screenMeter = v);
+        Knob(weather,"角色雾化",1,0,2,"仅影响已接入环境接口的合成材质。地图已有全屏雾时可降低或归零。",v=>Style.FogGain=v);
+        Knob(weather,"积雪强度",1,0,2,"按降雪、屋顶与温度计算角色表面积雪。",v=>Style.SnowGain=v);
+        Knob(weather,"远景响应",1,0,1,"控制远处角色的色彩收敛，保持原始可见距离。",v=>Style.FarGain=v);
+        Knob(weather,"远景起点",15,0,35,"开始减少远景细节的距离，单位米。",v=>Style.FarStart=v);
+        Knob(weather,"远景终点",65,36,100,"远景混合达到最大值的距离，单位米。",v=>Style.FarEnd=v);
+        Knob(mode,"过渡时间",rig.transition,0,2,"室内外切换的平滑时间常数，单位秒。0 即时响应。",v=>rig.transition=v);
+        Knob(mode,"屋顶遮光",rig.roof,0,1,"遮挡对天光和室内外判定的影响。林荫下太暗可适当降低。",v=>rig.roof=v);
+        Knob(studio,"预览曝光",rig.studioGain,.6f,1.6f,"独立调整仓库、菜单和装备预览。1 保持基础曝光。",v=>rig.studioGain=v);
+        Knob(studio,"柔光补偿",rig.fill,0,.5f,"提亮暗部和中间调，保留发丝高光。",v=>rig.fill=v);
+        Knob(studio,"主光塑形",rig.key,0,.4f,"控制朝光面与背光面之间的明暗差。",v=>rig.key=v);
+        Knob(studio,"边缘光",rig.rim,0,.4f,"轻微提亮轮廓内侧。",v=>rig.rim=v);
+        Knob(studio,"主光水平角",rig.azimuth,-85,85,"相对镜头的水平角度，负值从画面左侧照入。",v=>rig.azimuth=v);
+        Knob(studio,"主光仰角",rig.elevation,-20,85,"相对镜头的高度角。",v=>rig.elevation=v);
+        Knob(studio,"自阴影倍率",rig.shadow,0,1.4f,"只调整预览中角色自身的投影。",v=>rig.shadow=v);
+        Knob(day,"室外曝光",rig.dayGain,.6f,1.6f,"晴天和阴天的曝光倍率，受场景融合控制。",v=>rig.dayGain=v);
+        Knob(day,"天光倍率",rig.sky,0,2,"控制天空和地面反射光，进入室内随遮挡减弱。",v=>rig.sky=v);
+        Knob(day,"日照倍率",rig.sun,0,2,"控制日间直射光，保留场景中的太阳颜色与朝向。",v=>rig.sun=v);
+        Knob(day,"日间轮廓光",rig.dayEdge,0,.3f,"根据日照和朝向提亮受光边缘。",v=>rig.dayEdge=v);
+        Knob(shade,"暗处最低可见度",rig.minimumVisibility,0,.2f,"只补足极暗处的角色漫反射，保留明暗层次。0 恢复旧版。预览、夜视与热成像不参与。",v=>rig.minimumVisibility=v);
+        Knob(shade,"暗处曝光",rig.shadeGain,.5f,1.5f,"室内与夜间的曝光倍率，1 保留原曝光。",v=>rig.shadeGain=v);
+        Knob(shade,"暗部反射",rig.bounce,0,.35f,"给暗处保留少量细节，0 关闭补偿。",v=>rig.bounce=v);
+        Knob(shade,"灯光倍率",rig.lights,0,2,"作用于原有局部灯光强度。保留点光源和聚光灯的颜色。",v=>rig.lights=v);
+        Knob(section,"自适应强度",rig.adaptation,0,1,"调整暗场响应，0 完全恢复原路径。",v=>rig.adaptation=v);
+        Knob(section,"间接光权重",rig.indirect,0,1,"控制漫反射探针与室内画面采样。",v=>rig.indirect=v);
+        Bind(ink,"颜色模式","自动正片叠底","轮廓调色方式。",v => Style.mode = v,
+            new AcceptableValueList<string>("自动正片叠底","固定颜色","关闭"));
+        Bind(ink,"颜色","916C87FF","轮廓颜色，RGB 或 RGBA 十六进制。",v => Style.tint = v == "916C87FF" ? null : ColorValue(v));
+        Knob(ink,"混合强度",.9f,0,1,"通用描线强度。",v => Style.opacity = v);
+        Knob(ink,"发束与折线",.69f,0,1,"近景遮挡边强度。",v => Style.folds = v);
+        Knob(ink,"折线宽度",1.45f,0,4,"1080p 像素宽度。",v => Style.thickness = v);
+        Knob(ink,"色块分界",0,0,1,"可选的色差描线。",v => Style.contrast = v);
+        Knob(ink,"受光淡化",.82f,0,1,"朝光的线条淡化程度。",v => Style.illumination = v);
+        Knob(ink,"线条抗锯齿",.68f,0,1,"平滑细碎锯齿。",v => Style.smoothing = v);
+        Knob(ink,"宽度",1.15f,0,3,"1080p 描边宽度。",v => Style.width = v);
+        Knob(weatherGroup,"场景融合",.72f,0,1,"场景光照融合程度。",v => Style.blend = v);
+        Knob(weatherGroup,"局部灯光",.76f,0,1,"局部光源影响。",v => Style.bulbs = v);
+        Knob(weatherGroup,"脚底接触",.65f,0,1,"脚底接触阴影。",v => Style.contact = v);
+        Knob(render,"刘海透眼强度",.72f,0,1,"只影响已标记的前发。",v => Style.transmission = v);
+        Knob(render,"分材质描边宽度",1,0,2,"角色材质线宽倍率。",v => Style.line = v);
+        Bind(render,"描边随距离变化",true,"按相机取景调节线宽。",v => Style.distance = v);
+        Knob(render,"近景描边倍率",1.22f,1,2,"近景倍率。",v => Style.close = v);
+        Knob(render,"描边渐细起点",2,.4f,6,"按垂直视角换算的距离。",v => Style.start = v);
+        Knob(render,"描边渐细终点",12,1,28,"达到远景倍率的距离。",v => Style.end = v);
+        Knob(render,"远景描边倍率",0,0,1,"远景倍率。",v => Style.far = v);
+        Bind("优化","角色距离分级",true,"预览保留完整效果。",v => Style.lod = v);
+        Bind(render,"自阴影精度","清晰","自阴影贴图精度。",v => Style.quality = v,
+            new AcceptableValueList<string>("原有","清晰","超清"));
+        Knob(render,"刘海阴影清晰度",1,0,1,"收窄双眼附近的阴影过渡。",v => Style.focus = v);
+        Knob(render,"角色自阴影",.31f,0,.7f,"刘海、下巴和衣物的投影。",v => Style.shadows = v);
+        Knob(render,"自阴影柔和度",.56f,0,1,"投影边缘柔和程度。",v => Style.softness = v);
+        file.SettingChanged += Changed;
+    }
+
+    const string weatherGroup = "环境光照";
+
+    internal static uint? ColorValue(string input)
+    {
+        var hex = input.AsSpan().Trim();
+        if (!hex.IsEmpty && hex[0] == '#') hex = hex[1..];
+        if (hex.Length is not (6 or 8) || !uint.TryParse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var value))
+            return null;
+        return hex.Length == 6 ? (value << 8) | 255u : value;
+    }
+
+    void Bind<T>(string section, string name, T initial, string help, Action<T> assign, AcceptableValueBase range = null)
+    {
+        var entry = file.Bind(section, name, initial, new ConfigDescription(help, range));
+        read.Add(() => assign(entry.Value));
+    }
+
+    void Knob(string section, string name, float initial, float lo, float hi, string help, Action<float> assign)
+    {
+        var entry = file.Bind(section, name, initial, new ConfigDescription(help, new AcceptableValueRange<float>(lo, hi)));
+        read.Add(() => assign(float.IsFinite(entry.Value) ? entry.Value : initial));
+    }
+
+    void Changed(object sender, SettingChangedEventArgs args) => Interlocked.Increment(ref revision);
+
+    internal bool Refresh()
+    {
+        int value = Volatile.Read(ref revision);
+        if (value == applied) return false;
+        foreach (var apply in read) apply();
+        applied = value;
+        return true;
+    }
+
+    public void Dispose() => file.SettingChanged -= Changed;
+}

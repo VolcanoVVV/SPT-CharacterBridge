@@ -67,14 +67,25 @@ foreach($name in $expected.Keys){
                         throw "Archive differs from tested assembly $entry"
                     }
                     if ($entry.Name -eq 'CharacterBridge.dll') {
-                        foreach ($type in 'OverviewRuntime','OverviewRig','OverviewView','OverviewSlot','OverviewPortrait','BodyBindings') {
+                        foreach ($type in 'OverviewRuntime','OverviewRig','OverviewView','OverviewSlot','OverviewPortrait','BodyBindings',
+                                          'PortraitConfiguration','PortraitResources','PortraitRoleSettings','PortraitStyle') {
                             if ($type -notin $types) { throw "Missing preview type $type" }
                         }
                         if ('RigCheck' -in $types -or 'MenuDriver' -in $types) { throw 'Isolated probe in client' }
                         foreach ($ref in 'BepInEx.Core','BepInEx.Unity.IL2CPP','CharacterBridge.API','SPTushonka.Custom') {
                             if ($ref -notin $refs) { throw "Missing IL2CPP reference $ref" }
                         }
-                        if ($module.Resources.Count -or 'BepInEx' -in $refs -or
+                        $coreHashes = @(Get-Content -LiteralPath "$Directory/Core.sha256")
+                        if ($module.Resources.Count -ne 6 -or $coreHashes.Count -ne 6) { throw 'Invalid Core bundle count' }
+                        foreach ($part in 'Edge','Scene','Render','Lens','Gear','Eyes') {
+                            $embedded = @($module.Resources | Where-Object Name -CEQ "CharacterBridge.$part.bundle")
+                            if ($embedded.Count -ne 1 -or $embedded[0] -isnot [Mono.Cecil.EmbeddedResource]) { throw "Invalid $part resource" }
+                            $payload = $embedded[0].GetResourceStream()
+                            try { $digest = (Get-FileHash -InputStream $payload -Algorithm SHA256).Hash }
+                            finally { $payload.Dispose() }
+                            if ($coreHashes -cnotcontains "$digest  characterbridge-$($part.ToLowerInvariant()).bundle") { throw "Unverified $part bundle" }
+                        }
+                        if ('BepInEx' -in $refs -or
                             $assembly.Name.Version.ToString(3) -ne $version -or
                             $module.GetType('CharacterBridge.BridgePlugin').BaseType.FullName -ne 'BepInEx.Unity.IL2CPP.BasePlugin') {
                             throw 'Invalid IL2CPP entry point, version or resources'

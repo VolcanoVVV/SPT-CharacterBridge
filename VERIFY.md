@@ -119,7 +119,7 @@ $check = & ./SDK/Tests/NativeRig/New-NativeRigCheck.ps1 -Workspaces $p,$d -GameD
 
 ### 临时显示总览角色
 
-独立检查插件在 `BepInEx/plugins/CharacterBridge.RigCheck` 旁载两个角色的测试文件，避免依赖玩家档案和服务端的外观注册。该目录不随正式包发布。正式角色资源由 `SPT_Runtime/user/mods/Volcano-<ID>/bundles.json` 声明，客户端按 SPT 清单解析资源键，在 `SPT_Runtime/user/cache/bundles/<CRC>/<key>` 或模组的 `bundles/<key>` 读取经校验的文件。测试文件不能代替清单、远端下载或客户端插件安装。
+独立检查插件在 `BepInEx/plugins/CharacterBridge.RigCheck` 旁载两个角色的测试文件。该目录不随正式包发布。制作中间目录 `Volcano-<ID>` 经打包后，注册器从 `SPT_Runtime/user/mods/CharacterBridge.Server/Roles/<ID>/bundles.json` 加载清单。客户端按 SPT 清单解析资源键，在 `SPT_Runtime/user/cache/bundles/<CRC>/<key>` 或角色目录的 `bundles/<key>` 读取经校验的文件。
 
 只有为上述脚本显式添加 `-LiveOverview` 时，生成的 pilots.txt 才包含第三行 `live-overview-v1`。此模式跳过隐藏测试，在同一个已加载的原生角色总览中按输入顺序显示两人，每人约 5 秒。先检查独立记录里的视图、绑定关节、临时隐藏数量和图层，再核对每人更新帧数、Unity 报告可见的帧数、根骨最大偏差、恢复及卸载。完成标志为 `P4 PASS both live overview rigs restored and unloaded`。
 
@@ -193,12 +193,17 @@ Run.log 每名角色需有 `HAND BINDINGS PASS` 记录。手部检查覆盖空�
 
 从项目根目录运行下列命令。常规构建含客户端、API 和独立服务端，`-CoreOnly` 仅含客户端与 API。验证 ZIP 在 `SDK/Build/Packages/0.9.0-P4-Preview-<编号>`。不含角色资源、旧版角色 DLL 或独立检查插件。
 
-仅限隔离验证档。在配置的 `[诊断]` 中设置 `总览绑定 = true` 才启用实验性显示。先由服务端注册带内置渲染器的整套角色包，核对客户端 Verified 记录。打开原生角色总览后，视图稳定 500 毫秒并且同一套头、上衣、下装齐全时才异步请求资源。加载前后复核清单、路径及文件状态。检查 Bound overview、换装、切换视图和退出恢复。默认关闭时及无有效角色包时均不查找视图。
+使用备份过的测试档。在配置的 `[General]` 中设置 `Enabled = true` 并在 `[诊断]` 中设置 `总览绑定 = true`。先由服务端注册整套角色包，核对客户端 Verified 记录。打开原生角色总览后，视图稳定 500 毫秒并且同一套头、上衣、下装齐全时才异步请求资源。加载前后复核清单、路径及文件状态。检查 Bound overview、换装、切换视图和退出恢复。默认关闭时及无有效角色包时均不查找视图。
 
-隔离检查包重新使用相同的视图访问和绑定代码。Unity 编辑器额外核对 OVERVIEW PASS、120 次稳定更新的托管分配和失活后的宿主恢复。托管测试覆盖过期请求、退出时释放和绑定异常。仍须实机检查真实套装，尚未接入共享渲染器、完整合成和战局。
+实机模块 `4ae29013-5b30-434a-b664-f13369f7c5b6` 的 Camera_inventory 为 1248×1814 全视口延迟相机，595 次均因 stereoEnabled 被拒绝。当前总览对显式目标纹理检查实际眼别、Tex2D、单层和无 VR 用途。分层目标、打包双眼及单眼通道仍拒绝。检查 `Portrait input`、`Portrait prepared`、`Portrait post-render` 与实际画面，禁止单凭回调认定通过。
+
+首次构建指定 6000.5.7f1 编辑器。Core 的 Edge、Scene、Render、Gear、Eyes、Lens 分别嵌入客户端，回读 ZIP 内的 DLL 与 Core.sha256 比较。仅无法解析内存加载接口时，按 SHA256 在 BepInEx 缓存中创建核心资源副本。打包时只在临时副本内处理 CRLF，转换后必须与 SDK 输入摘要完全一致。`-SkipUnity` 只复用同一 SDK 下经过核验且输入未改变的六包构建。直接 dotnet 构建不包含客户端资源，仅供托管测试。
+
+交互回归的 `PORTRAIT CORE PASS` 验证共享及角色渲染器选择、摄影棚参数与资源释放。`SCENE FIXTURE PASS` 验证 Unity 内的可见光、热成像、夜视、遮挡和相机隔离。设备状态接入、RenderStack 缩放输出及战局仍须实测。资源打包通过不代表装备、镜片与眼神全部接入。
 
 ```powershell
 $env:CB_GAME = 'D:\SPT-5.0.0'
+$env:CB_UNITY = 'V:\Unity3D\6000.5.7f1\Editor\Unity.exe'
 ./Build.ps1
 $archives = 'D:\Roles\Verified'
 ./SDK/Tools/TestRegistration5.ps1 -Archives $archives

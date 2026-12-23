@@ -216,7 +216,8 @@ static class Tests
             "Binding.GetBlendShapeFrameVertices", "LidMap.GetBlendShapeFrameVertices", "Cuff.AddBlendShapeFrame",
             "ActionGrounding.RaycastNonAlloc", "View.SetVectorArray", "PmxPlayer.set_uv",
             "Binding.set_bindposes", "LowerPose.set_bindposes", "ArmSkin.set_vertices",
-            "PlaneBuffer.CalculateFrustumPlanes", "PlaneBuffer.TestPlanesAABB"
+            "PlaneBuffer.CalculateFrustumPlanes", "PlaneBuffer.TestPlanesAABB",
+            "LightSet.SetGlobalVectorArray", "EF30Frame.SetGlobalVectorArray"
         };
         var seen = new HashSet<string>();
         foreach (var type in module.GetTypes())
@@ -269,6 +270,38 @@ static class Tests
 
     static void Lifecycle(string dir)
     {
+        var blob = new byte[] { 7, 6, 5, 4 };
+        var path = PortraitResources.BundleCache(dir, blob);
+        Check(PortraitResources.BundleCache(dir, blob) == path, "Core bundle cache reuse");
+        File.WriteAllBytes(path, new byte[blob.Length]);
+        Reject<InvalidDataException>(() => PortraitResources.BundleCache(dir, blob));
+        Check(File.ReadAllBytes(path).All(b => b == 0), "overwrote foreign Core bundle");
+        File.Delete(path);
+        Directory.Delete(Path.Combine(dir, "CharacterBridge"));
+        var settings = new BepInEx.Configuration.ConfigFile(Path.Combine(dir,"render.cfg"), false);
+        settings.SaveOnConfigSet = false;
+        var exposure = settings.Bind("预览摄影棚","预览曝光",1.19f);
+        exposure.Value = 1.31f;
+        using (var rendering = new PortraitConfiguration(settings))
+        {
+            Check(rendering.Refresh() && rendering.Style.rig.studioGain == 1.31f &&
+                rendering.Style.shadows == .31f && rendering.Style.distance && rendering.Style.lighting, "legacy lighting defaults");
+            exposure.Value = .85f;
+            Check(rendering.Style.rig.studioGain == 1.31f && rendering.Refresh() &&
+                rendering.Style.rig.studioGain == .85f, "deferred lighting change");
+            settings.Bind("渲染","角色自阴影",.31f).Value = .52f;
+            Check(rendering.Refresh() && rendering.Style.shadows == .52f, "shadow refresh");
+            Check(PortraitConfiguration.ColorValue("#102030") == 0x102030ff &&
+                  PortraitConfiguration.ColorValue("10ff22aa") == 0x10ff22aa &&
+                  !PortraitConfiguration.ColorValue("broken").HasValue, "legacy ink color");
+            long baseline = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10000; ++i) Check(!rendering.Refresh(), "unexpected style refresh");
+            Check(GC.GetAllocatedBytesForCurrentThread() == baseline, "steady style allocations");
+            rendering.Dispose();
+            exposure.Value = 1;
+            Check(!rendering.Refresh(), "detached configuration");
+        }
+        Console.WriteLine("PASS Core bundle cache, lighting and contour migration, 10000 steady refreshes 0 B");
         string old = Path.Combine(dir, "volcano.characterbridge.cfg");
         string current = Path.Combine(dir, BridgePlugin.Id + ".cfg");
         const string legacy = "[General]\nEnabled = false\n[Workshop]\nkeep = preserved\n";
