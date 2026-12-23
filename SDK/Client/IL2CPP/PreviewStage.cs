@@ -14,6 +14,9 @@ internal sealed class PreviewStage : IDisposable {
         void After(Camera camera);
     }
     internal Func<Rig, IEquipment> Fit;
+#if CB_IL2CPP
+    internal Func<SkinnedMeshRenderer, EFT.Player> PlayerOwner;
+#endif
     sealed class Host {
         internal SkinnedMeshRenderer skin;
         internal Mesh mesh;
@@ -63,6 +66,8 @@ internal sealed class PreviewStage : IDisposable {
     // null is a real, still assembling player view. false is a standalone
     // surface (including account cards) which must remain visible.
     readonly Func<SkinnedMeshRenderer, bool?> allowFull;
+    readonly Func<SkinnedMeshRenderer, bool> equipped;
+    internal bool World => equipped != null;
     readonly List<Host> assembling = new List<Host>();
     readonly List<SkinnedMeshRenderer> guarded = new List<SkinnedMeshRenderer>();
     Camera guardCamera;
@@ -91,7 +96,9 @@ internal sealed class PreviewStage : IDisposable {
 
     internal PreviewStage(Profile profile, AssetBundle pack, RigAssets assets, Material[] templates,
                           Shader shader, uint crc, EyeSettings eyes, GazeSettings gaze,
-                          Func<SkinnedMeshRenderer, bool?> allowFull, Action<OverviewMotion> tune, Action<string> log) {
+                          Func<SkinnedMeshRenderer, bool?> allowFull, Action<OverviewMotion> tune, Action<string> log,
+                          Func<SkinnedMeshRenderer, bool> equipped = null) {
+        this.equipped = equipped;
         this.profile = profile;
         this.pack = pack;
         this.assets = assets;
@@ -103,6 +110,7 @@ internal sealed class PreviewStage : IDisposable {
         this.allowFull = allowFull;
         pose = Pose;
         bodies = new BodyBindings(profile, assets.Prefab, Bind, e => log?.Invoke("Preview rig " + profile.id + ": " + e), Release);
+        bodies.RetainHidden = equipped;
         Effect = new Portrait(profile, shader);
         try {
             Effect.SetCompositeContract(crc);
@@ -130,7 +138,7 @@ internal sealed class PreviewStage : IDisposable {
             var entry = hosts[i];
             var skin = entry.skin;
             var mesh = skin ? skin.sharedMesh : null;
-            if (!mesh ||
+            if (!mesh || (World && !equipped(skin)) ||
                 (mesh != entry.mesh && Array.IndexOf(profile.selectors, mesh.name) < 0)) {
                 entry.Release();
                 Effect.Untrack(skin);
@@ -169,8 +177,8 @@ internal sealed class PreviewStage : IDisposable {
                 // The host supplies geometry/depth. _Region selects a slot on
                 // the verified avatar, including for a head with no torso.
                 Effect.Track(skin, templates);
-                Effect.SetPreview(skin, true);
-                entry.tint = PreviewHostTint.Attach(skin);
+                Effect.SetPreview(skin, !World);
+                if (!World) entry.tint = PreviewHostTint.Attach(skin);
                 entry.tracked = true;
             } catch (Exception error) {
                 Effect.Untrack(skin);
@@ -202,16 +210,19 @@ internal sealed class PreviewStage : IDisposable {
     }
 
     void Bind(Rig rig) {
-        rig.SetPreview(true);
+        rig.SetPreview(!World);
         PrepareMesh(rig);
         var actor = new Actor();
         actors.Add(rig, actor);
         actor.motion = new OverviewMotion(rig, pack, assets, Environment.TickCount);
         Effect.Track(rig.Skin, null);
-        Effect.SetPreview(rig.Skin, true);
+        Effect.SetPreview(rig.Skin, !World);
         actor.motion.Attach(Effect);
         tune?.Invoke(actor.motion);
         actor.optics = new OverviewOptics(rig, Effect, eyes, log, actor.motion.Performance);
+#if CB_IL2CPP
+        actor.optics.PlayerOwner = PlayerOwner;
+#endif
         actor.gaze = new OverviewGaze(rig, gaze, log);
         actor.equipment = Fit?.Invoke(rig);
         log?.Invoke($"Preview rig {profile.id} eyes={actor.optics.Active} film={EyeDriver.Filter != null} lids={actor.optics.Lids} pmx={actor.motion.Performance != null} secondary={actor.motion.Secondary?.Count ?? 0}");
@@ -320,7 +331,8 @@ internal sealed class PreviewStage : IDisposable {
 
     internal bool Collect(Camera camera) {
         if (disposed || !camera) return false;
-        if (!camera.targetTexture || (camera.cameraType != CameraType.Game && camera.cameraType != CameraType.Preview)) {
+        if (World ? camera.cameraType != CameraType.Game :
+            !camera.targetTexture || (camera.cameraType != CameraType.Game && camera.cameraType != CameraType.Preview)) {
             if (Effect.HasView(camera)) Effect.Detach(camera);
             return false;
         }
@@ -340,7 +352,9 @@ internal sealed class PreviewStage : IDisposable {
     }
 
     internal bool Draw(Camera camera, Portrait.Batch batch) {
-        if (!Effect.PrepareOverview(camera, batch)) {
+        bool accepted = World ? Effect.PrepareCamera(camera, 0, 0, batch, Portrait.Vision.Visible)
+                              : Effect.PrepareOverview(camera, batch);
+        if (!accepted) {
             if (Trace != null && rejected.Count < 16 && !rejected.Contains(camera)) {
                 foreach (var entry in hosts) {
                     if (!entry.active || (camera.cullingMask & (1 << entry.skin.gameObject.layer)) == 0) continue;
@@ -369,8 +383,11 @@ internal sealed class PreviewStage : IDisposable {
                 }
             }
         }
-        if (cameras.Add(camera))
-            log?.Invoke($"Portrait prepared {profile.id} camera={camera.name} path={camera.actualRenderingPath} size={camera.pixelWidth}x{camera.pixelHeight} target={camera.targetTexture.width}x{camera.targetTexture.height} samples={Effect.LastSamples} draws={Effect.LastDraws} hosts={Effect.LastHosts} rigs={actors.Count} mode={Effect.Status}");
+        if (cameras.Add(camera)) {
+            var rt = camera.targetTexture;
+            string target = rt ? $"{rt.width}x{rt.height}" : "backbuffer";
+            log?.Invoke($"Portrait prepared {profile.id} camera={camera.name} path={camera.actualRenderingPath} size={camera.pixelWidth}x{camera.pixelHeight} target={target} samples={Effect.LastSamples} draws={Effect.LastDraws} hosts={Effect.LastHosts} rigs={actors.Count} mode={Effect.Status} world={World}");
+        }
     }
 
     internal void After(Camera camera) {
@@ -385,7 +402,7 @@ internal sealed class PreviewStage : IDisposable {
         if (!Effect.ReadWork(camera, out var bytes, out var pixels) || pixels <= 0) return;
         finished.Add(camera);
         log?.Invoke($"Portrait post-render {profile.id} camera={camera.name} pixels={pixels} bufferBytes={bytes}");
-        if (Trace != null && (AcquireSample == null || AcquireSample())) Inspect(camera);
+        if (!World && Trace != null && (AcquireSample == null || AcquireSample())) Inspect(camera);
     }
 
     // Opt-in only. Read a small copy of our isolated color attachment, never

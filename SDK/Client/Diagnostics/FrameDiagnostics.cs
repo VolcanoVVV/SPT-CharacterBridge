@@ -46,7 +46,7 @@ internal sealed partial class WorkshopRuntime {
   frameWork.PrepareMs+=(Clock.GetTimestamp()-start)*1000d/Clock.Frequency;
   int count=0;
   foreach(var pack in overview.ActiveRoles){
-   var fx=pack.stage?.Effect;
+   var fx=pack.Current?.Effect;
    if(fx==null||fx.Targets==0||fx.LastDraws==0||fx.LastSamples<=0)continue;
    if(!fx.ReadWork(cam,out var bytes,out var pixels)){
     if(!fx.LastShared)continue;

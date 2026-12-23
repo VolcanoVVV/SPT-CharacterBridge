@@ -26,8 +26,7 @@ internal sealed partial class WorkshopRuntime {
   s.AppendLine(w.Weather?$"雾密度 {w.Fog:F4}   雨 {w.Rain:F2}   雪 {w.Snow:F2}   地面积雪 {(w.Season?w.Terrain.ToString("F2"):"未知")}   温度 {w.Temperature:F1} ℃":"当前无场景天气数据");
   int n=0;
   if(overview!=null)foreach(var pack in overview.ActiveRoles){
-   if(pack.stage==null)continue;
-   foreach(var pair in pack.stage.Snapshots()){
+   foreach(var pair in pack.Snapshots()){
    var r=pair.rig;
    if(!r.Showing)continue;
    if(++n>9){s.AppendLine("仅显示前九个可见实例");break;}

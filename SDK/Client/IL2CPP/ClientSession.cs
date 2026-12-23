@@ -80,7 +80,7 @@ internal sealed class ClientSession : IDisposable
         if (discovery != null)
         {
             bool show = preview.Value;
-            if (show && discovery.HasVerified) overview ??= new OverviewRuntime(discovery, log, rendering);
+            if (discovery.HasVerified) overview ??= new OverviewRuntime(discovery, log, rendering);
             overview?.Tick(show);
         }
         // The sampler is dormant between captures. Resource verification runs independently.

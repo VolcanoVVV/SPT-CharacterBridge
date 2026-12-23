@@ -14,6 +14,9 @@ internal sealed partial class OverviewRuntime : IDisposable
 {
     readonly Portrait.Batch batch = new();
     readonly PortraitPass pass = new();
+    readonly PlayerRoster players;
+    bool worldCamera, menusEnabled;
+    bool cameraWarning;
     readonly Action<Exception> fallback;
 
     void DisableSharing(Exception error)
@@ -30,6 +33,8 @@ internal sealed partial class OverviewRuntime : IDisposable
         {
             foreach (var role in roles.Values)
                 if (role.stage?.Actors > 0) return role.label;
+            foreach (var role in roles.Values)
+                if (role.world?.Actors > 0) return role.label;
             return null;
         }
     }
@@ -73,6 +78,7 @@ internal sealed partial class OverviewRuntime : IDisposable
     {
         this.discovery = discovery;
         fallback = DisableSharing;
+        players = new PlayerRoster((skin, changed) => Observe(skin, changed, true), log);
         this.log = log;
         this.rendering = rendering;
         string marker = Path.Combine(Path.GetDirectoryName(typeof(OverviewRuntime).Assembly.Location) ?? "", "PortraitTrace.enabled");
@@ -123,8 +129,11 @@ internal sealed partial class OverviewRuntime : IDisposable
         HookAssembly(typeof(EFT.UI.CameraImage), "CleanUp", nameof(ReleaseCamera));
         Camera.onPreRender += submitLenses;
         HookAssembly(typeof(EFT.PlayerBody), "SetSkin", nameof(BodyChanged));
-        HookAssembly(typeof(EFT.PlayerBody), "UpdatePlayerRenders", nameof(BodyChanged));
-        log("Portrait preview cameras active, skin notifications=" + notifications);
+        HookAssembly(typeof(EFT.PlayerBody), "UpdatePlayerRenders", nameof(ViewChanged));
+        HookAssembly(typeof(EFT.Player), "OnDead", nameof(PlayerEnded));
+        HookAssembly(typeof(EFT.PlayerBody), "Dispose", nameof(BodyEnded));
+        HookAssembly(typeof(EFT.GameWorld), "Dispose", nameof(WorldEnded));
+        log("Portrait cameras active, player roster enabled, skin notifications=" + notifications);
     }
 
     void HookAssembly(Type type, string name, string callback)
@@ -137,7 +146,37 @@ internal sealed partial class OverviewRuntime : IDisposable
         catch (Exception e) { log($"Preview notification {name} unavailable: {e.Message}"); }
     }
 
-    static void BodyChanged(EFT.PlayerBody __instance) => Enqueue(__instance);
+    // POV changes can be frequent. Active stages already monitor renderer flags.
+    static void ViewChanged(EFT.PlayerBody __instance)
+    {
+        var current = listener;
+        if (current == null || current.mainThread != Environment.CurrentManagedThreadId) return;
+        if (__instance && !current.players.Tracked(__instance)) Enqueue(__instance);
+    }
+
+    static void BodyChanged(EFT.PlayerBody __instance)
+    {
+        Enqueue(__instance);
+        BodyEnded(__instance);
+    }
+    static void PlayerEnded()
+    {
+        var current = listener;
+        if (current != null && current.mainThread == Environment.CurrentManagedThreadId)
+            current.players.Changed(null);
+    }
+    static void BodyEnded(EFT.PlayerBody __instance)
+    {
+        var current = listener;
+        if (current != null && current.mainThread == Environment.CurrentManagedThreadId)
+            current.players.Changed(__instance);
+    }
+    static void WorldEnded(EFT.GameWorld __instance)
+    {
+        var current = listener;
+        if (current != null && current.mainThread == Environment.CurrentManagedThreadId)
+            current.players.End(__instance);
+    }
     static void ViewReady(EFT.UI.PlayerModelView __instance) => Enqueue(__instance);
     static void Enqueue(Component component)
     {
@@ -183,9 +222,9 @@ internal sealed partial class OverviewRuntime : IDisposable
     }
 
     // Discovery does not depend on a screen name or a required torso.
-    private void Observe(SkinnedMeshRenderer skin, bool rebind)
+    private void Observe(SkinnedMeshRenderer skin, bool rebind, bool world = false)
     {
-        try { Consider(skin, rebind); }
+        try { Consider(skin, rebind, world); }
         catch (Exception error)
         {
             if (!reportedCandidateError) log("Preview renderer discovery: " + error);
@@ -193,7 +232,7 @@ internal sealed partial class OverviewRuntime : IDisposable
         }
     }
 
-    private void Consider(SkinnedMeshRenderer skin, bool rebind)
+    private void Consider(SkinnedMeshRenderer skin, bool rebind, bool world)
     {
         if (!skin || !skin.gameObject.activeInHierarchy) return;
         var mesh = skin.sharedMesh;
@@ -204,17 +243,19 @@ internal sealed partial class OverviewRuntime : IDisposable
             !(name.EndsWith("_head", StringComparison.Ordinal) || name.EndsWith("_top", StringComparison.Ordinal) ||
               name.EndsWith("_bottom", StringComparison.Ordinal))) return;
         string id = name[..split], key = CharacterAsset.Key(id);
-        if (!discovery.TryVerified(key, out var stamp) || skin.GetComponentInParent<EFT.Player>(true)) return;
+        if (!discovery.TryVerified(key, out var stamp)) return;
+        if (!world && (!menusEnabled || players.Owns(skin) || skin.GetComponentInParent<EFT.Player>(true))) return;
         if (!roles.TryGetValue(key, out var role))
         {
             if (!RoleDiscovery.StillCurrent(key, stamp)) return;
             roles.Add(key, role = new Role(this, key, id, stamp));
         }
-        if (role.file == stamp && (role.id == null || role.id == id)) role.Observe(skin, rebind);
+        if (role.file == stamp && (role.id == null || role.id == id)) role.Observe(skin, rebind, world);
     }
 
     private void Drain()
     {
+        if (!menusEnabled) { assembling.Clear(); pending.Clear(); return; }
         if (assembling.Count != 0)
         {
             foreach (var root in assembling)
@@ -234,6 +275,9 @@ internal sealed partial class OverviewRuntime : IDisposable
     private void Discover(Camera camera)
     {
         Drain();
+        // In a live world the roster and native view notifications already
+        // cover the relevant hierarchies. Never scan the raid for UI models.
+        if (players.InWorld) return;
         bool first = cameras.Add(camera);
         long now = Environment.TickCount64;
         if (scanFailed || (!first && now < nextScan) || lastScan == Time.frameCount) return;
@@ -272,13 +316,30 @@ internal sealed partial class OverviewRuntime : IDisposable
         return view.PlayerBody && skin.transform.IsChildOf(view.PlayerBody.transform);
     }
 
+    private bool MainCamera(Camera camera)
+    {
+        if (!players.InWorld || camera.cameraType != CameraType.Game) return false;
+        try
+        {
+            var main = EFT.CameraControl.CameraManager.Instance?.Camera;
+            return main ? camera == main : camera.name == "FPS Camera";
+        }
+        catch (Exception error)
+        {
+            if (!cameraWarning) log("Player camera unavailable: " + error.Message);
+            cameraWarning = true;
+            return false;
+        }
+    }
+
     private void Before(Camera camera)
     {
         if (!subscribed || scanning || !camera) return;
         scanning = true;
         try
         {
-            if (camera.targetTexture && (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.Preview))
+            worldCamera = MainCamera(camera);
+            if (!worldCamera && menusEnabled && camera.targetTexture && (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.Preview))
                 Discover(camera);
             rendering.Workshop?.BeforeCamera(camera);
             var workshop = rendering.Workshop;
@@ -300,14 +361,20 @@ internal sealed partial class OverviewRuntime : IDisposable
         rendering.Workshop?.AfterCamera(camera);
         foreach (var role in roles.Values)
         {
-            try { role.stage?.After(camera); }
+            try { role.After(camera); }
             catch (Exception error) { role.Fault(camera, error); }
         }
     }
 
     internal void Tick(bool enabled)
     {
-        if (!enabled || !discovery.HasVerified)
+        if (menusEnabled != enabled)
+        {
+            if (subscribed) Dispose();
+            menusEnabled = enabled;
+            faulted = false;
+        }
+        if (!discovery.HasVerified)
         {
             if (subscribed) Dispose();
             faulted = false;
@@ -327,6 +394,7 @@ internal sealed partial class OverviewRuntime : IDisposable
     {
         if (!subscribed) Start();
         RestoreLenses();
+        players.Tick();
         Drain();
         if (rendering.Workshop?.Opened == true) DiscoverControls();
         styleDirty = rendering.Refresh();
@@ -395,6 +463,8 @@ internal sealed partial class OverviewRuntime : IDisposable
             hooks = null;
         }
         DisposeLenses();
+        players.Clear();
+        cameraWarning = worldCamera = false;
         batch.Reset();
         rendering.SharingFailed = false;
         foreach (var role in roles.Values)
@@ -423,6 +493,19 @@ internal sealed partial class OverviewRuntime : IDisposable
         private AssetBundle bundle;
         private PortraitRoleSettings settings;
         internal PreviewStage stage;
+        internal PreviewStage world;
+        internal PreviewStage Current => owner.worldCamera ? world : stage;
+        private Profile profile;
+        private RigAssets assets;
+        private Material[] templates;
+        private Shader shader;
+        private int reportedActors = -1;
+        private int reportedHosts = -1;
+        internal IEnumerable<(Rig rig, SecondaryMotion secondary)> Snapshots()
+        {
+            if (stage != null) foreach (var actor in stage.Snapshots()) yield return actor;
+            if (world != null) foreach (var actor in world.Snapshots()) yield return actor;
+        }
         private Exception failure;
         private long lastUse = Environment.TickCount64;
         private bool failed;
@@ -436,11 +519,11 @@ internal sealed partial class OverviewRuntime : IDisposable
             request = AssetBundle.LoadFromFileAsync(file.Path) ?? throw new IOException("Cannot load " + key);
         }
 
-        internal void Observe(SkinnedMeshRenderer skin, bool rebind)
+        internal void Observe(SkinnedMeshRenderer skin, bool rebind, bool player)
         {
             if (failed) return;
-            if (stage == null) waiting.Add(skin);
-            else stage.Observe(skin, rebind);
+            if (settings == null) waiting.Add(skin);
+            else GetStage(player).Observe(skin, rebind);
         }
 
         private void Bind()
@@ -448,7 +531,7 @@ internal sealed partial class OverviewRuntime : IDisposable
             bundle = request.assetBundle;
             request = null;
             if (!bundle || !RoleDiscovery.StillCurrent(key, file)) throw new InvalidDataException("Stale preview " + key);
-            var profile = CharacterAsset.ReadDisplay(bundle, key, out var assets);
+            profile = CharacterAsset.ReadDisplay(bundle, key, out assets);
             if (CharacterAsset.Key(profile.id) != key) throw new InvalidDataException("Mismatched role key");
             id ??= profile.id;
             label = profile.art.role?.label ?? id;
@@ -456,7 +539,7 @@ internal sealed partial class OverviewRuntime : IDisposable
             // ResolveDisplay validates the material contract, binds PMX and
             // computes EyeLayout. A catalog-only load still needs all three.
             owner.resources.LoadEyes(owner.log);
-            var shader = CharacterAsset.ResolveDisplay(profile, bundle, owner.resources.Renderer(assets.Addresses), assets);
+            shader = CharacterAsset.ResolveDisplay(profile, bundle, owner.resources.Renderer(assets.Addresses), assets);
             owner.rendering.Workshop?.CompatibilityRecord(key, profile.package, null);
             if (waiting.Count == 0)
             {
@@ -464,42 +547,65 @@ internal sealed partial class OverviewRuntime : IDisposable
                 owner.inspected[key] = file;
                 return;
             }
-            Material[] templates = assets.Avatar.sharedMaterials;
+            templates = assets.Avatar.sharedMaterials;
             owner.Activate();
             settings = owner.rendering.BindRole(profile, templates, assets.Avatar.sharedMesh);
             owner.inspected[key] = file;
-            stage = new PreviewStage(profile, bundle, assets, templates, shader, file.Crc, settings.Eyes,
-                owner.rendering.Gaze, owner.AllowRig, settings.ApplyMotion, owner.Report);
-            if (owner.diagnostic)
+            foreach (var skin in waiting)
             {
-                stage.Trace = owner.Report;
-                stage.AcquireSample = owner.AcquireSample;
+                if (!skin) continue;
+                bool player = owner.players.Owns(skin);
+                if (!player && (!owner.menusEnabled || skin.GetComponentInParent<EFT.Player>(true))) continue;
+                GetStage(player).Observe(skin);
             }
-            stage.Resize(settings.Size);
-            if (owner.rendering.Workshop is { } workshop)
-            {
-                var effect = stage.Effect;
-                stage.Fit = rig => workshop.Fit(rig, effect, templates);
-            }
-            Apply();
-            foreach (var skin in waiting) stage.Observe(skin);
             waiting.Clear();
-            owner.log("Portrait preview ready " + key);
         }
 
-        private void Apply()
+        // One bundle lease, separate mutable camera buffers, bindings and poses.
+        private PreviewStage GetStage(bool player)
         {
-            owner.rendering.Style.Apply(stage.Effect);
-            settings.Apply(stage.Effect);
-            stage.Retune();
+            var existing = player ? world : stage;
+            if (existing != null) return existing;
+            var next = new PreviewStage(profile, bundle, assets, templates, shader, file.Crc, settings.Eyes,
+                owner.rendering.Gaze, player ? owner.players.Ready : owner.AllowRig, settings.ApplyMotion, owner.Report,
+                player ? owner.players.Owns : null);
+            try
+            {
+                if (player) next.PlayerOwner = owner.players.Actor;
+                if (!player && owner.diagnostic)
+                {
+                    next.Trace = owner.Report;
+                    next.AcquireSample = owner.AcquireSample;
+                }
+                next.Resize(settings.Size);
+                if (!player && owner.rendering.Workshop is { } workshop)
+                {
+                    var effect = next.Effect;
+                    next.Fit = rig => workshop.Fit(rig, effect, templates);
+                }
+                Apply(next);
+                if (player) world = next;
+                else stage = next;
+                owner.log((player ? "Portrait player ready " : "Portrait preview ready ") + key);
+                return next;
+            }
+            catch { next.Dispose(); throw; }
+        }
+
+        private void Apply(PreviewStage target)
+        {
+            if (target == null) return;
+            owner.rendering.Style.Apply(target.Effect);
+            settings.Apply(target.Effect);
+            target.Retune();
         }
 
         public bool Collect(Camera camera)
         {
             if (failed || failure != null) return false;
-            if (stage == null)
+            if (settings == null)
             {
-                if (!camera.targetTexture || (camera.cameraType != CameraType.Game && camera.cameraType != CameraType.Preview)) return false;
+                if (owner.worldCamera || !camera.targetTexture || (camera.cameraType != CameraType.Game && camera.cameraType != CameraType.Preview)) return false;
                 // A one-shot icon has no second callback. Only finish a cold
                 // request here if this camera can actually see a waiting part.
                 bool candidate = false;
@@ -509,17 +615,25 @@ internal sealed partial class OverviewRuntime : IDisposable
                 if (!candidate) return false;
                 Bind();
             }
-            return stage.Collect(camera);
+            var other = owner.worldCamera ? stage : world;
+            if (other != null && other.Effect.HasView(camera)) other.Effect.Detach(camera);
+            return Current?.Collect(camera) == true;
         }
 
-        public bool Draw(Camera camera, Portrait.Batch group) => stage.Draw(camera, group);
-        public void Detach(Camera camera) => stage.Effect.Detach(camera);
-        public void Finish(Camera camera) => stage.Finish(camera);
+        public bool Draw(Camera camera, Portrait.Batch group) => Current.Draw(camera, group);
+        public void Detach(Camera camera) => Current.Effect.Detach(camera);
+        public void Finish(Camera camera) => Current.Finish(camera);
+
+        internal void After(Camera camera)
+        {
+            stage?.After(camera);
+            world?.After(camera);
+        }
 
         public void Fault(Camera camera, Exception error)
         {
             failure ??= error;
-            try { stage?.Effect.Detach(camera); } catch (Exception cleanup) { owner.log(cleanup.Message); }
+            try { stage?.Effect.Detach(camera); world?.Effect.Detach(camera); } catch (Exception cleanup) { owner.log(cleanup.Message); }
         }
 
         internal bool Tick()
@@ -528,25 +642,44 @@ internal sealed partial class OverviewRuntime : IDisposable
             try
             {
                 if (failure != null) throw new InvalidOperationException("Camera callback", failure);
-                if (stage == null)
+                if (settings == null)
                 {
                     if (!request.isDone) return true;
                     waiting.RemoveWhere(static s => !s || !s.gameObject.activeInHierarchy);
                     if (waiting.Count == 0 && id != null) return false;
                     Bind();
-                    if (stage == null) return false;
+                    if (settings == null) return false;
                 }
-                stage.Restore();
+                stage?.Restore();
+                world?.Restore();
                 var workshop = owner.rendering.Workshop;
                 bool editing = workshop?.Editing(label) == true;
                 if (editing != settings.Editing || owner.styleDirty)
                 {
                     settings.Editing = editing;
-                    Apply();
+                    Apply(stage);
+                    Apply(world);
                 }
-                if (workshop?.Dragging != true) stage.Resize(settings.Size);
-                stage.Tick(Time.unscaledDeltaTime);
-                if (stage.Hosts != 0) lastUse = Environment.TickCount64;
+                if (workshop?.Dragging != true)
+                {
+                    stage?.Resize(settings.Size);
+                    world?.Resize(settings.Size);
+                }
+                stage?.Tick(Time.unscaledDeltaTime);
+                world?.Tick(Time.deltaTime);
+                if (world != null && (reportedActors != world.Actors || reportedHosts != world.Hosts))
+                {
+                    reportedActors = world.Actors;
+                    reportedHosts = world.Hosts;
+                    owner.log($"Player bindings {label} hosts={reportedHosts} rigs={reportedActors}");
+                }
+                if (world?.Hosts == 0)
+                {
+                    world.Dispose();
+                    world = null;
+                    owner.log("Portrait player released " + key);
+                }
+                if (stage?.Hosts > 0 || world != null) lastUse = Environment.TickCount64;
                 return Environment.TickCount64 - lastUse < 5000;
             }
             catch (Exception error)
@@ -565,7 +698,9 @@ internal sealed partial class OverviewRuntime : IDisposable
             var previous = stage;
             stage = null;
             waiting.Clear();
-            try { previous?.Dispose(); }
+            var gameplay = world;
+            world = null;
+            try { try { previous?.Dispose(); } finally { gameplay?.Dispose(); } }
             finally
             {
                 var pending = request;

@@ -43,7 +43,7 @@ internal sealed class OverviewGaze : IDisposable {
         if (!Ready) return;
         try {
             gaze.recoil?.Step(dt, settings.rebound);
-            selected = CameraGaze.Selected(settings.enabled, settings.all, true, false, settings.idle, false, true, false);
+            selected = CameraGaze.Selected(settings.enabled, settings.all, rig.Preview, false, settings.idle, false, true, false);
             if (!selected) { target.Reset(); return; }
             delta = dt;
             micro = keepMicro;

@@ -11,6 +11,7 @@
     <Compile Include="../NativeRig/ProbeJournal.cs" Link="ProbeJournal.cs" />
     <Compile Include="../NativeRig/ProbeBatch.cs" Link="ProbeBatch.cs" />
     <ProjectReference Include="../../Client/CharacterBridge.csproj" />
+    <Reference Include="$(Interop)/PlayerEnums.dll" Private="false" />
     <Reference Include="$(LoaderCore)/Mono.Cecil.dll;$(LoaderCore)/SemanticVersioning.dll" Private="false" />
   </ItemGroup>
 </Project>

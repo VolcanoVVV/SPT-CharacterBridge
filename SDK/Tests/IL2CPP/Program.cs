@@ -535,6 +535,12 @@ static class Tests
         Expect(typeof(EFT.PlayerBody.SlotView), "DestroyCurrentModel");
         Expect(typeof(EFT.PlayerBody.SlotView), "CreateAndParent", typeof(EFT.PlayerBody), typeof(UnityEngine.GameObject));
         Expect(typeof(EFT.UI.PlayerModelView), "OnLoadingCompleted");
+        Expect(typeof(EFT.PlayerBody), "Dispose");
+        Expect(typeof(EFT.PlayerBody), "UpdatePlayerRenders", typeof(EFT.EPointOfView), typeof(EFT.EPlayerSide));
+        Expect(typeof(EFT.Player), "OnDead", typeof(EFT.EDamageType));
+        Expect(typeof(EFT.GameWorld), "Dispose");
+        Expect(typeof(EFT.GameWorld), "get_AllAlivePlayersList");
+        Expect(typeof(EFT.CameraControl.ICameraManager), "get_Camera");
         Expect(typeof(EFT.InputSystem.InputManager), "Update");
         Expect(typeof(EFT.InputSystem.InputPreset), "UpdateInput",
             typeof(Il2CppSystem.Collections.Generic.List<EFT.InputSystem.ECommand>),

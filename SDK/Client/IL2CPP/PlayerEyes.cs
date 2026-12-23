@@ -9,6 +9,7 @@ namespace CharacterBridge;
 internal sealed class PlayerEyes : IDisposable
 {
     readonly Player player;
+    internal Player Player => player;
     readonly Action<string> report;
     IHealthController owner;
     readonly Action<EBodyPart,float,EFT.Ballistics.DamageInfo> onHit;

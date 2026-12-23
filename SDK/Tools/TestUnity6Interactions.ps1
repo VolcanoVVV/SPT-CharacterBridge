@@ -152,6 +152,7 @@ try {
                     "PORTRAIT CORE PASS $id"
                     "PREVIEW SURFACES PASS $id"
                     "PORTRAIT RECOVERY PASS $id differences=0"
+                    "PLAYER LIFECYCLE PASS $id"
                     "WORKSHOP RESIZE PASS $id"
                     "WORKSHOP FIT PASS $id"
                     "WORKSHOP FIRST CAMERA PASS $id"

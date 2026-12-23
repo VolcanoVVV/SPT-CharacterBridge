@@ -11,6 +11,7 @@ internal sealed class OverviewOptics : IDisposable {
     EyeDriver driver;
     internal EyeResponse Response => driver?.state;
 #if CB_IL2CPP
+    internal Func<SkinnedMeshRenderer, EFT.Player> PlayerOwner;
     PlayerEyes live;
 #endif
     EyeLight light;
@@ -37,7 +38,11 @@ internal sealed class OverviewOptics : IDisposable {
         input.preview = rig.Preview;
 #if CB_IL2CPP
         if (!input.preview && driver != null && driver.Enabled) {
-            live ??= new PlayerEyes(rig.Anchor.GetComponentInParent<EFT.Player>(true), report);
+            var player = PlayerOwner?.Invoke(rig.Drivers[0]);
+            if (live == null || live.Player != player) {
+                live?.Dispose();
+                live = new PlayerEyes(player, report);
+            }
             input = live.Read();
         } else if (live != null) {
             live.Dispose();

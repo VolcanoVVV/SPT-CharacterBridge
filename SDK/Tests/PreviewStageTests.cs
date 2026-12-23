@@ -444,6 +444,45 @@ internal static class PreviewStageTests {
             }
             stage.Dispose();
             Require(camera.commandBufferCount == 0, "Leaked preview buffers");
+            var equipped = new HashSet<SkinnedMeshRenderer>(parts);
+            using (var scene = new PreviewStage(p, pack, assets, assets.Avatar.sharedMaterials, shader, 0,
+                new EyeSettings(), new GazeSettings(), s => equipped.Contains(s), null, Debug.Log, equipped.Contains)) {
+                style.Apply(scene.Effect);
+                foreach (var part in parts) scene.Observe(part);
+                scene.Tick(1f / 60);
+                Require(scene.World && scene.Actors == 1 && !scene.Snapshots().Single().rig.Preview,
+                    "World character incorrectly marked as preview");
+                Require(scene.Prepare(camera), "World capture rejected: " + scene.Effect.Status);
+                var livePixels = Read("WorldPortrait");
+                scene.After(camera);
+                Require(scene.Effect.LastDraws == 1 && scene.Effect.LastHosts == 0 &&
+                    livePixels.Any(x => !x.Equals(livePixels[0])), "No isolated world character");
+                var firstRig = scene.Snapshots().Single().rig;
+                // POV and distance changes must not destroy the rig during temporary hiding.
+                foreach (var part in parts) part.enabled = false;
+                scene.Restore();
+                scene.Tick(1f / 60);
+                Require(!firstRig.Showing && parts.All(s => !s.forceRenderingOff), "Hidden POV leaked override");
+                foreach (var part in parts) part.enabled = true;
+                scene.Restore();
+                scene.Tick(1f / 60);
+                Require(scene.Actors == 1 && scene.Snapshots().Single().rig == firstRig && firstRig.Showing, "Lost body on POV restore");
+                equipped.Remove(head);
+                scene.Restore();
+                scene.Tick(1f / 60);
+                Require(scene.Actors == 0 && parts.All(s => !s.forceRenderingOff), "Unequip retained scene owner");
+                equipped.Add(head);
+                scene.Observe(head, true);
+                scene.Tick(1f / 60);
+                Require(scene.Actors == 1, "Failed to re-equip");
+                equipped.Clear();
+                scene.Restore();
+                scene.Tick(1f / 60);
+                Require(scene.Actors == 0 && scene.Hosts == 0 && parts.All(s => !s.forceRenderingOff),
+                    "Released player retained a renderer");
+            }
+            Require(camera.commandBufferCount == 0, "Leaked world buffers");
+            Debug.Log($"PLAYER LIFECYCLE PASS {p.id} draw/hide/return/change/release");
             for (int i = 0; i < parts.Count; ++i)
                 Require(parts[i].sharedMaterials.SequenceEqual(materials[i]), "Changed host materials");
         } finally {

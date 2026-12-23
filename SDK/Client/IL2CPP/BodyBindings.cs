@@ -27,6 +27,9 @@ internal sealed class BodyBindings : IDisposable {
         matcher = new Matcher(profile);
     }
 
+    // A verified player can retain equipped drivers across first/third-person switches.
+    // Preview entries still require visible drivers and never bypass an external override.
+    internal Func<SkinnedMeshRenderer, bool> RetainHidden;
     internal int Count => live.Count;
     internal float Size { get; set; } = 1f;
     internal Rig this[int i] => live[i];
@@ -45,7 +48,7 @@ internal sealed class BodyBindings : IDisposable {
                 if (rig.Showing)
                     foreach (var driver in rig.Drivers)
                         if (driver) owned.Add(driver);
-            wanted.AddRange(matcher.Groups(visible, null, owned));
+            wanted.AddRange(matcher.Groups(visible, RetainHidden, owned));
 
             // Release obsolete groups first. A replacement can share two of three drivers.
             for (int i = live.Count - 1; i >= 0; i--) {
@@ -60,7 +63,7 @@ internal sealed class BodyBindings : IDisposable {
             foreach (var group in wanted) {
                 Rig candidate = null;
                 try {
-                    candidate = new Rig(profile, prefab, group, Size);
+                    candidate = new Rig(profile, prefab, group, Size) { RetainHidden = RetainHidden };
                     prepare?.Invoke(candidate);
                     candidate.Show();
                     live.Add(candidate);
