@@ -10,6 +10,8 @@
   <Import Project="../../RuntimeItems.props" />
   <ItemGroup>
     <Reference Include="$(Interop)/Sirenix.Serialization.dll" Private="false" />
+    <Compile Include="../../Client/IL2CPP/OverviewRig.cs" Link="Client/OverviewRig.cs" />
+    <Compile Include="../../Client/IL2CPP/OverviewView.cs" Link="Client/OverviewView.cs" />
     <!-- Link the same solver sources, with private extension state. Never register a second bridge. -->
     <Compile Include="../../API/*.cs" Link="API/%(Filename)%(Extension)" />
     <Compile Include="../../Client/IL2CPP/BlendShapeBuffers.cs;../../Client/IL2CPP/BodyBindings.cs;../../Client/GearPass.cs" Link="Client/%(Filename)%(Extension)" />

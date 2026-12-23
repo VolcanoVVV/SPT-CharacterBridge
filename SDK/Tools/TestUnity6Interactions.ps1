@@ -22,6 +22,7 @@ $inputs = @{
     'Tests/MeleeGripTests.cs'='Unity/Assets/MeleeGripTests.cs'
     'Tests/PreviewHeldTests.cs'='Unity/Assets/PreviewHeldTests.cs'
     'Client/IL2CPP/BodyBindings.cs'='Unity/Assets/BodyBindings.cs'
+    'Client/IL2CPP/OverviewRig.cs'='Unity/Assets/OverviewRig.cs'
     'Client/IL2CPP/HandBindings.cs'='Unity/Assets/HandBindings.cs'
     'Client/GearVisibility.cs'='Unity/Assets/GearVisibility.cs'
     'Tests/GearVisibilityTests.cs'='Unity/Assets/GearVisibilityTests.cs'
@@ -77,6 +78,7 @@ try {
                     "ROSTER PASS $id"
                     "BINDINGS PASS $id"
                     "BODY PROBE PASS $id frames=31"
+                    "OVERVIEW PASS $id updates=120 bytes=0"
                     "HAND BINDINGS PASS $id updates=120 bytes=0"
                     "MATERIAL CHANNELS PASS $id controls="
                     "ALLOC $id 120 updates=0"

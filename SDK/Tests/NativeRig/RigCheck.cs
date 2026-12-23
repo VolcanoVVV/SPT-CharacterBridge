@@ -77,18 +77,16 @@ internal sealed class MenuCheck : IDisposable
         {
             long now = Environment.TickCount64;
             if (!overview && gate.SearchDue(now))
-                overview = Object.FindFirstObjectByType(Il2CppType.Of<EFT.UI.OverallScreen>())?.Cast<EFT.UI.OverallScreen>();
+                overview = OverviewView.Find();
             if (overview && !overview.gameObject.activeInHierarchy) overview = null;
-            var window = overview ? overview.PlayerModelWithStatsWindow : null;
-            var current = window ? window._playerModelView : null;
-            var actor = current && current.gameObject.activeInHierarchy && current.LoadingComplete ? current.PlayerBody : null;
+            var current = OverviewView.Read(overview, out var actor);
             if (current != preview || actor != body)
             {
                 gate.Observe(now, false);
                 preview = current;
                 body = actor;
             }
-            bool visible = body && body.gameObject.activeInHierarchy;
+            bool visible = body;
             switch (gate.Observe(now, visible))
             {
                 case MenuGate.State.TimedOut:

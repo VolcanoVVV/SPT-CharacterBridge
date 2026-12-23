@@ -33,7 +33,7 @@ public sealed class BridgePlugin : BasePlugin
             session = new ClientSession(Config, bundleCount, message => Log.LogInfo(message), End, discovery);
             API.Workshop.Report = message => Log.LogWarning(message);
             detach = attach(session) ?? throw new InvalidOperationException("Missing driver cleanup.");
-            Log.LogInfo($"CharacterBridge {BridgeRelease.Version} IL2CPP P2 loaded. Manifest checks only, no character replacement.");
+            Log.LogInfo($"CharacterBridge {BridgeRelease.Version} IL2CPP loaded. P4 overview binding is opt-in.");
         }
         catch
         {

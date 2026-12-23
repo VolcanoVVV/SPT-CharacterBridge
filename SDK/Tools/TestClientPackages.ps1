@@ -22,9 +22,9 @@ if($WithFika){
     if($WithDance){$expected.DanceFika=@("$dance/CharacterBridge.Dance.Fika.dll")}
 }
 if ($Foundation) {
-    if ($WithDance -or $WithFika) { throw 'Unexpected P2 add-on' }
-    $expected = @{'IL2CPP-P2' = @("$core/CharacterBridge.dll","$core/CharacterBridge.API.dll")}
-    if (!$CoreOnly) { $expected['IL2CPP-P2'] += 'SPT_Runtime/user/mods/CharacterBridge.Server/CharacterBridge.Server.dll' }
+    if ($WithDance -or $WithFika) { throw 'Unexpected P4 preview add-on' }
+    $expected = @{'IL2CPP-P4-Preview' = @("$core/CharacterBridge.dll","$core/CharacterBridge.API.dll")}
+    if (!$CoreOnly) { $expected['IL2CPP-P4-Preview'] += 'SPT_Runtime/user/mods/CharacterBridge.Server/CharacterBridge.Server.dll' }
 }
 if(@(Get-ChildItem -LiteralPath $Directory -File -Filter '*.zip').Count -ne $expected.Count){throw 'Unexpected package count'}
 foreach($name in $expected.Keys){
@@ -67,6 +67,10 @@ foreach($name in $expected.Keys){
                         throw "Archive differs from tested assembly $entry"
                     }
                     if ($entry.Name -eq 'CharacterBridge.dll') {
+                        foreach ($type in 'OverviewRuntime','OverviewRig','OverviewView','OverviewSlot','BodyBindings') {
+                            if ($type -notin $types) { throw "Missing preview type $type" }
+                        }
+                        if ('RigCheck' -in $types -or 'MenuDriver' -in $types) { throw 'Isolated probe in client' }
                         foreach ($ref in 'BepInEx.Core','BepInEx.Unity.IL2CPP','CharacterBridge.API','SPTushonka.Custom') {
                             if ($ref -notin $refs) { throw "Missing IL2CPP reference $ref" }
                         }

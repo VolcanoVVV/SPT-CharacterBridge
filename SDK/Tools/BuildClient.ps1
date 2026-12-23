@@ -15,14 +15,14 @@ $sdk = Split-Path -Parent $PSScriptRoot
 & (Join-Path $PSScriptRoot 'CheckVersion.ps1')
 $version = (Get-Content -LiteralPath "$sdk/VERSION" -Raw).Trim()
 if ($WithDance -or $WithRoles -or $FikaDll) {
-    throw 'P2 supports registration and discovery. Dance, role extensions and Fika are not ported yet.'
+    throw 'The P4 preview build does not yet include Dance, role extensions or Fika.'
 }
 if (!$GameDir -or !(Test-Path -LiteralPath $GameDir -PathType Container)) {
     throw 'Pass -GameDir or set CB_GAME to the SPT 5.0.0 game root.'
 }
 $GameDir = (Resolve-Path -LiteralPath $GameDir).Path
 
-# P2 is independent of the editor and cannot reuse bundles from a previous Core build.
+# The preview uses embedded role renderers. Never reuse old Core bundles.
 $required = [ordered]@{
     'EscapeFromTarkov.exe' = '^1\.3\.5\.48982$'
     'UnityPlayer.dll' = '^6000\.5\.7f1(?: |$)'
@@ -46,8 +46,8 @@ if ($LASTEXITCODE) { throw 'IL2CPP compilation failed' }
 & dotnet "$test/bin/Release/net10.0/ClientLifecycleTests.dll" $GameDir
 if ($LASTEXITCODE) { throw 'IL2CPP lifecycle checks failed' }
 
-$run = Join-Path $sdk ("Build/Packages/{0}-P2-{1}" -f $version,[guid]::NewGuid().ToString('N'))
-$stage = Join-Path $run 'P2'
+$run = Join-Path $sdk ("Build/Packages/{0}-P4-Preview-{1}" -f $version,[guid]::NewGuid().ToString('N'))
+$stage = Join-Path $run 'P4-Preview'
 $plugins = 'BepInEx/plugins/CharacterBridge'
 $bin = "$test/bin/Release/net10.0"
 [void][IO.Directory]::CreateDirectory("$stage/$plugins")
@@ -64,9 +64,9 @@ if (!$CoreOnly) {
     Copy-Item -LiteralPath "$sdk/SharedServer/bin/Release/net10.0/CharacterBridge.Server.dll" -Destination $mod
 }
 Copy-CbNotices $stage
-$zip = Join-Path $run "Volcano-CharacterBridge-IL2CPP-P2-$version.zip"
+$zip = Join-Path $run "Volcano-CharacterBridge-IL2CPP-P4-Preview-$version.zip"
 [IO.Compression.ZipFile]::CreateFromDirectory($stage,$zip)
 & "$PSScriptRoot/TestClientPackages.ps1" -Directory $run -GameDir $GameDir -Foundation -CoreOnly:$CoreOnly
 $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
 [IO.File]::WriteAllText("$run/SHA256.txt", "$hash  $([IO.Path]::GetFileName($zip))`n")
-Write-Host "P2 registration and discovery | $zip | SHA256 $hash"
+Write-Host "P4 opt-in overview preview | $zip | SHA256 $hash"

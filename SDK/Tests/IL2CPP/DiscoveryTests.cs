@@ -30,6 +30,7 @@ static class DiscoveryTests
         using (var output = new FileStream(cache, FileMode.CreateNew, FileAccess.Write))
             output.Write("test invalid cached file"u8);
         var corrupt = RoleDiscovery.Scan(found, default);
+        Check(!RoleDiscovery.StillCurrent(key1, found[key1].File), "cache change during async load");
         Check(corrupt[key1].Problem == "CRC mismatch", "corrupt download");
         File.Copy(found[key1].File.Path, cache, true);
         var fixedCache = RoleDiscovery.Scan(corrupt, default);
@@ -57,7 +58,16 @@ static class DiscoveryTests
             Thread.Sleep(5);
         }
         Check(messages.Count == expected && messages.All(x => x.StartsWith("Verified ")), "worker lifecycle");
+        Check(discovery.HasVerified && discovery.TryVerified(key1, out var verified) && verified == found[key1].File &&
+              RoleDiscovery.StillCurrent(key1, verified) &&
+              !RoleDiscovery.StillCurrent(key1, verified with { Crc = verified.Crc ^ 1 }) &&
+              !RoleDiscovery.StillCurrent(key1, verified with { Length = verified.Length + 1 }) &&
+              !RoleDiscovery.StillCurrent(key1, verified with { WriteTicks = verified.WriteTicks - 1 }),
+              "verified load source");
+        BundleManager.Bundles.TryRemove(key1, out _);
+        Check(!RoleDiscovery.StillCurrent(key1, found[key1].File), "manifest removal during async load");
         discovery.Suspend();
+        Check(!discovery.HasVerified && !discovery.TryVerified(key1, out _), "verified snapshot survived suspend");
         Console.WriteLine("PASS SPTushonka manifest, cache recovery, isolation, cancellation and restart");
     }
 }

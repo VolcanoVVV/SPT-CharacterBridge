@@ -50,6 +50,17 @@ static class Tests
         throw new Exception($"Expected {typeof(T).Name}");
     }
 
+    // Keep on-stack replacement of the benchmark loop out of the 0-byte assertion.
+    // The production MenuGate itself runs with the default JIT settings.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+    private static bool ObserveMenu(MenuGate menu, int start)
+    {
+        bool stable = true;
+        for (int frame = 0; frame < 10000; frame++)
+            stable &= menu.Observe(start + frame, true) == MenuGate.State.Running;
+        return stable;
+    }
+
     internal static void Run(string core, string fixture)
     {
         var menu = new MenuGate(100);
@@ -63,10 +74,12 @@ static class Tests
               menu.Observe(2200, false) == MenuGate.State.Waiting &&
               menu.Observe(3000, true) == MenuGate.State.Waiting &&
               menu.Observe(3500, true) == MenuGate.State.Running, "menu loss and recovery");
+        Check(ObserveMenu(menu, 3501), "menu warmup");
         long initialBytes = GC.GetAllocatedBytesForCurrentThread();
-        for (int frame = 0; frame < 10000; frame++)
-            Check(menu.Observe(3501 + frame, true) == MenuGate.State.Running, "menu stability");
-        Check(GC.GetAllocatedBytesForCurrentThread() == initialBytes, "menu gate allocated");
+        bool stable = ObserveMenu(menu, 13501);
+        long menuBytes = GC.GetAllocatedBytesForCurrentThread() - initialBytes;
+        Check(stable, "menu stability");
+        Check(menuBytes == 0, $"menu gate allocated {menuBytes} bytes");
         Check(menu.Observe(300100, true) == MenuGate.State.TimedOut &&
               new MenuGate(100).Observe(300100, false) == MenuGate.State.TimedOut, "menu deadline");
         Console.WriteLine("PASS menu entry, pause, resume, timeout, 10000 steady observations 0 B");
@@ -78,6 +91,7 @@ static class Tests
         Discover(core);
         CheckJournal(dir.FullName);
         CheckBatch();
+        OverviewTests.Run();
         HandSettings();
         RigMetadataTests.Run();
         Lifecycle(dir.FullName);
@@ -204,6 +218,8 @@ static class Tests
         foreach (var call in method.Body.Instructions)
         {
             if (call.Operand is not MethodReference target) continue;
+            Check(target.DeclaringType.FullName != "UnityEngine.AssetBundle" || target.Name != "Contains",
+                "unreliable optional bundle lookup in " + method.FullName);
             Check(!(target.DeclaringType.FullName == "UnityEngine.Shader" && target.Name == "GetPropertyType") &&
                   !(target.DeclaringType.FullName == "UnityEngine.Material" && target.Name == "HasVector"),
                 "unsupported shader introspection in " + method.FullName);

@@ -28,6 +28,26 @@ internal sealed class RoleDiscovery
 
     internal RoleDiscovery(Action<string> log) => this.log = log;
 
+    internal bool HasVerified { get; private set; }
+
+    internal bool TryVerified(string key, out FileStamp file)
+    {
+        file = default;
+        if (!HasVerified || !known.TryGetValue(key, out var row) || !row.Ready) return false;
+        file = row.File;
+        return true;
+    }
+
+    // Recheck the live manifest and the resolved file on both sides of async loading.
+    // The manifest CRC covers the raw file and cannot be passed to Unity as a bundle CRC.
+    internal static bool StillCurrent(string key, FileStamp expected)
+    {
+        if (!SptContent.Index.TryGet(key, out var row) || row.Crc != expected.Crc) return false;
+        var file = new FileInfo(row.Path());
+        return file.FullName == expected.Path && file.Exists && file.Length == expected.Length &&
+               file.LastWriteTimeUtc.Ticks == expected.WriteTicks;
+    }
+
     internal void Tick()
     {
         if (pending != null)
@@ -36,8 +56,10 @@ internal sealed class RoleDiscovery
             try
             {
                 var next = pending.GetAwaiter().GetResult();
+                bool ready = false;
                 foreach (var (key, entry) in next)
                 {
+                    ready |= entry.Ready;
                     if (known.TryGetValue(key, out var previous) && previous == entry) continue;
                     log(entry.Ready
                         ? $"Verified {key} CRC={entry.File.Crc:X8} bytes={entry.File.Length}"
@@ -46,6 +68,7 @@ internal sealed class RoleDiscovery
                 foreach (var key in known.Keys)
                     if (!next.ContainsKey(key)) log($"Removed from manifest: {key}");
                 known = next;
+                HasVerified = ready;
                 failed = false;
             }
             catch (Exception error) { Fail(error); }
@@ -92,12 +115,14 @@ internal sealed class RoleDiscovery
 
     private void Fail(Exception error)
     {
+        HasVerified = false;
         if (!failed) log("Manifest unavailable: " + error.GetType().Name);
         failed = true;
     }
 
     internal void Suspend()
     {
+        HasVerified = false;
         // An old scan must never publish after a restart. The token is captured by value.
         if (pending != null)
         {

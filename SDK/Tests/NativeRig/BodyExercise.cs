@@ -28,26 +28,37 @@ internal static class BodyExercise {
             }
             Exception failure = null;
             void Prepare(Rig rig) {
-                rig.SetPreview(true);
                 foreach (var renderer in rig.Model.GetComponentsInChildren<Renderer>(true))
                     renderer.forceRenderingOff = true;
             }
-            using (var bindings = new BodyBindings(profile, prefab, Prepare, error => failure = error)) {
-                root.SetActive(true);
-                bindings.Reconcile(drivers);
+            root.SetActive(true);
+            drivers[0].forceRenderingOff = true;
+            if (OverviewRig.Select(drivers) != null) throw new InvalidOperationException("Adopted hidden head");
+            drivers[0].forceRenderingOff = false;
+            drivers.Add(drivers[1]);
+            if (OverviewRig.Select(drivers) != null) throw new InvalidOperationException("Ambiguous top");
+            drivers.RemoveAt(drivers.Count - 1);
+            using (var bindings = new OverviewRig(root.transform, profile, prefab, drivers, error => failure = error, Prepare)) {
                 if (failure != null) throw failure;
-                if (bindings.Count != 1 || !bindings[0].Showing || !bindings[0].SupportsHands)
+                var rig = bindings.Current;
+                if (rig == null || !rig.Showing || !rig.SupportsHands || !rig.Preview)
                     throw new InvalidOperationException("Expected exactly one bound body");
-                var rig = bindings[0];
                 var pivot = rig.Skin.bones.Single(b => b && b.name == profile.root);
                 var origin = pivot.position;
-                Action<Rig> pose = current => current.UpdatePose();
+#if UNITY_EDITOR
+                for (int i = 0; i < 16; i++) bindings.Tick();
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 120; i++) bindings.Tick();
+                long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                if (allocated != 0) throw new InvalidOperationException("Overview allocated " + allocated);
+                Debug.Log("OVERVIEW PASS " + profile.id + " updates=120 bytes=" + allocated);
+#endif
                 for (int i = 0; i <= 30; i++) {
                     var offset = Vector3.right * (.06f * i / 30f);
                     root.transform.position = offset;
-                    bindings.Update(pose);
+                    bool active = bindings.Tick();
                     if (failure != null) throw failure;
-                    if (bindings.Count != 1 || !rig.Showing || !rig.Skin.forceRenderingOff ||
+                    if (!active || bindings.Current != rig || !rig.Showing || !rig.Skin.forceRenderingOff ||
                         !(Vector3.Distance(pivot.position, origin + offset) <= .0001f))
                         throw new InvalidOperationException("Body lost its host at frame " + i);
                     foreach (var driver in drivers)
@@ -55,9 +66,10 @@ internal static class BodyExercise {
                     yield return i;
                 }
                 // Release while still on the main thread and deactivate before yielding.
-                bindings.Reconcile(new List<SkinnedMeshRenderer>());
+                root.SetActive(false);
+                if (bindings.Tick()) throw new InvalidOperationException("Inactive preview remained bound");
                 if (failure != null) throw failure;
-                if (bindings.Count != 0 || drivers.Any(d => d.forceRenderingOff))
+                if (bindings.Current != null || drivers.Any(d => d.forceRenderingOff))
                     throw new InvalidOperationException("Host was not restored");
             }
         } finally {

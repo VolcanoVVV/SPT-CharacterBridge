@@ -13,6 +13,7 @@
   <!-- Only ported modules enter the IL2CPP build. Never embed Unity 2022 bundles. -->
   <ItemGroup>
     <ProjectReference Include="../API/CharacterBridge.API.csproj" />
+    <Reference Include="$(Interop)/Sirenix.Serialization.dll" Private="false" />
     <Compile Include="IL2CPP/**/*.cs;Adapters/SptContent.cs;ConfigMigration.cs;LegacyDependency.cs" />
     <Compile Include="GearPass.cs;GearVisibility.cs" />
     <Compile Include="../Unity/Assets/Runtime/*.cs"
