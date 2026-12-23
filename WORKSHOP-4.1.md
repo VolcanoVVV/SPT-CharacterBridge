@@ -5,9 +5,9 @@
 ## 判读
 
 - **菜单** 98 条，能定位到菜单执行路径。**条件** 242 条，需要对应材质、装备、表情、动作或动态骨等输入。这两类均未逐项实机验收。
-- **场景** 46 条，当前菜单没有相应输入或维持预览专用策略。保留绑定不代表已在战局生效。
-- **待接** 27 条，仍缺宿主、模块或信号。**历史** 9 条，旧配置留存项，须查证迁移或停用情况。**暂缓** 2 条，Fika 不在本轮。
-- 126 个启动时通用绑定由 [WorkshopParity.cs](SDK/Tests/IL2CPP/WorkshopParity.cs) 检查。其余项包含窗口首次创建时注册的参数、角色动态参数、启用开关和待处理项。该测试只检查注册。控件的联动和渲染结果另见[验证步骤](VERIFY.md)。
+- **场景** 49 条，当前菜单没有相应输入或维持预览专用策略。保留绑定不代表已在战局生效。
+- **待接** 24 条，仍缺宿主、模块或信号。**历史** 9 条，旧配置留存项，须查证迁移或停用情况。**暂缓** 2 条，Fika 不在本轮。
+- 129 个启动时通用绑定由 [WorkshopParity.cs](SDK/Tests/IL2CPP/WorkshopParity.cs) 检查。其余项包含窗口首次创建时注册的参数、角色动态参数、启用开关和待处理项。该测试只检查注册。控件的联动和渲染结果另见[验证步骤](VERIFY.md)。
 - 代码入口按 [Client](SDK/Client)、[IL2CPP](SDK/Client/IL2CPP)、[Diagnostics](SDK/Client/Diagnostics) 和 [Runtime](SDK/Unity/Assets/Runtime) 下的文件名或类型标识。表中提到 4.1 的入口仅供追溯。
 
 ## P5.2 分工与复核
@@ -17,11 +17,11 @@
 | 负责阶段 | 待接键数 | 验证条件 |
 | --- | ---: | --- |
 | P5.4 | 0 | 手臂倍率、双脚地形和身体模式已接入，游戏验收范围见 VERIFY.md |
-| P5.5 | 3 | 夜视热成像、风向与移动对雨滴的影响，需要游戏画面及天气输入 |
+| P5.5 | 0 | 主相机和瞄具的传感器状态、风向、移动与降水已接入，实机设备和天气另验 |
 | P5.6 | 5 | 台词、游戏语音、离线按键、幅度及灵敏度，需要实际音频来源和释放检查 |
 | P5.7 | 19 | 动作开关、预览、音频、镜头、注视、装备隐藏、两名角色的表情模式与混合、手臂避让，需要可选动作模块 |
 
-这 27 项在对应运行时可用时绑定。不要用没有消费者的控件代替功能。外部插件适配见 [Compatibility](SDK/Client/Compatibility/README.md)。
+这 24 项在对应运行时可用时绑定。不要用没有消费者的控件代替功能。外部插件适配见 [Compatibility](SDK/Client/Compatibility/README.md)。
 
 ## 回归
 
@@ -41,7 +41,7 @@
 
 | 分组 | 键 | 状态 | 生效入口或缺口 |
 | --- | --- | --- | --- |
-| 场景切换 | `多光源响应`、`过渡时间`、`兼容旧角色`、`三场景光照`、`屋顶遮光` | 场景 | PortraitConfiguration → PortraitStyle.Apply → Portrait，需实际场景采样或兼容材质 |
+| 场景切换 | `多光源响应`、`过渡时间`、`兼容旧角色`、`三场景光照`、`屋顶遮光` | 场景 | WorldEnvironment 与 PortraitStyle → BindWeather，需兼容材质，冬季降雪按表面积累 |
 | 动作 | `第三人称枪模缩放` | 菜单 | WorkshopFit.Pose → WeaponType / FindHeld → PreviewGrip → UpdateInteraction，战局通过 PlayerHands，背负走 WorkshopCarry |
 | 动作 | `第一人称手臂放大` | 场景 | PreviewStage → HandBindings → ArmSkin.Set，要求本机第一人称手部 |
 | 动作 | `发丝迎风` | 条件 | PortraitRoleSettings.ApplyMotion → SecondaryMotion.HairDrag，需有动态骨与运动输入 |
@@ -56,9 +56,9 @@
 | 动作视线 | `佩丽卡眼神微动强度` | 历史 | V8 legacySection → Role.Perlica.motion → OverviewMotion.EyeMotion |
 | 动作视线 | `跳舞时看向摄像机`、`战局舞蹈注视`、`主界面舞蹈注视` | 待接 | 舞蹈注视输入 |
 | 动作音频 | `静音距离 (米)`、`开始衰减距离 (米)`、`音量 (%)` | 待接 | 舞蹈与可选动作模块，未接入 IL2CPP |
-| 环境光照 | `场景融合`、`脚底接触`、`局部灯光` | 场景 | PortraitConfiguration → PortraitStyle.Apply → Portrait，需实际场景采样或兼容材质 |
-| 环境光照 | `跟随夜视与热成像` | 待接 | 缺少战局传感器状态 |
-| 环境响应 | `积雪强度`、`角色雾化`、`远景起点`、`远景响应`、`远景终点` | 场景 | PortraitConfiguration → PortraitStyle.Apply → Portrait，需实际场景采样或兼容材质 |
+| 环境光照 | `场景融合`、`脚底接触`、`局部灯光` | 场景 | WorldEnvironment 与 PortraitStyle → BindWeather，需兼容材质，冬季降雪按表面积累 |
+| 环境光照 | `跟随夜视与热成像` | 场景 | OverviewRuntime.PlayerCamera → SceneWeather.Mode → PreparePlayer，夜视提前合成，热成像写入 G-buffer |
+| 环境响应 | `积雪强度`、`角色雾化`、`远景起点`、`远景响应`、`远景终点` | 场景 | WorldEnvironment 与 PortraitStyle → BindWeather，需兼容材质，冬季降雪按表面积累 |
 | 角色切换 | `使用 ImprovedCustomizationUI 服务端换头` | 历史 | 在 4.1-legacy 客户端未找到同名绑定，当前换装走 WorkshopRuntime.Queue |
 | 界面 | `工坊横向位置` | 菜单 | StudioPanel.anchorX → Open |
 | 界面 | `工坊快捷键` | 菜单 | StudioPanel.BindStudio → WorkshopRuntime.Tick → Open / Close |
@@ -68,15 +68,15 @@
 | 界面 | `面板缩放` | 菜单 | StudioPanel.zoom → Draw |
 | 界面 | `切换板块保留搜索` | 菜单 | StudioPanel.keepSearch → SelectPage |
 | 联机跟跳 | `跟跳按键`、`邀请距离 (米)` | 暂缓 | Fika 联机邀请与同步 |
-| 日间室外 | `日间轮廓光`、`日照倍率`、`室外曝光`、`天光倍率` | 场景 | PortraitConfiguration → PortraitStyle.Apply → Portrait，需实际场景采样或兼容材质 |
+| 日间室外 | `日间轮廓光`、`日照倍率`、`室外曝光`、`天光倍率` | 场景 | WorldEnvironment 与 PortraitStyle → BindWeather，需兼容材质，冬季降雪按表面积累 |
 | 身体适配 | `模式` | 场景 | PlayerSizing.TickBody / RenderLift，完整身体需本地碰撞区、头部、武器及位移控制器通过检查 |
-| 室内与夜间 | `暗部反射`、`暗处曝光`、`暗处最低可见度`、`灯光倍率` | 场景 | PortraitConfiguration → PortraitStyle.Apply → Portrait，需实际场景采样或兼容材质 |
+| 室内与夜间 | `暗部反射`、`暗处曝光`、`暗处最低可见度`、`灯光倍率` | 场景 | WorldEnvironment 与 PortraitStyle → BindWeather，需兼容材质，冬季降雪按表面积累 |
 | 外轮廓 | `发束与折线`、`混合强度`、`宽度`、`色块分界`、`受光淡化`、`线条抗锯齿`、`颜色`、`颜色模式`、`折线宽度` | 菜单 | PortraitConfiguration → PortraitStyle.Apply → Portrait，依赖材质通道 |
 | 渲染 | `安魂曲描边宽度`、`枫糖描边宽度`、`乌拉拉描边宽度`、`星姐描边宽度`、`伊冯描边宽度` | 历史 | 旧名称参数，需核对目标角色包与 WorkshopMigration |
 | 渲染 | `佩丽卡虹膜凹陷`、`佩丽卡金瞳纵深` | 历史 | V8 legacySection → Role.Perlica.iris / pupil → Portrait.SetControl |
 | 渲染 | `分材质描边宽度`、`角色自阴影`、`近景描边倍率`、`刘海透眼强度`、`刘海阴影清晰度`、`描边渐细起点`、`描边渐细终点`、`描边随距离变化`、`远景描边倍率`、`自阴影精度`、`自阴影柔和度` | 菜单 | PortraitConfiguration → PortraitStyle.Apply → Portrait，依赖材质通道 |
 | 渲染 | `平滑眼镜镜片` | 条件 | OverviewLenses.SubmitLenses → LensPass.Stage / Submit / End，限延迟渲染及匹配材质 |
-| 渲染 | `雨滴随风偏转`、`雨滴随移动偏转` | 待接 | 需要风向或角色移动输入 |
+| 渲染 | `雨滴随风偏转`、`雨滴随移动偏转` | 场景 | WorldEnvironment.Refresh → PreviewStage.EnvironmentStep → RainMotion，输入为降雨风速和玩家位置变化 |
 | 优化 | `角色距离分级` | 场景 | PortraitStyle.lod，菜单保留全精度 |
 | 优化 | `角色碰撞精度` | 条件 | PortraitRoleSettings.ApplyMotion → SecondaryMotion.CollisionQuality / WorkshopFit |
 | 优化 | `局部合成` | 菜单 | OverviewRuntime.Before → Batch.LocalComposite → PortraitInput，需共享合成 |
@@ -112,7 +112,7 @@
 | Hands.Perlica | `blend`、`depth`、`fingers`、`palm`、`thumb` | 条件 | Tuning.hands → Rig.UpdateInteraction，需持物或对应手姿 |
 | Hands.Perlica | `cuff`、`fp` | 场景 | HandControls → HandBindings → ArmSkin / FirstPersonHands，需可读手部 |
 | Hands.Perlica | `debug` | 场景 | ContactMarkers.DrawContacts，第三人称持物或第一人称具有掌心采样点的绑定，依赖游戏 GL |
-| Lighting 3.0 | `画面测光`、`间接光权重`、`自适应光照`、`自适应强度` | 场景 | PortraitConfiguration → PortraitStyle.Apply → Portrait，需实际场景采样或兼容材质 |
+| Lighting 3.0 | `画面测光`、`间接光权重`、`自适应光照`、`自适应强度` | 场景 | WorldEnvironment 与 PortraitStyle → BindWeather，需兼容材质，冬季降雪按表面积累 |
 | Optics.Daniya | `arc`、`bend`、`blur`、`catchlight`、`cornea`、`cover`、`depth`、`enabled`、`eyeShadowOpacity`、`guard`、`irisChroma`、`irisGain`、`irisShade`、`lash`、`offset`、`reaction`、`shade`、`shadowColor`、`shadowMode`、`shadowTint`、`socket`、`sphere`、`tear`、`whiteChroma`、`whiteGain`、`whiteShade` | 条件 | OpticsConfiguration → OverviewOptics.Prepare / Apply → EyeDriver，需眼部通道 |
 | Optics.Daniya | `fatigue`、`focus`、`hit`、`sprint` | 场景 | OpticsConfiguration → PlayerEyes → OverviewOptics → EyeResponse。Unity 以合成信号验证，仍需真实角色宿主与游戏事件实测 |
 | Optics.Perlica | `arc`、`blur`、`cover`、`enabled`、`eyeShadowOpacity`、`guard`、`irisShade`、`lash`、`offset`、`reaction`、`shade`、`shadowColor`、`shadowMode`、`shadowTint`、`socket`、`sphere`、`tear`、`whiteShade` | 条件 | OpticsConfiguration → OverviewOptics.Prepare / Apply → EyeDriver，需眼部通道 |

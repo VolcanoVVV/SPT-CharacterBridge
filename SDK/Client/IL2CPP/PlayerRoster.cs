@@ -40,6 +40,7 @@ internal sealed class PlayerRoster
         this.log = log;
     }
 
+    internal GameWorld World => world;
     internal bool InWorld => world;
     internal bool IsWorld(GameWorld current) => world == current;
     internal bool Tracked(PlayerBody body) => members.ContainsKey(body);

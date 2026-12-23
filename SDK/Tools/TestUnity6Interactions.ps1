@@ -41,6 +41,7 @@ $inputs = @{
     'Client/IL2CPP/OverviewMotion.cs'='Unity/Assets/OverviewMotion.cs'
     'Client/IL2CPP/OverviewOptics.cs'='Unity/Assets/OverviewOptics.cs'
     'Client/IL2CPP/OverviewGaze.cs'='Unity/Assets/OverviewGaze.cs'
+    'Client/IL2CPP/SceneWeather.cs'='Unity/Assets/SceneWeather.cs'
     'Client/IL2CPP/PreviewStage.cs'='Unity/Assets/PreviewStage.cs'
     'Client/IL2CPP/PortraitPass.cs'='Unity/Assets/PortraitPass.cs'
     'Client/IL2CPP/PreviewGrip.cs'='Unity/Assets/PreviewGrip.cs'
@@ -157,6 +158,8 @@ try {
                     "HAND STAGE PASS $id"
                     "PLAYER MONO PASS $id"
                     "PLAYER VIEWPORT PASS $id"
+                    "WORLD SENSOR PASS $id"
+                    "WORLD WEATHER PASS $id"
                     "WORLD SCREEN PASS $id"
                     "WORLD LAYOUT PASS $id mode=group"
                     "WORLD LAYOUT PASS $id mode=single"

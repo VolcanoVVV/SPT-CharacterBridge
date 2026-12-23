@@ -321,6 +321,24 @@ static class Tests
             }
             Check(rendering.Refresh() && rendering.Style.rig.studioGain == 1.31f &&
                 rendering.Style.shadows == .31f && rendering.Style.distance && rendering.Style.lighting, "legacy lighting defaults");
+            var sensor = settings.Bind("环境光照", "跟随夜视与热成像", true);
+            var rainWind = settings.Bind("渲染", "雨滴随风偏转", true);
+            var rainMotion = settings.Bind("渲染", "雨滴随移动偏转", true);
+            Check(rendering.FollowSensors && rendering.RainWind && rendering.RainMovement, "weather defaults");
+            for (int flags = 0; flags < 8; ++flags)
+            {
+                sensor.Value = (flags & 1) != 0;
+                rainWind.Value = (flags & 2) != 0;
+                rainMotion.Value = (flags & 4) != 0;
+                Check(rendering.Refresh() && rendering.FollowSensors == sensor.Value &&
+                    rendering.RainWind == rainWind.Value && rendering.RainMovement == rainMotion.Value, "weather setting " + flags);
+                Check(SceneWeather.Mode(rendering.FollowSensors, true, true) ==
+                    (sensor.Value ? Portrait.Vision.Thermal : Portrait.Vision.Visible) &&
+                    SceneWeather.Mode(rendering.FollowSensors, false, true) ==
+                    (sensor.Value ? Portrait.Vision.Night : Portrait.Vision.Visible) &&
+                    SceneWeather.Mode(rendering.FollowSensors, false, false) == Portrait.Vision.Visible, "sensor priority");
+            }
+            Console.WriteLine("PASS weather switches and sensor priority");
             Check(rendering.Body == "纯外观" && rendering.TerrainFeet && rendering.ArmStrength == 1, "body defaults");
             var mode = settings.Bind("身体适配","模式","纯外观");
             var strength = settings.Bind("动作","第一人称手臂放大",1f);

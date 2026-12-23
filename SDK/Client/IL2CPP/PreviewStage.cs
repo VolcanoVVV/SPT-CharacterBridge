@@ -33,7 +33,8 @@ internal sealed class PreviewStage : IDisposable {
     sealed class Actor : IDisposable {
         internal IEquipment equipment;
         internal Camera fittedCamera;
-        internal bool posed;
+        internal bool posed, weatherFailed;
+        internal float sampled, nextProbe;
         internal OverviewMotion motion;
         internal OverviewOptics optics;
         internal OverviewGaze gaze;
@@ -74,6 +75,9 @@ internal sealed class PreviewStage : IDisposable {
     internal float ArmStrength = 1;
     internal MotionContacts.Quality Contacts = MotionContacts.Quality.High;
     internal int TerrainMask;
+    internal SceneWeather Weather;
+    internal WaterContact.Sample Probe;
+    SceneWeather.Response response;
     readonly List<SkinnedMeshRenderer> sleeves = new List<SkinnedMeshRenderer>();
     HandBindings hands;
     internal int Hands => hands?.Count ?? 0;
@@ -291,7 +295,39 @@ internal sealed class PreviewStage : IDisposable {
         else actor.equipment.Pose(delta);
         actor.motion.TerrainMask = TerrainMask;
         actor.motion.Tick(delta, actor.optics, actor.gaze);
+        if (World && Weather != null && !actor.weatherFailed) {
+            try { EnvironmentStep(rig, actor); }
+            catch (Exception error) {
+                actor.weatherFailed = true;
+                log?.Invoke("Actor weather disabled: " + error);
+            }
+        }
         actor.posed = true;
+    }
+
+    void EnvironmentStep(Rig rig, Actor actor) {
+        bool moving = Weather.Movement;
+        var position = rig.Anchor.position;
+        float yaw = rig.BodyHeading ?? rig.Anchor.eulerAngles.y;
+        bool distant = false;
+#if CB_IL2CPP
+        var player = PlayerOwner?.Invoke(rig.Drivers[0]);
+        if (player) {
+            moving &= player.IsYourPlayer || rig.Skin.isVisible;
+            yaw = rig.BodyHeading ?? player.Rotation.x;
+            if (moving) position = player.Position;
+            distant = !player.IsYourPlayer && !rig.Skin.isVisible;
+        }
+#endif
+        Effect.RainMotion(rig.Skin, position, yaw, Weather.Drift, moving);
+        float now = Time.time;
+        if (Probe == null || now < actor.nextProbe) return;
+        actor.nextProbe = now + (distant ? .3f : .08f);
+        var contact = Effect.Soles(rig.Skin);
+        if (contact == null || !contact.Ready) return;
+        contact.Update(Probe, (now - actor.sampled) / Mathf.Max(.25f, profile.art.drySeconds));
+        actor.sampled = now;
+        Effect.Contact(rig.Skin, contact.left, contact.right);
     }
 
     internal void Restore() {
@@ -380,9 +416,11 @@ internal sealed class PreviewStage : IDisposable {
         int count = bodies.Count;
         bodies.Update(pose);
         if (bodies.Count != count) dirty = true;
+        if (World && Weather != null && response.Step(Weather, profile.art, Effect.ReceivesWeather, out float rain))
+            Effect.Weather(-1, response.Wet, rain);
         Effect.Tick();
         foreach (var camera in cameras)
-            if (!camera || !Effect.HasView(camera)) stale.Add(camera);
+            if (!camera || !Effect.HasCapture(camera)) stale.Add(camera);
         foreach (var camera in stale) { cameras.Remove(camera); finished.Remove(camera); }
         if (rejected.Count != 0) rejected.RemoveWhere(static cam => !cam);
         stale.Clear();
@@ -405,7 +443,7 @@ internal sealed class PreviewStage : IDisposable {
         if (disposed || !camera) return false;
         if (World ? camera.cameraType != CameraType.Game :
             !camera.targetTexture || (camera.cameraType != CameraType.Game && camera.cameraType != CameraType.Preview)) {
-            if (Effect.HasView(camera)) Effect.Detach(camera);
+            if (Effect.HasCapture(camera)) Effect.Detach(camera);
             return false;
         }
         RestoreAssembly();
@@ -415,7 +453,7 @@ internal sealed class PreviewStage : IDisposable {
             bodies.Update(FirstPose);
         }
         if (Hosts == 0) {
-            if (Effect.HasView(camera)) Effect.Detach(camera);
+            if (Effect.HasCapture(camera)) Effect.Detach(camera);
             return false;
         }
         UpdateHands(camera);
@@ -424,8 +462,8 @@ internal sealed class PreviewStage : IDisposable {
         return true;
     }
 
-    internal bool Draw(Camera camera, Portrait.Batch batch) {
-        bool accepted = World ? Effect.PreparePlayer(camera, batch, Portrait.Vision.Visible)
+    internal bool Draw(Camera camera, Portrait.Batch batch, Portrait.Vision mode = Portrait.Vision.Visible) {
+        bool accepted = World ? Effect.PreparePlayer(camera, batch, mode)
                               : Effect.PrepareOverview(camera, batch);
         if (!accepted) {
             if (Trace != null && rejected.Count < 16 && !rejected.Contains(camera)) {

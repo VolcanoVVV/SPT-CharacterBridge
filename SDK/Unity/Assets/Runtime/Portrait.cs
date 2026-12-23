@@ -889,6 +889,7 @@ public sealed partial class Portrait : IDisposable {
    }
   }
  }
+ internal WaterContact Soles(SkinnedMeshRenderer skin)=>tracked.TryGetValue(skin,out var s)?s.scene.Soles:null;
  internal void RainMotion(SkinnedMeshRenderer skin,Vector3 origin,float yaw,Vector3 wind,bool motion){
   if(!tracked.TryGetValue(skin,out var s)||s.preview)return;
   s.drift=s.air.Sample(origin,Time.time,yaw,wind,motion);
@@ -904,7 +905,7 @@ public sealed partial class Portrait : IDisposable {
  }
  public void Tick(){
   stale.Clear();
-  foreach(var pair in thermal)if(!pair.Key||!pair.Key.isActiveAndEnabled)stale.Add(pair.Key);
+  foreach(var pair in thermal)if(!pair.Key||Time.frameCount-pair.Value.frame>3)stale.Add(pair.Key);
   foreach(var pair in views)if(!pair.Key||Time.frameCount-pair.Value.lastFrame>3)stale.Add(pair.Key);
   foreach(var key in stale)Detach(key);
   removed.Clear();
@@ -964,6 +965,7 @@ public sealed partial class Portrait : IDisposable {
   bytes=view.Bytes;pixels=view.Pixels;return true;
  }
  public bool HasView(Camera cam)=>views.ContainsKey(cam);
+ internal bool HasCapture(Camera cam)=>views.ContainsKey(cam)||thermal.ContainsKey(cam);
  // Borrow only the current camera's completed capture. No ownership transfer,
  // and no inference from buffer size about how many pixels were actually drawn.
  internal RenderTexture PreviewCapture(Camera cam)=>

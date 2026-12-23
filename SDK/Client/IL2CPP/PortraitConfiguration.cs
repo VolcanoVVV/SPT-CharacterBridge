@@ -17,6 +17,7 @@ internal sealed class PortraitConfiguration : IDisposable
     internal MotionContacts.Quality Contacts { get; private set; } = MotionContacts.Quality.High;
     internal float BodyGain = 1, HairDrag = 1;
     internal bool Cull = true, TerrainFeet = true;
+    internal bool FollowSensors = true, RainWind = true, RainMovement = true;
     internal float ArmStrength = 1;
     internal string Body = OverviewRuntime.VisualMode;
     internal bool SharingFailed;
@@ -38,6 +39,9 @@ internal sealed class PortraitConfiguration : IDisposable
         Bind("优化","局部合成",true,"在支持的 D3D11 相机上限制最终合成区域。需要 Portrait 2.0。游戏缺少裁剪接口时自动使用完整画面合成。",v => Local = v);
         Bind("渲染","平滑眼镜镜片",true,"为预览眼镜应用连续透明度。",v => SmoothLenses = v);
         Knob("动作","第一人称手臂放大",1,0,ArmSize.MaxStrength,"仅调整第一人称手部与袖口。0 为原尺寸，1 为自动适配。",v => ArmStrength = v);
+        Bind("环境光照","跟随夜视与热成像",true,"根据玩家主相机或瞄具的设备状态保留游戏夜视滤镜和热成像调色板。",v => FollowSensors = v);
+        Bind("渲染","雨滴随风偏转",true,"让流动雨滴受战局风向影响。",v => RainWind = v);
+        Bind("渲染","雨滴随移动偏转",true,"让流动雨滴受角色水平移动影响。",v => RainMovement = v);
         Bind("动作","双脚地形适配",true,"按地面高度和坡度调整展示模型的双脚。",v => TerrainFeet = v);
         Knob("动作","身体惯性",1,0,1.5f,"调节支持形变的身体区域的惯性回弹。",v => BodyGain = v);
         Knob("动作","发丝迎风",1,0,1.5f,"调节移动时发束响应的幅度。",v => HairDrag = v);

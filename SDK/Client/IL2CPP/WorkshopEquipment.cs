@@ -96,8 +96,10 @@ internal sealed partial class WorkshopRuntime
         foreach (var item in root.GetComponentsInChildren<Renderer>(true)) if (item) hidden.Add(item);
     }
 
-    internal void BeforeCamera(Camera camera)
+    bool sensorPass;
+    internal void BeforeCamera(Camera camera, Portrait.Vision vision)
     {
+        sensorPass = vision != Portrait.Vision.Visible;
         if (hidden.Count != 0 && camera.targetTexture &&
             camera.cameraType is CameraType.Game or CameraType.Preview) gear.Hide(camera, hidden, null);
     }

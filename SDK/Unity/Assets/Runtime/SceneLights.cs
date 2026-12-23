@@ -60,9 +60,12 @@ public sealed partial class Portrait {
  }
  // Thermal uses the same visible depth as the host. Supply only diffuse RGB
  // to the buffer copied by EFT at BeforeForwardAlpha. No later colour overlay.
- readonly Dictionary<Camera,CommandBuffer> thermal=new Dictionary<Camera,CommandBuffer>();
+ // Manually rendered scopes can stay disabled between Camera.Render calls.
+ // Retain by actual use just like the visible camera pass.
+ readonly Dictionary<Camera,(CommandBuffer buffer,int frame)> thermal=new Dictionary<Camera,(CommandBuffer,int)>();
  void ClearHeat(Camera cam){
-  if(!thermal.TryGetValue(cam,out var cb))return;
+  if(!thermal.TryGetValue(cam,out var entry))return;
+  var cb=entry.buffer;
   if(cam)cam.RemoveCommandBuffer(CameraEvent.AfterGBuffer,cb);
   cb.Release();thermal.Remove(cam);
  }
@@ -71,10 +74,13 @@ public sealed partial class Portrait {
   if(!receiver||cam.actualRenderingPath!=RenderingPath.DeferredShading){
    ClearHeat(cam);Status="native sensor";return false;
   }
-  if(!thermal.TryGetValue(cam,out var cb)){
-   cb=new CommandBuffer{name="CharacterBridge thermal input"};
-   thermal.Add(cam,cb);cam.AddCommandBuffer(CameraEvent.AfterGBuffer,cb);
+  if(!thermal.TryGetValue(cam,out var entry)){
+   entry.buffer=new CommandBuffer{name="CharacterBridge thermal input"};
+   try{cam.AddCommandBuffer(CameraEvent.AfterGBuffer,entry.buffer);}
+   catch{entry.buffer.Release();throw;}
   }
+  var cb=entry.buffer;
+  thermal[cam]=(cb,Time.frameCount);
   cb.Clear();
   cb.SetRenderTarget(BuiltinRenderTextureType.GBuffer0,BuiltinRenderTextureType.CameraTarget);
   foreach(var s in draws)if(!s.preview)DrawResponse(cb,s,1);

@@ -82,7 +82,7 @@ internal sealed partial class WorkshopRuntime
     long nextGather;
     internal void ShadeHands(Camera camera, SkinnedMeshRenderer skin, EFT.Player actor, Portrait effect, GearPass.Look palette)
     {
-        if (!actor || !actor.IsYourPlayer || !actor.FirstPersonPointOfView || paintFailed ||
+        if (sensorPass || !actor || !actor.IsYourPlayer || !actor.FirstPersonPointOfView || paintFailed ||
             !gearFP.Value || !gearGuns.Value || gearMode.Value == GearPass.Original || gearMix.Value <= 0) return;
         try
         {
@@ -177,7 +177,7 @@ internal sealed partial class WorkshopRuntime
 
         internal void Shade(Camera camera)
         {
-            if (!ValidOwner || !External || !owner.gearTP.Value || owner.paintFailed ||
+            if (owner.sensorPass || !ValidOwner || !External || !owner.gearTP.Value || owner.paintFailed ||
                 !owner.gearWear.Value && !owner.gearGuns.Value || owner.gearMode.Value == GearPass.Original ||
                 owner.gearMix.Value <= 0 || rig.Preview && !camera.targetTexture) return;
             float distance = rig.Preview ? 0 : Vector3.Distance(camera.transform.position, rig.Anchor.position);

@@ -16,6 +16,7 @@ public sealed partial class Portrait {
    Local=Shader.PropertyToID("_CBEnvBulb"),LightColor=Shader.PropertyToID("_CBEnvColor"),
    Cone=Shader.PropertyToID("_CBEnvCone"),Left=Shader.PropertyToID("_CBEnvLeft"),Right=Shader.PropertyToID("_CBEnvRight");
   readonly WaterContact soles;
+  internal WaterContact Soles => soles;
   float next=-1;
   Vector4 left,right;
   Light lamp;

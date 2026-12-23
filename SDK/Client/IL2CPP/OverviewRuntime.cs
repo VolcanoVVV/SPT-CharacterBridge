@@ -16,6 +16,9 @@ internal sealed partial class OverviewRuntime : IDisposable
     readonly PortraitPass pass = new();
     readonly PlayerRoster players;
     bool worldCamera, menusEnabled;
+    readonly WorldEnvironment environment;
+    Portrait.Vision vision;
+    Portrait.Vision? eyeMode, scopeMode;
     bool cameraWarning;
     readonly Action<Exception> fallback;
 
@@ -78,6 +81,7 @@ internal sealed partial class OverviewRuntime : IDisposable
     {
         this.discovery = discovery;
         fallback = DisableSharing;
+        environment = new WorldEnvironment(log);
         players = new PlayerRoster((skin, changed) => Observe(skin, changed, true), log);
         this.log = log;
         this.rendering = rendering;
@@ -305,20 +309,40 @@ internal sealed partial class OverviewRuntime : IDisposable
         return view.PlayerBody && skin.transform.IsChildOf(view.PlayerBody.transform);
     }
 
-    private bool MainCamera(Camera camera)
+    bool PlayerCamera(Camera camera, out bool primary)
     {
+        primary = false;
+        vision = Portrait.Vision.Visible;
         if (!players.InWorld || camera.cameraType != CameraType.Game) return false;
+        bool scope = false;
         try
         {
-            var main = EFT.CameraControl.CameraManager.Instance?.Camera;
-            return main ? camera == main : camera.name == "FPS Camera";
+            var manager = EFT.CameraControl.CameraManager.Instance;
+            var main = manager?.Camera;
+            primary = main ? camera == main : camera.name == "FPS Camera";
+            var optic = primary ? null : manager?.OpticCameraManager;
+            scope = !primary && optic != null && camera == optic.Camera;
+            if (!primary && !scope) return false;
+            if (rendering.FollowSensors)
+            {
+                var effect = primary ? manager?.EffectsController : null;
+                var heat = scope ? optic.ThermalVision : effect?.ThermalVision;
+                var night = scope ? optic.NightVision : effect?.NightVision;
+                vision = SceneWeather.Mode(rendering.FollowSensors, heat?.On == true, night?.On == true);
+            }
+            ref var previous = ref (primary ? ref eyeMode : ref scopeMode);
+            if (previous != vision)
+            {
+                previous = vision;
+                log($"Player camera {camera.name} scope={scope} sensor={vision}");
+            }
         }
         catch (Exception error)
         {
             if (!cameraWarning) log("Player camera unavailable: " + error.Message);
             cameraWarning = true;
-            return false;
         }
+        return primary || scope;
     }
 
     private void Before(Camera camera)
@@ -327,13 +351,13 @@ internal sealed partial class OverviewRuntime : IDisposable
         scanning = true;
         try
         {
-            worldCamera = MainCamera(camera);
-            if (worldCamera && rendering.Body == ViewMode && !liftFailed)
+            worldCamera = PlayerCamera(camera, out bool primary);
+            if (primary && rendering.Body == ViewMode && !liftFailed)
                 try { RenderLift(camera); }
                 catch (Exception error) { liftFailed = true; RestoreLift(); log("View offset skipped: " + error.Message); }
             if (!worldCamera && menusEnabled && camera.targetTexture && (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.Preview))
                 Discover(camera);
-            rendering.Workshop?.BeforeCamera(camera);
+            rendering.Workshop?.BeforeCamera(camera, vision);
             var workshop = rendering.Workshop;
             long started = workshop?.ObserveFrames == true ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             batch.LocalComposite = workshop?.UseLocal ?? rendering.Local;
@@ -392,6 +416,8 @@ internal sealed partial class OverviewRuntime : IDisposable
         Drain();
         if (rendering.Workshop?.Opened == true) DiscoverControls();
         styleDirty = rendering.Refresh();
+        environment.Refresh(players.World, rendering);
+        if (!players.InWorld) eyeMode = scopeMode = null;
         if (styleDirty && resources.Active) rendering.Style.Apply(resources.Contour, terrainMask);
         foreach (var pair in roles)
         {
@@ -463,6 +489,8 @@ internal sealed partial class OverviewRuntime : IDisposable
         StopBodies();
         attempted = centerReady = blockedNetwork = liftFailed = resetWarning = false;
         clearance = null;
+        environment.Reset();
+        eyeMode = scopeMode = null;
         players.Clear();
         cameraWarning = worldCamera = false;
         batch.Reset();
@@ -574,6 +602,7 @@ internal sealed partial class OverviewRuntime : IDisposable
             {
                 if (player)
                 {
+                    next.Weather = owner.environment.Weather;
                     next.PlayerOwner = owner.players.Actor;
                     next.CanResize = owner.CanResize;
                     next.UpdateBody = owner.TickBody;
@@ -641,11 +670,11 @@ internal sealed partial class OverviewRuntime : IDisposable
                 Bind();
             }
             var other = owner.worldCamera ? stage : world;
-            if (other != null && other.Effect.HasView(camera)) other.Effect.Detach(camera);
+            if (other != null && other.Effect.HasCapture(camera)) other.Effect.Detach(camera);
             return Current?.Collect(camera) == true;
         }
 
-        public bool Draw(Camera camera, Portrait.Batch group) => Current.Draw(camera, group);
+        public bool Draw(Camera camera, Portrait.Batch group) => Current.Draw(camera, group, owner.vision);
         public void Detach(Camera camera) => Current.Effect.Detach(camera);
         public void Finish(Camera camera) => Current.Finish(camera);
 
@@ -691,7 +720,11 @@ internal sealed partial class OverviewRuntime : IDisposable
                     world?.Resize(settings.Size);
                 }
                 stage?.Tick(Time.unscaledDeltaTime);
-                world?.Tick(Time.deltaTime);
+                if (world != null)
+                {
+                    world.Probe = owner.environment.Water;
+                    world.Tick(Time.deltaTime);
+                }
                 if (world != null && (reportedActors != world.Actors || reportedHosts != world.Hosts || reportedHands != world.Hands))
                 {
                     reportedActors = world.Actors;

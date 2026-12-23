@@ -85,6 +85,84 @@ internal static class PreviewStageTests {
         Debug.Log($"WORKSHOP MATERIAL PASS {profile.id} channels={count}");
     }
 
+    static void SceneChecks(Profile p, PreviewStage scene, Camera camera) {
+        const UnityEngine.Rendering.CameraEvent heat = UnityEngine.Rendering.CameraEvent.AfterGBuffer;
+        const UnityEngine.Rendering.CameraEvent late = UnityEngine.Rendering.CameraEvent.AfterImageEffects;
+        scene.Effect.Detach(camera);
+        var count = camera.commandBufferCount;
+        var source = new SceneWeather();
+        try {
+            camera.orthographic = false;
+            camera.allowHDR = true;
+            Require(camera.actualRenderingPath == RenderingPath.DeferredShading, "No deferred test camera");
+            var cycle = new[] { Portrait.Vision.Visible, Portrait.Vision.Night, Portrait.Vision.Thermal, Portrait.Vision.Visible };
+            foreach (var mode in cycle) {
+                Require(scene.Collect(camera) && scene.Draw(camera, null, mode), "Sensor input " + mode + " " + scene.Effect.Status);
+                scene.Finish(camera);
+                var input = camera.GetCommandBuffers(heat);
+                Require((mode == Portrait.Vision.Thermal) == input.Any(c => c.name == "CharacterBridge thermal input"),
+                    "Thermal G-buffer stage " + mode);
+                Require((mode == Portrait.Vision.Visible) == (camera.GetCommandBuffers(late).Length != 0),
+                    "Late resolve over sensor " + mode);
+                camera.Render();
+                scene.After(camera);
+                if (mode == Portrait.Vision.Thermal) {
+                    scene.Tick(1f/60);
+                    Require(!camera.enabled && scene.Effect.HasCapture(camera) && !scene.Effect.HasView(camera) &&
+                        scene.Collect(camera) && scene.Draw(camera, null, mode), "Lost manually rendered scope");
+                    scene.Finish(camera);
+                    var again = camera.GetCommandBuffers(heat);
+                    Require(again.Length == input.Length && again.Count(c => c.name == "CharacterBridge thermal input") == 1,
+                        "Thermal command accumulation");
+                    camera.Render();
+                    scene.After(camera);
+                }
+            }
+            scene.Effect.Detach(camera);
+            Require(camera.commandBufferCount == count, "Sensor buffers retained");
+            Debug.Log("WORLD SENSOR PASS " + p.id);
+
+            var rig = scene.Snapshots().Single().rig;
+            var contact = scene.Effect.Soles(rig.Skin);
+            Require(contact != null && contact.Ready, "No foot probes");
+            int samples = 0;
+            scene.Probe = sole => { ++samples; return sole.y + .06f; };
+            scene.Weather = source;
+            var rain = Climate.Sample(true, true, false, 1, .01f, 0, 12, 2, -1, .5f, 41);
+            source.Publish(rain, 3, 10);
+            scene.Tick(1f/60);
+            Require(samples == 2 && contact.left.amount == 1 && contact.right.amount == 1, "Missing live foot contact " + samples);
+            Require(source.Drift == new Vector3(6, 0, -3), "Rain wind coordinates");
+            var air = new Portrait.RainAir();
+            var wind = air.Sample(Vector3.zero, 1, 0, source.Drift, source.Movement);
+            source.Wind = false;
+            var move = air.Sample(Vector3.right*.1f, 1.1f, 0, source.Drift, source.Movement);
+            source.Movement = false;
+            Require(wind.x > 0 && wind.z < 0 && move.x < 0 && move.z == 0 &&
+                air.Sample(Vector3.right, 1.2f, 0, source.Drift, source.Movement) == Vector3.zero, "Rain controls");
+            source.Publish(rain, 3, 10.25f);
+            scene.Tick(1f/60);
+            var paint = scene.Effect.InstancePaint(rig.Skin);
+            var wet = paint.First(m => m.HasProperty("_Wet"));
+            float amount = wet.GetFloat("_Wet");
+            Require(amount > 0 && samples == 2, "Material rainfall or duplicate probe");
+            scene.Tick(1f/60);
+            Require(wet.GetFloat("_Wet") == amount, "Duplicate weather advance");
+            var snow = Climate.Sample(true, true, true, .75f, .01f, 0, -3, 0, 0, 0, 42);
+            source.Publish(snow, 0, 11);
+            scene.Tick(1f/60);
+            Require(wet.GetFloat("_Wet") == 0 && Portrait.WeatherSample.Snow == .75f, "World epoch or winter reset");
+            Debug.Log($"WORLD WEATHER PASS {p.id} wet={amount:F5} probes={samples}");
+        } finally {
+            scene.Probe = null;
+            scene.Weather = null;
+            source.Clear();
+            scene.Effect.Detach(camera);
+            camera.orthographic = true;
+            camera.allowHDR = false;
+        }
+    }
+
     internal static void Run(Profile p, AssetBundle pack, RigAssets assets, Shader shader, List<SkinnedMeshRenderer> parts) {
         var head = parts.Single(x => x.sharedMesh.name == p.id + "_head");
         var camera = new GameObject("OneShot").AddComponent<Camera>();
@@ -512,6 +590,7 @@ internal static class PreviewStageTests {
                     camera.targetTexture = target;
                     camera.rect = fullRect;
                 }
+                SceneChecks(p, scene, camera);
                 var firstRig = scene.Snapshots().Single().rig;
                 scene.CanResize = (rig, size) => false;
                 scene.Resize(1.15f);
