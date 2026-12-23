@@ -1,6 +1,7 @@
 Shader "CharacterBridge/Host" {
  Properties {
   [HideInInspector] _CBMmd ("PMX surface",Vector)=(0,1,.35,1)
+  [HideInInspector] _CBTint ("PMX morph tint",Vector)=(1,1,1,1)
   [HideInInspector] _CBMmdWeather ("PMX weather",Float)=0
   [HideInInspector] _CBRainCull ("Cull",Float)=0
   [HideInInspector] _CBRainZWrite ("Depth",Float)=1

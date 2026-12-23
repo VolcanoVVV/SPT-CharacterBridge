@@ -7,7 +7,7 @@ namespace CharacterBridge {
 // user-supplied path here. The six client resources are built by Unity 6.
 internal sealed class PortraitResources : IDisposable {
     readonly Func<string, AssetBundle> load;
-    AssetBundle scene, edge, render;
+    AssetBundle scene, edge, render, eyes;
     Shader contour;
     bool active, disposed;
     internal Shader Contour => contour;
@@ -75,6 +75,23 @@ internal sealed class PortraitResources : IDisposable {
         return render;
     }
 
+    // Install before ResolveDisplay chooses the eye layout. Older profiles
+    // without an explicit map depend on this mesh/texture catalog.
+    internal void LoadEyes(Action<string> report) {
+        if (disposed) throw new ObjectDisposedException(nameof(PortraitResources));
+        if (eyes) return;
+        try {
+            eyes = Open("Eyes");
+            EyeDriver.Install(RigAssets.Load<Shader>(eyes, "assets/eyefilm.shader"),
+                RigAssets.Load<TextAsset>(eyes, "assets/eyeindex.txt").text);
+            if (!EyeDriver.Filter) throw new InvalidDataException("Unsupported EyeFilm");
+        } catch (Exception error) {
+            EyeDriver.Install(null, null);
+            Drop(ref eyes);
+            report?.Invoke("Using authored eye textures: " + error);
+        }
+    }
+
     internal void Activate() {
         if (disposed) throw new ObjectDisposedException(nameof(PortraitResources));
         if (active) return;
@@ -99,6 +116,10 @@ internal sealed class PortraitResources : IDisposable {
     }
 
     internal void Release() {
+        if (!ReferenceEquals(eyes, null)) {
+            EyeDriver.Install(null, null);
+            Drop(ref eyes);
+        }
         if (!active && ReferenceEquals(render, null) && ReferenceEquals(scene, null) && ReferenceEquals(edge, null)) return;
         contour = null;
         try {

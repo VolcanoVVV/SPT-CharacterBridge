@@ -37,6 +37,8 @@ $inputs = @{
     'Client/IL2CPP/PortraitResources.cs'='Unity/Assets/PortraitResources.cs'
     'Client/IL2CPP/PortraitStyle.cs'='Unity/Assets/PortraitStyle.cs'
     'Client/IL2CPP/OverviewMotion.cs'='Unity/Assets/OverviewMotion.cs'
+    'Client/IL2CPP/OverviewOptics.cs'='Unity/Assets/OverviewOptics.cs'
+    'Client/IL2CPP/OverviewGaze.cs'='Unity/Assets/OverviewGaze.cs'
     'Client/IL2CPP/HandBindings.cs'='Unity/Assets/HandBindings.cs'
     'Client/GearVisibility.cs'='Unity/Assets/GearVisibility.cs'
     'Tests/GearVisibilityTests.cs'='Unity/Assets/GearVisibilityTests.cs'
@@ -86,6 +88,22 @@ try {
     $env:CB_WRIST_TRACE = $null
     $run = @{ Editor=(Get-Item -LiteralPath $Editor).FullName; Workspace=$trial; TimeoutSeconds=$TimeoutSeconds }
     Invoke-CbUnity6 @run -Step Scene -Method 'SceneReceiverTests.Run' -Expected 'SCENE FIXTURE PASS'
+    Invoke-CbUnity6 @run -Step Surface -Method 'PmxSurfaceTests.Run' -Expected 'PMX SURFACE PASS'
+    # Only the legacy ink fixture expects a loose shared shader. Reuse the
+    # just-built resource in the isolated stage, never the installed client.
+    $shared = "$trial/Build/ClientResources/characterbridge-render.bundle"
+    Assert-CbUnity6Bundle $shared
+    $plugins = "$stage/BepInEx/plugins/CharacterBridge"
+    [void][IO.Directory]::CreateDirectory($plugins)
+    [IO.File]::Copy($shared,"$plugins/characterbridge-render.bundle",$false)
+    $ink = @('GENERAL INK PASS') + @(foreach ($id in $ids) { "CB EYES VERIFIED $id" })
+    Invoke-CbUnity6 @run -Step Ink -Method 'GeneralInkTests.Run' -Expected $ink
+    $lines = Get-Content -LiteralPath "$trial/Ink.log"
+    foreach ($id in $ids) {
+        $priority = @($lines -clike "CB PRIORITY $id|*")
+        if ($priority.Count -ne 1) { throw "Missing or duplicate ink priority $id" }
+        Write-Host $priority[0]
+    }
     foreach ($mode in 'Run','Rifles','Props','Wrists') {
         $markers = @('INTERACTION complete')
         if ($mode -eq 'Run') { $markers += 'GEAR VISIBILITY PASS','GRIP complete','CB MENU PASS original flags/late child/replacement/nested view/cleanup/offset' }
@@ -107,6 +125,8 @@ try {
                     "PORTRAIT OVERVIEW PASS $id"
                     "PORTRAIT layout pixels $id"
                     "PORTRAIT CORE PASS $id"
+                    "PORTRAIT EYES PASS $id"
+                    "PORTRAIT GAZE PASS $id"
                     foreach ($rate in 30,60,120) { "OVERVIEW MOTION PASS $id managed=$([bool]$ManagedCloth) hz=$rate " }
                     "HAND BINDINGS PASS $id updates=120 bytes=0"
                     "MATERIAL CHANNELS PASS $id controls="
@@ -149,6 +169,13 @@ try {
             }
         }
     }
+    # This matrix generates role shaders. Keep it last so those changes cannot
+    # influence the role, camera or interaction checks in this same project.
+    Invoke-CbUnity6 @run -Step Faces -Method 'CBFaceSceneTests.Run' -Expected @(
+        'FACE V1 PASS 30 60 120 Hz, mirror, isolated PMX 3/4'
+        'LIGHTING3 PASS isolation curve 30/60/120'
+        'CHECK FaceScene matrix PASS 7'
+    )
 } finally {
     $env:CB_GAME = $game
     $env:CB_WRIST_TRACE = $trace

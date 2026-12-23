@@ -291,6 +291,12 @@ static class Tests
                 rendering.Style.rig.studioGain == .85f, "deferred lighting change");
             settings.Bind("渲染","角色自阴影",.31f).Value = .52f;
             Check(rendering.Refresh() && rendering.Style.shadows == .52f, "shadow refresh");
+            Check(rendering.Gaze.enabled && rendering.Gaze.idle && !rendering.Gaze.all &&
+                  rendering.Gaze.limit == 48 && rendering.Gaze.threshold == 15, "legacy gaze defaults");
+            settings.Bind("动作视线","启用镜头注视",true).Value = false;
+            settings.Bind("动作视线","最大转头角度（度）",48f).Value = 92;
+            Check(rendering.Gaze.enabled && rendering.Refresh() && !rendering.Gaze.enabled &&
+                  rendering.Gaze.limit == 75, "deferred gaze and rotation bounds");
             Check(PortraitConfiguration.ColorValue("#102030") == 0x102030ff &&
                   PortraitConfiguration.ColorValue("10ff22aa") == 0x10ff22aa &&
                   !PortraitConfiguration.ColorValue("broken").HasValue, "legacy ink color");

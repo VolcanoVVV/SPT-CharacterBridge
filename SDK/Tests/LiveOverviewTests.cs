@@ -11,7 +11,67 @@ internal static class LiveOverviewTests {
         if (!condition) throw new InvalidDataException(message);
     }
 
-    static int Draw(Rig rig, Shader shader, PortraitStyle style) {
+    static void CheckGaze(Rig rig, OverviewPortrait portrait, Camera camera) {
+        var bones = rig.Skin.bones;
+        var initial = bones.Select(b => b.localRotation).ToArray();
+        var config = new GazeSettings { threshold = 0, limit = 18 };
+        using var gaze = new OverviewGaze(rig, config, Debug.LogError);
+        var position = camera.transform.position;
+        var rotation = camera.transform.rotation;
+        void Restored() {
+            Require(!gaze.Held, "Gaze remained pinned");
+            for (int i = 0; i < bones.Length; i++)
+                Require(bones[i].localRotation == initial[i], "Gaze drift " + bones[i].name);
+        }
+        try {
+            Require(gaze.Ready, "Missing head");
+            portrait.Observed = gaze.Observed;
+            camera.transform.position = rig.RootTarget + new Vector3(3, 0, 4);
+            camera.transform.LookAt(rig.RootTarget);
+            gaze.Step(1f / 60, false, 1);
+            Require(!gaze.Held, "Gaze without an observed camera");
+            camera.Render();
+            portrait.Tick();
+            Require(gaze.Held && gaze.Turn > .1f && gaze.Turn < 18.1f, "Invalid gaze turn " + gaze.Turn);
+            float turn = gaze.Turn;
+            camera.Render();
+            Require(gaze.Turn == turn, "Repeated gaze in another camera pass");
+            gaze.Restore();
+            Restored();
+            gaze.Step(1f / 60, true, 1);
+            Require(gaze.Held, "Lost lens before skinning");
+            gaze.Restore();
+            config.enabled = false;
+            gaze.Step(1f / 60, false, 1);
+            camera.Render();
+            Restored();
+            config.enabled = true;
+            gaze.Step(1f / 60, false, 1);
+            Require(!gaze.Held, "Reused stale target");
+            var alternate = new GameObject("Secondary preview").AddComponent<Camera>();
+            try {
+                alternate.CopyFrom(camera);
+                alternate.enabled = false;
+                alternate.transform.position = position;
+                alternate.transform.rotation = rotation;
+                alternate.Render();
+                Require(gaze.Held, "Failed to reacquire gaze on a different camera");
+            } finally {
+                portrait.Effect.Detach(alternate);
+                alternate.targetTexture = null;
+                Object.DestroyImmediate(alternate.gameObject);
+            }
+            gaze.Dispose();
+            Restored();
+            Debug.Log($"PORTRAIT GAZE PASS {rig.P.id} turn={turn:F2}");
+        } finally {
+            portrait.Observed = null;
+            camera.transform.position = position;
+            camera.transform.rotation = rotation;
+        }
+    }
+
+    static int Draw(Rig rig, Shader shader, PortraitStyle style, AssetBundle pack, RigAssets assets) {
         const int width = 512, height = 768;
         var mesh = rig.Skin.sharedMesh;
         var measured = Portrait.MeasureSlots(mesh);
@@ -37,6 +97,16 @@ internal static class LiveOverviewTests {
             camera.targetTexture = target;
             var descriptor = target.descriptor;
             const Camera.MonoOrStereoscopicEye mono = Camera.MonoOrStereoscopicEye.Mono;
+            // Native 5.0 Camera_inventory reports stereoEnabled even for this
+            // single-slice UI target. No need to turn XR on in the editor.
+            var inventory = new RenderTexture(1248, 1814, 24);
+            try {
+                Require(PortraitInput.AcceptEye(true, true, inventory, mono), "Rejected 5.0 inventory");
+                Require(!PortraitInput.AcceptEye(true, false, inventory, mono) &&
+                        !PortraitInput.AcceptEye(true, true, null, mono) &&
+                        !PortraitInput.AcceptEye(true, true, inventory, Camera.MonoOrStereoscopicEye.Left),
+                        "Leaked inventory exception into ordinary or stereo rendering");
+            } finally { Object.DestroyImmediate(inventory); }
             Require(PortraitInput.MonoPreview(descriptor, mono), "Rejected mono UI texture");
             Require(!PortraitInput.MonoPreview(descriptor, Camera.MonoOrStereoscopicEye.Left) &&
                     !PortraitInput.MonoPreview(descriptor, Camera.MonoOrStereoscopicEye.Right), "Accepted active stereo eye");
@@ -96,6 +166,40 @@ internal static class LiveOverviewTests {
                 camera.Render();
                 portrait.Tick();
                 Require(portrait.Completed == 3 && camera.commandBufferCount == attached, "Failed to reacquire camera");
+                CheckGaze(rig, portrait, camera);
+                var originals = rig.Skin.sharedMaterials;
+                var settings = new EyeSettings { iris = .2f, white = .3f, opacity = .8f };
+                using (var motion = new OverviewMotion(rig, pack, assets, 23))
+                using (var optics = new OverviewOptics(rig, portrait.Effect, settings, Debug.LogError)) {
+                    Require(optics.Active, "Eye driver unavailable");
+                    Require(rig.P.optics.shadow >= 0 || rig.P.optics.lids?.Ready != true || optics.Lids, "Lid receiver unavailable");
+                    const float dt = 1f / 60;
+                    for (int i = 0; i < 120; ++i) {
+                        optics.Restore();
+                        rig.UpdatePose();
+                        motion.Tick(dt, optics);
+                    }
+                    long baseline = GC.GetAllocatedBytesForCurrentThread();
+                    for (int i = 0; i < 120; ++i) {
+                        optics.Restore();
+                        rig.UpdatePose();
+                        motion.Tick(dt, optics);
+                    }
+                    long bytes = GC.GetAllocatedBytesForCurrentThread() - baseline;
+                    Require(bytes == 0, "Overview optics allocated " + bytes);
+                    var eyes = Read("Eyes");
+                    settings.enabled = false;
+                    optics.Restore();
+                    // Keep the identical pose and camera for a material-only comparison.
+                    var off = Read();
+                    int diff = eyes.Zip(off, (a,b) => Math.Abs(a.r-b.r)+Math.Abs(a.g-b.g)+Math.Abs(a.b-b.b)).Count(d => d > 9);
+                    Require(optics.Active && (!optics.Lids || diff > 0), "No visible eye effect");
+                    motion.Tick(dt, optics);
+                    Require(optics.Active, "Failed to release film");
+                    Debug.Log($"PORTRAIT EYES PASS {rig.P.id} lids={optics.Lids} pixels={diff} bytes={bytes}");
+                }
+                Require(rig.Skin.sharedMaterials.SequenceEqual(originals), "Eye material leak");
+                rig.UpdatePose();
                 Debug.Log($"PORTRAIT OVERVIEW {rig.P.id} changed={changed}/{pixels} brighter={brighter} buffers={attached-original}");
             }
             Require(camera.commandBufferCount == original, "Leaked command buffers " + camera.commandBufferCount);
@@ -166,7 +270,7 @@ internal static class LiveOverviewTests {
         }
     }
 
-    internal static void Run(Profile p, GameObject prefab, string[] paths, Mesh[] parts, Shader shader) {
+    internal static void Run(Profile p, GameObject prefab, string[] paths, Mesh[] parts, Shader shader, AssetBundle pack, RigAssets assets) {
         var actor = new GameObject("Live actor fixture");
         try {
             var bones = ProbeSkeleton.Create(actor, paths, parts[0]);
@@ -202,16 +306,19 @@ internal static class LiveOverviewTests {
                 })) {
                     resources.Activate();
                     resources.Activate();
-                    Require(loads == 2 && resources.Active && resources.Contour, "Duplicate or missing Core shader load");
+                    resources.LoadEyes(Debug.LogError);
+                    resources.LoadEyes(Debug.LogError);
+                    Require(loads == 3 && resources.Active && resources.Contour && EyeDriver.Filter, "Duplicate or missing Core shader load");
                     var shared = resources.Renderer(new RigAddresses(Array.Empty<string>()));
                     Require(shared && RigAssets.Load<Shader>(shared, RigAddresses.Portrait).name == "CharacterBridge/Portrait" &&
                             shared == resources.Renderer(new RigAddresses(Array.Empty<string>())) &&
-                            !resources.Renderer(new RigAddresses(new[] {RigAddresses.Portrait})) && loads == 3, "Renderer selection");
+                            !resources.Renderer(new RigAddresses(new[] {RigAddresses.Portrait})) && loads == 4, "Renderer selection");
                     var style = new PortraitStyle();
                     style.Apply(resources.Contour, 1);
-                    pixels = Draw(rig, shader, style);
+                    pixels = Draw(rig, shader, style, pack, assets);
                     resources.Release();
-                    Require(!resources.Active && !resources.Contour && !shared && Portrait.lighting == null, "Core resource leak");
+                    Require(!resources.Active && !resources.Contour && !shared && Portrait.lighting == null &&
+                            ReferenceEquals(EyeDriver.Filter, null), "Core resource leak");
                     Debug.Log("PORTRAIT CORE PASS " + p.id);
                 }
                 Vector3 initial = rig.Model.transform.position;

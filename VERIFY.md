@@ -139,6 +139,14 @@ $check = & ./SDK/Tests/NativeRig/New-NativeRigCheck.ps1 -Workspaces $p,$d -GameD
 
 旧探针在游戏中已通过两名角色的手部检查和达妮娅的全身平移与恢复。随后因缺少 `Shader.GetPropertyType_Injected` 中止，佩丽卡全身未执行。打包时仍严格检查 ShaderLab 类型。游戏端用临时材质检查属性存在、浮点和纹理类别、四通道向量读写。此检查验证可用性，不区分底层同样按四个分量存储的 Color 和 Vector。
 
+### P4 · 服务端套装与总览相机
+
+5.0 正式版中，佩丽卡的实机 `Camera_inventory` 使用 DeferredShading，完整视口为 1248×1814。相机返回 `stereo=True`，但目标是单层 Tex2D，`vr=None` 且 `eye=Mono`。在旧的检查中，相机因此被跳过。只对已确认的总览单眼纹理接受这种组合。左右眼、XR 纹理、数组、多层目标和普通立体相机不适用。
+
+本地提交 `75a649d` 对应的客户端在实机总览中记录了佩丽卡的 `Bound overview`、`Portrait prepared` 和 `Portrait post-render`。记录中的 2,263,872 是相机目标面积，不代表可见角色像素或最终 UI 合成结果。保留原机位截图核对，特别检查眼白、发丝、脸部阴影、下半身和装备边界。后续眼部与视线实现需用相应客户端重新核对 `Overview eyes` 日志、切换角色、离开和重新打开总览时的画面。
+
+在隔离的 Unity 6 交互测试中，`PORTRAIT EYES PASS` 检查眼部材质、目影接收、同姿势开关差异和释放。Eyes.png 使用故意放大的眼部参数来检测差异，Portrait.png 才是基础光照对照。`PORTRAIT GAZE PASS` 检查转头上限、同帧重复渲染、关闭、切换相机和骨骼复原。材质测试通过黑白背景差值测量 Host、Toon 和 Portrait 的透过率。描边优先级和眼部校验逐角色读取，最后运行七组风格的面部光照矩阵。所有检查写入独立测试目录，不在已安装的插件下放置散装渲染资源。
+
 ### IL2CPP 形变缓冲区回归
 
 达妮娅若出现 `Expected rest, got host`，先核对前一条 `Hand rest fallback`。旧版仅记录了空引用异常消息。目标 5.0debug 的 UnityEngine.CoreModule 互操作程序集在 `Mesh.GetBlendShapeFrameVertices` 内对三个输出数组分别调用 `AsSpan()`，传入空引用会在进入 Unity 原生函数之前失败。手部和眼睑现在用零长度原生数组表示省略的法线与切线。袖口逐帧写入形变时复用读出的顶点缓冲区。

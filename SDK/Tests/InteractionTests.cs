@@ -387,7 +387,7 @@ public static class InteractionTests {
    CheckOverviewOwnership(p,prefab,parts);
    CheckHandBindings(p,prefab,dir);
    CheckMaterialChannels(p,prefab,pack);
-   LiveOverviewTests.Run(p,prefab,paths,parts.Select(part=>part.sharedMesh).ToArray(),resolved);
+   LiveOverviewTests.Run(p,prefab,paths,parts.Select(part=>part.sharedMesh).ToArray(),resolved,pack,assets);
    OverviewMotionTests.Run(p,pack,assets,parts);
    int frames=CharacterBridge.Tests.BodyExercise.Run(p,prefab,paths,parts.Select(part=>part.sharedMesh).ToArray()).Count();
    Check(frames==31,"incomplete body exercise");

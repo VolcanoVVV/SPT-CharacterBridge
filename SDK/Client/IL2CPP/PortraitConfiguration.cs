@@ -12,12 +12,23 @@ internal sealed class PortraitConfiguration : IDisposable
     readonly List<Action> read = new();
     int revision = 1, applied;
     internal readonly PortraitStyle Style = new();
+    internal readonly GazeSettings Gaze = new();
     internal PortraitRoleSettings BindRole(Rig rig) => new(file, rig);
 
     internal PortraitConfiguration(ConfigFile file)
     {
         this.file = file;
         var rig = Style.rig;
+        const string gaze = "动作视线";
+        Bind(gaze,"启用镜头注视",true,"关闭后还原动作朝向。",v => Gaze.enabled = v);
+        Bind(gaze,"主界面待机注视",true,"角色预览待机时看向镜头。",v => Gaze.idle = v);
+        Bind(gaze,"所有场景看向摄像机",false,"覆盖分场景开关，仍遵守注视总开关。",v => Gaze.all = v);
+        Knob(gaze,"头部跟随强度",1,0,1,"设为零只移动眼睛。",v => Gaze.head = v);
+        Knob(gaze,"眼球跟随强度",1,0,1,"设为零只移动头部。",v => Gaze.eyes = v);
+        Knob(gaze,"跟随速度",1,.1f,5,"数值越小，跟随越慢。",v => Gaze.speed = v);
+        Knob(gaze,"开始转头的夹角（度）",15,0,45,"优先用眼球覆盖的角度。",v => Gaze.threshold = v);
+        Knob(gaze,"最大转头角度（度）",48,0,75,"相对动画的额外转头上限。",v => Gaze.limit = v);
+        Knob("动作","眨眼回弹",1,0,1,"双眼重新睁开时视线轻微回弹。",v => Gaze.rebound = v);
         const string mode = "场景切换", studio = "预览摄影棚", day = "日间室外", shade = "室内与夜间";
         const string section = "Lighting 3.0", weather = "环境响应", ink = "外轮廓", render = "渲染";
         Bind(mode,"三场景光照",true,"独立控制预览、室外与暗处光照。",v => Style.lighting = v);

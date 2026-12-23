@@ -109,8 +109,9 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
     }
 
     private PortraitRoleSettings BindRole(Rig rig) => rendering.BindRole(rig);
+    private GazeSettings Gaze => rendering.Gaze;
 
-    private void ApplyStyle(Portrait fx, PortraitRoleSettings role, bool initial)
+    private void ApplyStyle(Portrait fx, PortraitRoleSettings role, OverviewMotion motion, bool initial)
     {
         if (!rendering.Refresh() && !initial) return;
         if (!resources.Active)
@@ -121,7 +122,7 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
         }
         rendering.Style.Apply(resources.Contour, terrainMask);
         rendering.Style.Apply(fx);
-        role.Apply(fx);
+        role.Apply(fx, motion);
     }
 
     private string Inspect(EFT.PlayerBody body)
@@ -149,6 +150,8 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
         private OverviewRig rig;
         private OverviewMotion motion;
         private OverviewPortrait portrait;
+        private OverviewOptics optics;
+        private OverviewGaze gaze;
         private PortraitRoleSettings role;
         private Exception failure;
         public bool IsDone => request.isDone;
@@ -166,6 +169,7 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
                 if (id == null || CharacterAsset.Key(id) != key) return false;
                 var profile = CharacterAsset.ReadDisplay(bundle, key, out var assets);
                 OverviewDemand.Validate(id, profile);
+                runtime.resources.LoadEyes(runtime.Report);
                 var shader = CharacterAsset.ResolveDisplay(profile, bundle, runtime.resources.Renderer(assets.Addresses), assets);
                 rig = new OverviewRig(body.transform, profile, assets.Prefab, runtime.skins, error => failure ??= error,
                     candidate => motion = new OverviewMotion(candidate, bundle, assets, Environment.TickCount));
@@ -177,7 +181,11 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
                 }
                 role = runtime.BindRole(rig.Current);
                 portrait = new OverviewPortrait(rig.Current, shader, file.Crc, runtime.Report);
-                runtime.ApplyStyle(portrait.Effect, role, true);
+                runtime.ApplyStyle(portrait.Effect, role, motion, true);
+                optics = new OverviewOptics(rig.Current, portrait.Effect, role.Eyes, runtime.Report);
+                gaze = new OverviewGaze(rig.Current, runtime.Gaze, runtime.Report);
+                portrait.Observed = gaze.Observed;
+                runtime.Report($"Overview eyes {id} layout={profile.optics.origin} enabled={role.Eyes.enabled} active={optics.Active} film={EyeDriver.Filter != null} lids={optics.Lids}");
                 runtime.demand.Clear();
                 runtime.Report("Bound overview " + key);
                 return true;
@@ -187,12 +195,14 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
 
         public bool Update()
         {
+            gaze.Restore();
+            optics.Restore();
             bool active = rig.Tick();
             if (failure != null) throw new InvalidOperationException("Overview update " + key, failure);
             if (active)
             {
-                motion.Tick(Time.unscaledDeltaTime);
-                runtime.ApplyStyle(portrait.Effect, role, false);
+                runtime.ApplyStyle(portrait.Effect, role, motion, false);
+                motion.Tick(Time.unscaledDeltaTime, optics, gaze);
                 portrait.Tick();
             }
             return active;
@@ -202,7 +212,11 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
         {
             try
             {
-                try { portrait?.Dispose(); }
+                try
+                {
+                    try { ReleaseEyes(); }
+                    finally { portrait?.Dispose(); }
+                }
                 finally
                 {
                     portrait = null;
@@ -228,6 +242,13 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
                 if (owned) owned.Unload(true);
             }
             if (failure != null) runtime.Report("Overview rig failure " + failure);
+        }
+
+        private void ReleaseEyes()
+        {
+            if (portrait != null) portrait.Observed = null;
+            try { gaze?.Dispose(); }
+            finally { gaze = null; optics?.Dispose(); optics = null; }
         }
     }
 

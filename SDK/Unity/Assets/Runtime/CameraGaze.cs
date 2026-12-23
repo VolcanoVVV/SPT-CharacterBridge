@@ -37,7 +37,11 @@ public sealed class VisualTarget {
   return Mathf.Atan2(forward.x,forward.z)*Mathf.Rad2Deg;
  }
  public bool Observe(Camera cam,Renderer skin,Vector3 focus,Vector3 pivot,int priority){
-  if(!cam||!skin||!skin.enabled||!skin.gameObject.activeInHierarchy||cam.stereoEnabled||
+  return cam&&!(PortraitPlatform.Stereo&&cam.stereoEnabled)&&ObservePrepared(cam,skin,focus,pivot,priority);
+ }
+ // The preview renderer has already validated the active eye and XR layout.
+ internal bool ObservePrepared(Camera cam,Renderer skin,Vector3 focus,Vector3 pivot,int priority){
+  if(!cam||!skin||!skin.enabled||!skin.gameObject.activeInHierarchy||
      skin.shadowCastingMode==UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly)return false;
   int layer=skin.gameObject.layer;
   if((cam.cullingMask&(1<<layer))==0)return false;

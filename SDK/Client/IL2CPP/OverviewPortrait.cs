@@ -16,6 +16,7 @@ internal sealed class OverviewPortrait : IDisposable {
     internal int Candidates { get; private set; }
     internal string Status => fx.Status;
     internal Portrait Effect => fx;
+    internal Action<Camera> Observed { get; set; }
 
     internal OverviewPortrait(Rig rig, Shader shader, uint crc, Action<string> log) {
         if (rig == null || !rig.Preview || !rig.Showing) throw new InvalidOperationException("Missing overview rig");
@@ -70,6 +71,7 @@ internal sealed class OverviewPortrait : IDisposable {
                 return;
             }
             Prepared++;
+            Observed?.Invoke(camera);
             if (Prepared == 1)
                 log?.Invoke($"Portrait prepared {rig.P.id} camera={camera.name} path={camera.actualRenderingPath} size={camera.pixelWidth}x{camera.pixelHeight} samples={fx.LastSamples} mode={fx.Status} draws={fx.LastDraws}");
         } catch (Exception error) { Fault(camera, error); }
@@ -101,6 +103,7 @@ internal sealed class OverviewPortrait : IDisposable {
     public void Dispose() {
         if (disposed) return;
         disposed = true;
+        Observed = null;
         try {
             if (subscribed) {
                 try { Camera.onPreCull -= before; }
