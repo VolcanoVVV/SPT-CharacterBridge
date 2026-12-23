@@ -161,6 +161,50 @@ $check = & ./SDK/Tests/NativeRig/New-NativeRigCheck.ps1 -Workspaces $p,$d -GameD
 
 实机先看账号选择界面，再打开自定义，检查右侧特写与左侧缩略图，最后回总览。核对每个实际相机首次 `Portrait prepared` 和 `Portrait post-render`。单件预期 hosts=1，完整替身预期 hosts=0 且 rigs 大于零。已有缓存的静态图可能不会重新请求绘制，不能凭相机日志推断最终 UI 像素。保持未选中的原版角色和档案不变。
 
+#### 试点卡片实机回归
+
+5.0debug 的 `c2f634d` 能触发图标绘制，但全套角色会出现全透明卡片。换装后透明问题随完整套装切换。图标生成器也使用 PlayerBody 和 MenuPlayerPoser，判定为预览并不足以授予隐藏宿主的权限。`cc0746f` 将替身限制在实际拥有该身体的 PlayerModelView，其他预览继续逐部件应用 Portrait。
+
+穿戴达妮娅时，`Camera_matchmaker` 的 780×1500 和 1766×1864、`Camera_inventory` 的 1248×1814 均有绘制与后处理记录。实机 `PlayerIconCamera` 在 1000×1000 目标上重新绘制了两张 500×500 的卡片。取样和人工看图都通过。达妮娅有 10598 个可见样本，其中 9283 个达到亮度阈值。佩丽卡分别为 8575 和 5435。账号、右侧大图和总览仍需另看最终画面。不同安装的文件编号和缓存键会变化。
+
+下面的只读检查适用于本次两名试点的默认画风和图标尺寸。在 Windows PowerShell 7 中将 `CB_GAME` 指向游戏根目录，打开自定义头部页，等图片写入完成。每隔四个像素取样，排除空白、只剩衣领和大面积暗脸。人工检查裁切、五官及角色身份。脚本已用本轮两张正常图片、两张旧暗图和三张透明图验证。
+
+```powershell
+Add-Type -AssemblyName System.Drawing
+$folder = Join-Path $env:CB_GAME 'SPT_Runtime/user/sptappdata/live/PlayerIcons'
+$index = Get-Content -LiteralPath "$folder/index.json" -Raw | ConvertFrom-Json -AsHashtable
+function Test-PilotCard([string]$key) {
+    $number = $index[$key]
+    if ("$number" -notmatch '^[0-9]+$') { throw 'Missing cache entry' }
+    $data = [IO.MemoryStream]::new([IO.File]::ReadAllBytes("$folder/$number.png"))
+    try {
+        $image = [Drawing.Bitmap]::new($data)
+        try {
+            if ($image.Width -ne 500 -or $image.Height -ne 500) { throw 'Check sampling scale' }
+            $visible = $lit = 0
+            for ($y = 0; $y -lt 500; $y += 4) {
+                for ($x = 0; $x -lt 500; $x += 4) {
+                    $pixel = $image.GetPixel($x, $y)
+                    if ($pixel.A -le 10) { continue }
+                    $visible++
+                    if ($pixel.R + 2 * $pixel.G + $pixel.B -ge 480) { $lit++ }
+                }
+            }
+            "$number.png visible=$visible lit=$lit"
+            if ($visible -lt 3000 -or $lit -lt 1000) { throw 'Missing or dark pilot card' }
+        } finally { $image.Dispose() }
+    } finally { $data.Dispose() }
+}
+$seen = @{}
+foreach ($line in Get-Content -LiteralPath "$env:CB_GAME/BepInEx/LogOutput.log") {
+    if ($line -match 'Portrait icon characterbridge/(daniya|perlica)\.bundle cache key=(-?\d+)$') {
+        Test-PilotCard $Matches[2]
+        $seen[$Matches[1]] = $true
+    }
+}
+if ($seen.Count -ne 2) { throw 'Open both pilot cards first' }
+```
+
 ### IL2CPP 形变缓冲区回归
 
 达妮娅若出现 `Expected rest, got host`，先核对前一条 `Hand rest fallback`。旧版仅记录了空引用异常消息。目标 5.0debug 的 UnityEngine.CoreModule 互操作程序集在 `Mesh.GetBlendShapeFrameVertices` 内对三个输出数组分别调用 `AsSpan()`，传入空引用会在进入 Unity 原生函数之前失败。手部和眼睑现在用零长度原生数组表示省略的法线与切线。袖口逐帧写入形变时复用读出的顶点缓冲区。
