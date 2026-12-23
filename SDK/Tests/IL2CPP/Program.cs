@@ -7,6 +7,7 @@ using BepInEx.Unity.IL2CPP;
 using CharacterBridge;
 using CharacterBridge.Tests;
 using Mono.Cecil;
+using Mono.Cecil.Cil;
 
 // Use the target loader's real discovery and configuration code. Never write under GameDir.
 string root = Path.GetFullPath(args[0]);
@@ -143,7 +144,7 @@ static class Tests
         // setters the same copy can allocate a full native array on every frame.
         var expected = new HashSet<string>
         {
-            "Binding.GetBlendShapeFrameVertices", "LidMap.GetBlendShapeFrameVertices",
+            "Binding.GetBlendShapeFrameVertices", "LidMap.GetBlendShapeFrameVertices", "Cuff.AddBlendShapeFrame",
             "ActionGrounding.RaycastNonAlloc", "View.SetVectorArray", "PmxPlayer.set_uv",
             "Binding.set_bindposes", "LowerPose.set_bindposes", "ArmSkin.set_vertices"
         };
@@ -154,18 +155,37 @@ static class Tests
         {
             if (call.Operand is not MethodReference target) continue;
             var key = type.Name + "." + target.Name;
-            if (!expected.Contains(key)) continue;
+            // The target Unity 6 getter calls AsSpan even on omitted channels.
+            // Check all reads, including any new ones outside the original two callers.
+            bool frame = target.DeclaringType.FullName == "UnityEngine.Mesh" &&
+                         (target.Name == "GetBlendShapeFrameVertices" || key == "Cuff.AddBlendShapeFrame");
+            if (!expected.Contains(key) && !frame) continue;
             seen.Add(key);
             var prev = call.Previous;
-            // Setter arrays are last. The two output APIs supply up to three
-            // scalar or null arguments after the buffer in these call sites.
-            int window = target.Name is "GetBlendShapeFrameVertices" or "RaycastNonAlloc" ? 8 : 1;
+            if (frame)
+            {
+                Check(prev?.OpCode == OpCodes.Ldsfld && prev.Previous?.OpCode == OpCodes.Ldsfld &&
+                      prev.Operand is FieldReference empty && empty.Name == "Empty" &&
+                      empty.DeclaringType.FullName == "CharacterBridge.BlendShapeBuffers" &&
+                      prev.Previous.Operand is FieldReference other && other.FullName == empty.FullName,
+                    "unsafe optional blend shape buffers at " + key);
+                prev = prev.Previous.Previous;
+                Check(prev != null && prev.OpCode != OpCodes.Ldnull, "missing vertex buffer at " + key);
+            }
+            // RaycastNonAlloc also supplies scalar arguments after its output buffer.
+            int window = target.Name == "RaycastNonAlloc" ? 8 : 1;
             for (int n = 0; n < window && prev != null; n++, prev = prev.Previous)
                 if (prev.Operand is MethodReference conversion && conversion.Name == "op_Implicit" &&
                     conversion.Parameters[0].ParameterType.IsArray)
                     throw new Exception("Implicit array copy at " + key);
         }
-        Check(seen.SetEquals(expected), "missing array checks " + string.Join(", ", expected.Except(seen)));
+        Check(expected.IsSubsetOf(seen), "missing array checks " + string.Join(", ", expected.Except(seen)));
+        var buffers = module.GetType("CharacterBridge.BlendShapeBuffers");
+        var init = buffers.Methods.Single(m => m.Name == ".cctor");
+        var store = init.Body.Instructions.Single(i => i.OpCode == OpCodes.Stsfld &&
+            i.Operand is FieldReference field && field.Name == "Empty");
+        Check(store.Previous.OpCode == OpCodes.Newobj && store.Previous.Previous.OpCode == OpCodes.Ldc_I4_0,
+            "omitted shape channels require an empty native array");
         Console.WriteLine("PASS native output and reusable mesh buffers");
     }
 

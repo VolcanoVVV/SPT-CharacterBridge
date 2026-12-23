@@ -87,10 +87,11 @@ public sealed class LidMap {
 #if CB_IL2CPP
    // Unity writes into this array. Never marshal an output argument through a temporary copy.
    var delta=new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector3>(mesh.vertexCount);
+   mesh.GetBlendShapeFrameVertices(wink,mesh.GetBlendShapeFrameCount(wink)-1,delta,BlendShapeBuffers.Empty,BlendShapeBuffers.Empty);
 #else
    var delta=new Vector3[mesh.vertexCount];
-#endif
    mesh.GetBlendShapeFrameVertices(wink,mesh.GetBlendShapeFrameCount(wink)-1,delta,null,null);
+#endif
    double moment=0;
    for(int j=0;j<position.Length;j++)moment+=(position[j].x-center)*delta[j].sqrMagnitude;
    swap=moment>0;

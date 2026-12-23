@@ -49,7 +49,7 @@ public static class FirstPersonHands {
   try{
    var data=HandProfile.Resolve(profile,avatar);
    if(data!=null)return new Binding(sm,avatar,profile,values,data);
-  }catch(Exception error){Debug.LogWarning("Hand rest fallback: "+error.Message);}
+  }catch(Exception error){Debug.LogWarning("Hand rest fallback: "+error);}
   return null;
  }
  // Prefer explicit role drivers to legacy topology recovery.
@@ -73,7 +73,11 @@ public static class FirstPersonHands {
    readonly float[,] clearance=new float[4,5];
    readonly Vector3[] basis=new Vector3[4];
    readonly int[] shapes=new int[4];
+#if CB_IL2CPP
+   public Cuff(Binding driver,string side,Vector3[] rest,int[] fabric,Il2CppStructArray<Vector3> delta){
+#else
    public Cuff(Binding driver,string side,Vector3[] rest,int[] fabric,Vector3[] delta){
+#endif
     Node Joint(string id)=>driver.joints[id+side];
     wrist=Joint("hand");fore=Joint("lowerarm");
     probes=new[]{Joint("middle_01"),Joint("index_01"),Joint("pinky_01"),Joint("thumb_02"),Joint("middle_02")};
@@ -89,7 +93,7 @@ public static class FirstPersonHands {
       var restOffset=Quaternion.Inverse(fore.align)*BindPoint(probes[j]);
       clearance[k,j]=Mathf.Max(.050f-(j==0?.028f:.015f),Vector3.Dot(restOffset,basis[k])+.001f);
      }
-     Array.Clear(delta,0,delta.Length);
+     delta.AsSpan().Clear();
      foreach(int i in fabric){
       var p=rest[i]-wrist.origin;float u=Vector3.Dot(p,axis);
       if(u<-.092f||u>.06f||p.sqrMagnitude>.023f)continue;
@@ -98,7 +102,11 @@ public static class FirstPersonHands {
       delta[i]=(d*.022f-axis*.011f)*weight*Mathf.Max(0,Vector3.Dot(d,basis[k]));
      }
      shapes[k]=driver.renderMesh.blendShapeCount;
+#if CB_IL2CPP
+     driver.renderMesh.AddBlendShapeFrame("Cuff"+side+k,100,delta,BlendShapeBuffers.Empty,BlendShapeBuffers.Empty);
+#else
      driver.renderMesh.AddBlendShapeFrame("Cuff"+side+k,100,delta,null,null);
+#endif
     }
    }
    public void Apply(SkinnedMeshRenderer target,float scale,MotionContacts.Quality quality,float gain){
@@ -123,11 +131,10 @@ public static class FirstPersonHands {
    if(!renderMesh.isReadable)return;
    Vector3[] v=renderMesh.vertices;
 #if CB_IL2CPP
-   // This call writes to its argument. An implicit conversion of a managed
-   // array would discard the results in a temporary native buffer.
-   var frame=new Il2CppStructArray<Vector3>(v.Length);
-   renderMesh.GetBlendShapeFrameVertices(shape,0,frame,null,null);
-   Vector3[] d=frame;
+   // Reuse the native rest output for every cuff frame. AddBlendShapeFrame
+   // copies its inputs immediately, so neither cuff needs a second buffer.
+   var d=new Il2CppStructArray<Vector3>(v.Length);
+   renderMesh.GetBlendShapeFrameVertices(shape,0,d,BlendShapeBuffers.Empty,BlendShapeBuffers.Empty);
 #else
    var d=new Vector3[v.Length];
    renderMesh.GetBlendShapeFrameVertices(shape,0,d,null,null);

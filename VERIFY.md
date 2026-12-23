@@ -117,6 +117,12 @@ $check = & ./SDK/Tests/NativeRig/New-NativeRigCheck.ps1 -Workspaces $p,$d -GameD
 
 首次运行在佩丽卡完成 31 帧、恢复并卸载后失去 MenuScreen，旧探针直接报错退出，未执行达妮娅。新版按输入顺序检查两个不同的角色。主菜单连续可见 500 毫秒才开始或继续采样，隐藏时暂停，丢失对象时每秒最多重查一次。五分钟总时限覆盖首次等待和中途暂停。佩丽卡的 host 路径不测掌心误差，日志标注 `palm=n/a`。达妮娅的 rest 路径逐帧检查双侧掌心误差不超过 0.1 毫米和每侧五指。
 
+### IL2CPP 形变缓冲区回归
+
+达妮娅若出现 `Expected rest, got host`，先核对前一条 `Hand rest fallback`。旧版仅记录了空引用异常消息。目标 5.0debug 的 UnityEngine.CoreModule 互操作程序集在 `Mesh.GetBlendShapeFrameVertices` 内对三个输出数组分别调用 `AsSpan()`，传入空引用会在进入 Unity 原生函数之前失败。手部和眼睑现在用零长度原生数组表示省略的法线与切线。袖口逐帧写入形变时复用读出的顶点缓冲区。
+
+客户端测试检查编译后的调用点及共享空数组的初始化。Unity 编辑器里的 `GripCheck.Run` 覆盖两名角色、三档帧率和宿主状态还原。两项检查均不能替代上述主菜单原生复验。独立探针走共享手部求解器，不加载旧版 LocalRole.Daniya 扩展。迁移该扩展时还需核对 `RolePacks/Daniya/DaniyaHands.cs` 中的同类读取。
+
 ## 0.9.0 P4 · 全身骨架与交互离线回归
 
 执行前准备上面两份通过 Unity 6 回读的角色工作目录。脚本只复制已验证的展示包和头、上衣、下装宿主包，使用副本中的 SPT_Runtime，运行完恢复本进程的环境变量。分别运行四次 Unity 批处理，将结果写入 Run.log、Rifles.log、Props.log、Wrists.log。
