@@ -8,6 +8,9 @@ using CharacterBridge;
 using CharacterBridge.Tests;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
+using Key = CharacterBridge.PreviewWeapons.Key;
+using Mount = CharacterBridge.PreviewWeapons.Mount;
+using Match = CharacterBridge.PreviewWeapons.Match;
 
 // Use the target loader's real discovery and configuration code. Never write under GameDir.
 string root = Path.GetFullPath(args[0]);
@@ -413,8 +416,71 @@ static class Tests
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static void CheckLoadout(){
+        var shotgun=new Key("clone-a","MP133");
+        var other=new Key("clone-b","MP133");
+        var pistol=new Key("clone-c","L6",Mount.Holster,false);
+        var original=new Key("real-a","MP133",Mount.Sling);
+        var l=new PreviewWeapons.Loadout{sling=shotgun,holster=pistol,complete=true};
+        void Expect(Key hand,Mount expected,Match route,bool rifle=true){
+            var m=l.Resolve(hand,rifle,out var via);
+            Check(m==expected&&via==route,$"selected {m} by {via}, expected {expected} by {route}");
+            foreach(var place in new[]{Mount.Sling,Mount.Back,Mount.Holster}){
+                var key=l.At(place);
+                if(!key.Known)continue;
+                Check(l.Hide(place,key,hand,m,false)==(place==expected),"wrong visual "+place);
+                Check(!l.Hide(place,key,hand,m,true),"dance "+place);
+            }
+        }
+        // Reproduce .28: identical gun but unequal instance IDs in the copy.
+        Check(original.id!=shotgun.id,"fixture must use regenerated IDs");
+        Expect(original,Mount.Sling,Match.Source);
+        Expect(new Key("real-a","MP133"),Mount.Sling,Match.UniqueTemplate);
+        Expect(default,Mount.Sling,Match.SinglePrimary);
+        Expect(default,Mount.None,Match.None,false);
+        Expect(pistol,Mount.Holster,Match.Instance,false);
+        Expect(new Key("real-c","L6",Mount.Holster,false),Mount.Holster,Match.Source,false);
+        Expect(new Key("elsewhere","other"),Mount.None,Match.None);
+        Check(l.Hide(Mount.Back,default,original,Mount.Sling,false),"empty alternate");
+        Check(!l.Hide(Mount.Back,default,pistol,Mount.Holster,false),"pistol with primary");
+        Check(l.Hide(Mount.Extra,default,original,Mount.Sling,false),"separate clone");
+        Check(!l.Hide(Mount.Extra,default,original,Mount.Sling,true),"stowed clone");
+        Check(!l.Hide(Mount.Extra,default,pistol,Mount.Holster,false),"sidearm");
+        l.back=other;
+        Check(!l.Hide(Mount.Extra,default,original,Mount.Sling,false),"same second gun");
+        Expect(original,Mount.Sling,Match.Source);
+        Expect(new Key("real-b","MP133",Mount.Back),Mount.Back,Match.Source);
+        Expect(new Key("clone-b","MP133",Mount.Sling),Mount.Back,Match.Instance);
+        Expect(new Key("real-b","MP133"),Mount.None,Match.None);
+        Expect(default,Mount.None,Match.None);
+        Check(!l.Hide(Mount.Back,default,original,Mount.Sling,false),"second gun");
+        l.back=new Key("different","rifle");
+        Expect(new Key("real-b","rifle"),Mount.Back,Match.UniqueTemplate);
+        l.sling=default;
+        Expect(default,Mount.Back,Match.SinglePrimary);
+        l.complete=false;
+        Expect(default,Mount.None,Match.None);
+        Expect(new Key("real-b","rifle"),Mount.None,Match.None);
+        Expect(l.back,Mount.Back,Match.Instance);
+        Console.WriteLine("LOADOUT PASS clone, source, pistol, empty mount, dual, stow, unknown, incomplete");
+    }
+
     static void WorkshopChecks()
     {
+        const BindingFlags declared = BindingFlags.Public | BindingFlags.NonPublic |
+            BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        static void Expect(Type owner, string method, params Type[] args)
+        {
+            Check(owner.GetMethod(method, declared, null, args, null) != null,
+                "IL2CPP workshop method missing " + owner.FullName + "." + method);
+        }
+        Expect(typeof(EFT.PlayerBody.SlotView), "DestroyCurrentModel");
+        Expect(typeof(EFT.InputSystem.InputManager), "Update");
+        Expect(typeof(EFT.InputSystem.InputPreset), "UpdateInput",
+            typeof(Il2CppSystem.Collections.Generic.List<EFT.InputSystem.ECommand>),
+            typeof(Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<float>), typeof(float));
+        Console.WriteLine("PASS IL2CPP workshop input and equipment method signatures");
+        CheckLoadout();
         var mouse = new StudioPointer();
         Check(mouse.Blocks(1, true, 1, 1, 0, false) &&
               mouse.Blocks(2, false, 1, 0, 0, false) &&

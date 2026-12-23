@@ -68,14 +68,17 @@ internal sealed partial class WorkshopRuntime
                 var body = view.PlayerBody;
                 if (!body || body.SlotViews is not { } slots) continue;
                 var held = body._itemInHands?.Value;
+                var weapon = view._playerModelLoader?._weaponPrefab;
+                var hand = weapon ? weapon.transform : null;
                 int count = slots.Count;
                 for (int i = 0; i < count; ++i)
                 {
                     var slot = slots.GetByIndex(i);
                     if (slot == null || (SlotBit(slot.EquipmentSlot) & mask) == 0 || Same(held, slot._item)) continue;
-                    if (slot.Renderers is { } renderers) foreach (var r in renderers) if (r) hidden.Add(r);
-                    if (slot.Model) Include(slot.Model.transform);
-                    if (slot.Dresses is { } dresses) foreach (var dress in dresses) if (dress) Include(dress.transform);
+                    if (slot.Renderers is { } renderers)
+                        foreach (var r in renderers) if (r && !GearVisibility.Held(r.transform, hand)) hidden.Add(r);
+                    if (slot.Model) Include(slot.Model.transform, hand);
+                    if (slot.Dresses is { } dresses) foreach (var dress in dresses) if (dress) Include(dress.transform, hand);
                 }
             }
         }
@@ -87,8 +90,9 @@ internal sealed partial class WorkshopRuntime
         }
     }
 
-    void Include(Transform root)
+    void Include(Transform root, Transform hand)
     {
+        if (GearVisibility.Held(root, hand)) return;
         foreach (var item in root.GetComponentsInChildren<Renderer>(true)) if (item) hidden.Add(item);
     }
 
