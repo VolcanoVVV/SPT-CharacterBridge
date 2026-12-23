@@ -11,6 +11,19 @@ internal sealed class PreviewAnimator : System.IDisposable {
     }
     static readonly Dictionary<Animator, Lease> active = new();
     Animator current;
+    internal Animator Current => current;
+
+    // Sample the final animator parameters together with the host's wrists.
+    // The first idle event may leave the operation active, and a start
+    // callback can already have returned to idle by the time it exits.
+    internal static void Read(Animator animator, int typeKey, int operationKey, out int type, out bool moving, bool readOperation = true) {
+        type = -1;
+        moving = false;
+        if (!animator || !animator.isInitialized) return;
+        type = animator.GetInteger(typeKey);
+        moving = readOperation && animator.GetBool(operationKey);
+    }
+
     internal void Bind(Animator animator) {
         if (current && current == animator) return;
         Dispose();

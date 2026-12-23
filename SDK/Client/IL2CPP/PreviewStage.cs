@@ -39,7 +39,7 @@ internal sealed class PreviewStage : IDisposable {
 #endif
         internal IEquipment equipment;
         internal Camera fittedCamera;
-        internal bool posed, weatherFailed;
+        internal bool posed, pending, weatherFailed;
         internal float sampled, nextProbe;
         internal OverviewMotion motion;
         internal OverviewOptics optics;
@@ -124,6 +124,7 @@ internal sealed class PreviewStage : IDisposable {
     readonly Action<Rig> pose, firstPose;
     internal bool SamplePreviewAtCull;
     bool pendingPose;
+    int poseMask;
     readonly HashSet<Camera> cameras = new HashSet<Camera>();
     readonly HashSet<Camera> finished = new HashSet<Camera>();
     readonly List<Camera> stale = new List<Camera>();
@@ -457,7 +458,16 @@ internal sealed class PreviewStage : IDisposable {
     }
 
     void FirstPose(Rig rig) {
-        if (!actors[rig].posed) Pose(rig);
+        var actor = actors[rig];
+        if (!actor.pending && actor.posed) return;
+        // An earlier thumbnail/depth camera may not render this actor.
+        // Do not consume another layer's only animation sample for this frame.
+        if (!World && SamplePreviewAtCull && (poseMask & (1 << rig.Drivers[0].gameObject.layer)) == 0) {
+            actor.pending = pendingPose = true;
+            return;
+        }
+        actor.pending = false;
+        Pose(rig);
     }
 
     internal void Tick(float dt) {
@@ -471,7 +481,9 @@ internal sealed class PreviewStage : IDisposable {
         // MenuPlayerPoser finishes its IK in LateUpdate, potentially after
         // BridgeDriver. Consume that final sample once, before the first draw.
         pendingPose = !World && SamplePreviewAtCull && count > 0;
-        if (!pendingPose) bodies.Update(pose);
+        if (pendingPose) {
+            foreach (var actor in actors.Values) actor.pending = true;
+        } else bodies.Update(pose);
         if (bodies.Count != count) dirty = true;
         if (World && Weather != null && response.Step(Weather, profile.art, Effect.ReceivesWeather, out float rain))
             Effect.Weather(-1, response.Wet, rain);
@@ -508,10 +520,10 @@ internal sealed class PreviewStage : IDisposable {
         bool changed = Reconcile(false);
         if ((pendingPose || changed) && bodies.Count != 0) {
             if (delta <= 0) delta = CharacterDetail.PresentationDelta(!World, Time.unscaledDeltaTime);
-            bool sample = pendingPose;
+            poseMask = camera.cullingMask;
             pendingPose = false;
             int count = bodies.Count;
-            bodies.Update(sample ? pose : firstPose);
+            bodies.Update(firstPose);
             // A driver can be invalidated during a pose callback. Keep the
             // retry scheduled even if no skin notification follows.
             if (bodies.Count != count) { incomplete = true; retry = 8; }

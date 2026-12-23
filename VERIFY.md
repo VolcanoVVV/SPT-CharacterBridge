@@ -543,7 +543,7 @@ Unity 6000.5.7f1 在四个屈指、转腕姿势中对两骨混合且位于指关
 
 合并实机验证时，由测试者依次持枪、开镜、换弹及切换武器，检查虎口、扳机指、托枪手和袖口。对照 First person hands 的 route 和 Hand pose 的 camera、scale、knuckles、rest。打开 Ctrl+F11 将第一人称手臂放大调到零对照原比例，再恢复原设置。切换视角和停舞后核对重新绑定及日志。
 
-## 0.9.0 P5.8 菜单武器检视跟随
+## 0.9.0 P5.8 菜单武器检视跟随（历史回调版）
 
 5.0debug 的 MenuPlayerPoser 在开始、结束武器操作和回到待机时分别通知对应预览实例。双手枪与单手枪使用主握点，检视期间允许副手脱离。菜单预览在相机剔除前读最终姿势，同帧多个相机只推进一次。释放预览时还原原动画器的剔除模式。
 
@@ -578,3 +578,24 @@ Unity 6000.5.7f1 读取与 5.0debug 相同的 pilot-common 动作包（SHA256 `8
 1. 从 PMC 选择到战局加载结束观察体型、手指及握持。加载相机应保持完整角色，不应在世界创建后持续回落到三件原始蒙皮。若出现 display lost，结合后续握持和画面判断重建。相机日志仅在首次准备及重新建立记录。
 2. 同局第一人称切到自由镜头，核对 `Player grip` 的 view、motion、camera 和 scale。测试检视、换弹、切枪、治疗和投掷。恢复第一人称后核对手臂与瞄具，正常离场检查释放。切换视角不改变玩家碰撞或操作输入。
 3. 旧实机日志提示 MenuPlayerPoser.OnWeaponOperationEnd 存在内联调用，OnWeaponIdleStart 有共享实现。此次视角分支不依赖这两个事件。菜单检视仍须单独核对原生事件实际派发和动作结束后的手势。
+
+## 0.9.0 P5.8 原生动画采样、双骨架重绑和外部视角隔离
+
+2026-12-24。此节取代前文依赖 MenuPlayerPoser 事件的检视判据。5.0debug 上一轮客户端为 `b809768`。日志提示 OnWeaponOperationEnd 内联到 OnWeaponOperationStart，OnWeaponIdleStart 与 IEventsConsumer.OnIdleStart 共享实现。该轮没有记录检视事件。加载相机曾记录完整骨架，未见重复回落记录。舞蹈环绕镜头对应的 FirstPerson 记录不能验证 Freecam。
+
+### 实现依据
+
+- 本地 4.1 客户端中，开始回调内可直接取消，首次 idle 也可能只清除延迟标记。操作期间动画器维护 UI_WEAPON_OPERATION。武器类别来自 WEAPON_TYPE，_weaponAnimationType 为动作索引。5.0 客户端删除三个事件补丁，在可绘制当前模型的首个相机读取该模型动画器及最终手腕姿势。控制器更换时归还旧剔除设置。无法读取操作位时保留有效的武器类别，缺少类别时仅对加载器仍持有的同一物品尝试分类。
+- 皮肤重新应用后即使骨盆、网格及渲染器未变，也按骨骼对象逐一核对。仅绑定和重新核对时读取骨骼数组。Skin.Apply 通知按当前装备归属分发，已登记的玩家在关闭菜单预览时也接收更新。战局相机绘制前处理晚到的皮肤通知。
+- 核心保留原生 ThirdPerson。单独的 [外部视角适配](SDK/Client/Compatibility/ExternalViewAdapters.cs) 仅对已加载的 com.terkoiz.freecam 1.4.9 接受额外的 FreeCamera 枚举。不更改游戏视角、控制器或镜头。未安装、版本不符及重置后都关闭额外识别。
+
+### 离线验证
+
+- 5.0debug 互操作程序集、核心包及带舞蹈和角色扩展的组合包通过构建。检查增量包内的核心 DLL，共 23 个 ModulePatch，未引用三个旧回调及动作索引。确认两个参数的读取方法存在。核心无 Freecam、Fika 或 Dance 程序集依赖。
+- Unity 6000.5.7f1 的 AnimatorController 覆盖检视中途接入、延迟 idle、同帧取消、控制器替换、单手枪及近战切换。1000 次稳定读取测得托管分配 0 B。此用例使用测试控制器，无法证明原生游戏对参数的写入时序。
+- 达妮娅和佩丽卡均通过 PALM REBIND、PREVIEW LATE POSE、PREVIEW HANDOFF 和 WORLD REBIND。保持旧骨存活，更换同名手掌并旋转 35°，确认新手掌驱动展示模型。战局模拟在 Tick 与 Collect 之间向场景提交重绑并检查当帧接管和恢复。稳定绑定更新 120 次测得托管分配 0 B。
+- 30、60、120 Hz 的 PREVIEW INSPECT 及 WORLD GRIP 模拟中，两人主握点最大误差分别为 0.0005 mm 和 0.0004 mm。持续跟随、物品换父、武器子相机排除和绘制后恢复均在离线场景核对。
+
+### 合并实测判据
+
+由测试者操作，开发侧只读日志。按总览、成就、PMC 选择和加载页连续观察手腕、手指和枪械。对照 `Preview weapon … operation=start/end source=animator`，确认检视、取消、再检视和切枪时手势随动作变化。只在观察到状态变化时记录，跨画面销毁或同帧取消不要求日志成对。保留原生 ThirdPerson 与可选 Freecam 的分组记录，核对 `Player grip` 的 view、motion、camera、scale 以及回到第一人称和正常离场的恢复。实机还需确认原生 Skin.Apply 回调、动画器参数和第三方实际加载顺序。

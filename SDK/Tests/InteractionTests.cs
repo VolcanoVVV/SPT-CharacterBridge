@@ -11,7 +11,59 @@ using Object=UnityEngine.Object;
 public static class InteractionTests {
  static void Check(bool ok,string message){if(!ok)throw new Exception(message);}
  public static void Run()=>Run(false);
- public static void Rifles()=>Run(true);
+ static void CheckAnimator(){
+  var root=new GameObject("Preview animation test");
+  var controller=new UnityEditor.Animations.AnimatorController();
+  var other=new GameObject("Pooled animation test");
+  var first=root.AddComponent<Animator>();
+  var second=other.AddComponent<Animator>();
+  var typeKey=Animator.StringToHash("weapon");
+  var operationKey=Animator.StringToHash("operation");
+  try{
+   controller.AddParameter("weapon",AnimatorControllerParameterType.Int);
+   controller.AddParameter("operation",AnimatorControllerParameterType.Bool);
+   controller.AddLayer("Preview");
+   var graph=controller.layers[0].stateMachine;
+   graph.defaultState=graph.AddState("Idle");
+   using var lease=new PreviewAnimator();
+   HoldMotion Sample(){
+    PreviewAnimator.Read(lease.Current,typeKey,operationKey,out var type,out var moving);
+    return PreviewGrip.Motion(type,7,8,9,10,moving);
+   }
+   Check(Sample()==HoldMotion.Shared,"missing animator reused an operation");
+   foreach(var animator in new[]{first,second}){
+    animator.runtimeAnimatorController=controller;
+    animator.Rebind();animator.Update(0);
+    Check(animator.isInitialized,"preview controller did not initialize");
+    animator.SetInteger(typeKey,7);
+   }
+   // No callbacks. Join mid-operation, see a delayed idle, then cancellation.
+   first.SetBool(operationKey,true);
+   lease.Bind(first);
+   Check(Sample()==HoldMotion.Inspect&&Sample()==HoldMotion.Inspect,"joined or delayed operation");
+   first.SetBool(operationKey,false);
+   Check(Sample()==HoldMotion.Firearm,"operation did not settle");
+   first.SetBool(operationKey,true);first.SetBool(operationKey,false);
+   Check(Sample()==HoldMotion.Firearm,"same-frame cancellation");
+   first.SetBool(operationKey,true);
+   lease.Bind(second);
+   Check(Sample()==HoldMotion.Firearm,"operation leaked across animators");
+   second.SetInteger(typeKey,9);second.SetBool(operationKey,true);
+   Check(Sample()==HoldMotion.Melee,"gesture changed item category");
+   second.SetInteger(typeKey,8);
+   Check(Sample()==HoldMotion.Inspect,"one-handed operation");
+   second.SetBool(operationKey,false);
+   for(int i=0;i<64;i++)Sample();
+   long start=GC.GetAllocatedBytesForCurrentThread();
+   for(int i=0;i<1000;i++)Check(Sample()==HoldMotion.Firearm,"unstable operation");
+   long bytes=GC.GetAllocatedBytesForCurrentThread()-start;
+   Check(bytes==0,"animator sample allocated "+bytes);
+   lease.Bind(null);
+   Check(Sample()==HoldMotion.Shared,"stale controller");
+   Debug.Log("ANIMATOR STATE PASS reads=1000 bytes="+bytes);
+  }finally{Object.DestroyImmediate(root);Object.DestroyImmediate(other);Object.DestroyImmediate(controller);}
+ }
+ public static void Rifles(){CheckAnimator();Run(true);}
  public static void Props()=>Run(false,true);
  public static void Wrists()=>Run(false,false,true);
  public static void WristBaseline()=>Run(false,false,true,true);
@@ -209,6 +261,32 @@ public static class InteractionTests {
    for(int i=0;i<120;i++)bindings.Update(pose);
    long allocated=GC.GetAllocatedBytesForCurrentThread()-before;
    Check(allocated==0,"body update allocated "+allocated);
+   // Reuse the same skins, meshes, root and bone names, but swap the
+   // right palm object. Reusing the original links would pose a stale hand.
+   var slot=parts.First(s=>s.bones.Any(t=>t&&t.name=="Base HumanRPalm"));
+   var saved=slot.bones;
+   var palm=saved.First(t=>t&&t.name=="Base HumanRPalm");
+   var replacement=Object.Instantiate(palm.gameObject,palm.parent);
+   replacement.name=palm.name;
+   try{
+    slot.bones=saved.Select(t=>t==palm?replacement.transform:t).ToArray();
+    var root=original.Anchor;
+    bindings.Reconcile(visible);
+    Check(bindings.Count==1&&bindings[0]!=original&&bindings[0].Anchor==root&&!original.Model,"reused old palm link");
+    var rebound=bindings[0];
+    pose(rebound);
+    var mapped=p.joints.Single(j=>j.driver==palm.name).source;
+    var hand=rebound.Skin.bones.Single(b=>b.name==mapped);
+    var start=hand.rotation;
+    replacement.transform.localRotation*=Quaternion.Euler(0,35,0);
+    pose(rebound);
+    Check(Quaternion.Angle(start,hand.rotation)>20,"new native wrist did not drive display");
+    slot.bones=saved;
+    bindings.Reconcile(visible);
+    Check(bindings.Count==1&&bindings[0]!=rebound&&!rebound.Model,"original wrist not restored");
+    original=bindings[0];
+    Debug.Log("PALM REBIND PASS "+p.id);
+   }finally{slot.bones=saved;Object.DestroyImmediate(replacement);}
    visible[0]=alternate;
    bindings.Reconcile(visible);
    Check(bindings.Count==1&&!original.Model&&!head.forceRenderingOff&&alternate.forceRenderingOff,"replace one slot");

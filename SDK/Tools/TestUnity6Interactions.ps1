@@ -159,6 +159,7 @@ try {
     }
     foreach ($mode in 'Run','Rifles','Props','Wrists') {
         $markers = @('INTERACTION complete')
+        if ($mode -eq 'Rifles') { $markers += 'ANIMATOR STATE PASS reads=1000 bytes=0' }
         if ($mode -eq 'Run') { $markers += 'WORKSHOP GEAR PASS', 'WORKSHOP LENS PASS' }
         if ($mode -eq 'Run' -and $WithRoles) {
             foreach ($id in $ids) { $markers += "WORKSHOP EXTENSION PASS $id" }
@@ -175,6 +176,7 @@ try {
                     "DISPLAY PASS $id pmx="
                     "ROSTER PASS $id"
                     "BINDINGS PASS $id"
+                    "PALM REBIND PASS $id"
                     "BODY PROBE PASS $id frames=31"
                     "OVERVIEW PASS $id updates=120 bytes=0"
                     "OVERVIEW OWNERSHIP PASS $id"
@@ -188,6 +190,7 @@ try {
                     if ($id -in 'Daniya','Perlica') { "HAND VOLUME $id " }
                     "PREVIEW LATE POSE PASS $id"
                     "PREVIEW HANDOFF PASS $id"
+                    "WORLD REBIND PASS $id"
                     "HAND SCALE PASS $id"
                     "HAND STAGE PASS $id"
                     "PLAYER MONO PASS $id"

@@ -117,9 +117,6 @@ internal sealed partial class OverviewRuntime : IDisposable
         notifications = Listen<BridgeSkinAppliedPatch>();
         Listen<BridgeIconVersionPatch>();
         Listen<BridgeModelReadyPatch>();
-        Listen<BridgeWeaponStartPatch>();
-        Listen<BridgeWeaponEndPatch>();
-        Listen<BridgeWeaponIdlePatch>();
         Listen<BridgeCameraSetupPatch>();
         Listen<BridgeCameraReleasePatch>();
         Camera.onPreRender += submitLenses;
@@ -260,7 +257,7 @@ internal sealed partial class OverviewRuntime : IDisposable
 
     private void Drain()
     {
-        if (!menusEnabled) { assembling.Clear(); pending.Clear(); return; }
+        if (!menusEnabled) assembling.Clear();
         if (assembling.Count != 0)
         {
             foreach (var root in assembling)
@@ -270,9 +267,23 @@ internal sealed partial class OverviewRuntime : IDisposable
             }
             assembling.Clear();
         }
+        DrainSkins();
+    }
+
+    // Skin.Apply can replace only the wrist/fingers, retaining the same
+    // PlayerBody, slot, renderer, mesh and pelvis. Resolve ownership after
+    // roster refresh and never send an equipped skin through menu discovery.
+    private void DrainSkins()
+    {
         try
         {
-            for (int i = 0; i < pending.Count; ++i) Observe(pending[i], true);
+            for (int i = 0; i < pending.Count; ++i)
+            {
+                var skin = pending[i];
+                if (!skin) continue;
+                bool equipped = players.Owns(skin);
+                if (equipped || menusEnabled) Observe(skin, true, equipped);
+            }
         }
         finally { pending.Clear(); }
     }
@@ -379,6 +390,7 @@ internal sealed partial class OverviewRuntime : IDisposable
             if (primary && provider?.Observing != true && rendering.Body == ViewMode && !liftFailed)
                 try { RenderLift(camera); }
                 catch (Exception error) { liftFailed = true; RestoreLift(); log("View offset skipped: " + error.Message); }
+            if (worldCamera && pending.Count != 0) DrainSkins();
             if (!worldCamera && menusEnabled && camera.targetTexture && (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.Preview))
                 Discover(camera);
             rendering.Workshop?.BeforeCamera(camera, vision);

@@ -601,7 +601,7 @@ static class Tests
         const BindingFlags instance = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
         const BindingFlags callbacks = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly;
         var patches = client.GetTypes().Where(t => !t.IsAbstract && t.IsSubclassOf(typeof(ModulePatch))).ToArray();
-        Check(patches.Length == 26, "Review 5.0 patch inventory");
+        Check(patches.Length == 23, "Review 5.0 patch inventory");
         var seen = new HashSet<(MethodInfo, bool)>();
         foreach (var type in patches)
         {
@@ -609,6 +609,7 @@ static class Tests
             var patch = (ModulePatch)Activator.CreateInstance(type, true);
             var target = type.GetMethod("GetTargetMethod", instance)?.Invoke(patch, null) as MethodInfo;
             Check(target != null && !target.ContainsGenericParameters, type.Name + " unresolved");
+            Check(target.DeclaringType != typeof(MenuPlayerPoser), "do not rely on shared/inlined poser callbacks");
             var callback = type.GetMethods(callbacks).Single(m =>
                 m.IsDefined(typeof(PatchPrefixAttribute)) || m.IsDefined(typeof(PatchPostfixAttribute)));
             bool prefix = callback.IsDefined(typeof(PatchPrefixAttribute));

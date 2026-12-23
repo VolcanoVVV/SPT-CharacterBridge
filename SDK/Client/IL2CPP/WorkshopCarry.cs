@@ -39,25 +39,35 @@ internal sealed partial class WorkshopRuntime
                 item.TryCast<Weapon>() != null && item.TryCast<Pistol>() == null);
         }
 
-        bool animatorUnavailable;
-        int WeaponType()
+        bool animatorUnavailable, operationUnavailable;
+        int WeaponType(out bool operation)
         {
-            var poser = view.ModelPlayerPoser;
-            if (!poser) return -1;
-            var animator = poser.PlayerAnimatorController;
-            if (!animatorUnavailable && animator)
+            operation = false;
+            int type = -1;
+            if (!animatorUnavailable)
             {
                 try
                 {
-                    if (animator.isInitialized) return animator.GetInteger(PlayerAnimator.WEAPON_TYPE);
+                    PreviewAnimator.Read(sampledAnimator, PlayerAnimator.WEAPON_TYPE,
+                        PlayerAnimator.UI_WEAPON_OPERATION, out type, out operation, !operationUnavailable);
                 }
                 catch (Exception error)
                 {
-                    animatorUnavailable = true;
-                    owner.log("Preview animator unavailable: " + error.Message);
+                    if (type >= 0) operationUnavailable = true;
+                    else animatorUnavailable = true;
+                    owner.log("Preview animator parameters unavailable: " + error.Message);
                 }
             }
-            return poser._weaponAnimationType;
+            if (type >= 0) return type;
+            // _weaponAnimationType indexes random actions, not weapon classes.
+            // Only trust the body item when the loader still owns this visual.
+            var prefab = view._playerModelLoader?._weaponPrefab;
+            if (!prefab || prefab.transform != held) return -1;
+            var item = Body._itemInHands?.Value;
+            if (item?.TryCast<Pistol>() != null) return PlayerModelLoader.ONE_HANDED_FIREARM;
+            if (item?.TryCast<Weapon>() != null) return PlayerModelLoader.TWO_HANDED_FIREARM;
+            if (item?.TryCast<ThrowWeap>() != null) return PlayerModelLoader.THROWABLE_WEAPON;
+            return -1;
         }
 
         Transform FindHeld()

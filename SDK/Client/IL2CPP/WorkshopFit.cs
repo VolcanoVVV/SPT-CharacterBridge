@@ -109,11 +109,6 @@ internal sealed partial class WorkshopRuntime
         catch (Exception e) { observer.log("Workshop undress: " + e.Message); }
     }
 
-    internal void PreviewOperation(MenuPlayerPoser poser, bool moving)
-    {
-        foreach (var equipment in fitted) equipment.Operation(poser, moving);
-    }
-
     sealed partial class Equipment : PreviewStage.IEquipment
     {
         readonly WorkshopRuntime owner;
@@ -149,37 +144,30 @@ internal sealed partial class WorkshopRuntime
         }
 
         readonly PreviewAnimator previewAnimator = new();
-        Transform operationWeapon;
-        bool animatorFailed;
+        Animator sampledAnimator;
+        bool reportedOperation;
 
-        internal void Operation(MenuPlayerPoser poser, bool moving)
+        void FollowAnimator(bool valid)
         {
-            if (!rig.Preview || !ValidOwner || view.ModelPlayerPoser != poser) return;
-            var next = moving ? FindHeld() : null;
-            if (operationWeapon == next) return;
-            operationWeapon = next;
-            owner.log($"Preview weapon {rig.P.id} operation={(next ? "start" : "end")}");
-        }
-
-        void FollowAnimator()
-        {
-            if (animatorFailed) return;
-            try
-            {
-                var poser = ValidOwner ? view.ModelPlayerPoser : null;
-                previewAnimator.Bind(poser ? poser.PlayerAnimatorController : null);
-            }
+            var poser = valid ? view.ModelPlayerPoser : null;
+            var animator = poser ? poser.PlayerAnimatorController : null;
+            if (animator ? sampledAnimator == animator : ReferenceEquals(sampledAnimator, null)) return;
+            sampledAnimator = animator;
+            animatorUnavailable = operationUnavailable = false;
+            reportedOperation = false;
+            try { previewAnimator.Bind(animator); }
             catch (Exception error)
             {
-                animatorFailed = true;
+                // Parameter sampling does not require a culling override.
                 owner.log("Preview animation culling unavailable: " + error.Message);
             }
         }
 
         public void Pose(float dt)
         {
-            if (rig.Preview) FollowAnimator();
-            if (!ValidOwner || !External || !rig.Showing)
+            bool valid = ValidOwner;
+            if (rig.Preview) FollowAnimator(valid && rig.Showing);
+            if (!valid || !External || !rig.Showing)
             {
                 walk = default;
                 rig.WalkWeight = 0;
@@ -189,6 +177,7 @@ internal sealed partial class WorkshopRuntime
                 previousOperation = null;
                 operationMotion = HoldMotion.Firearm;
                 reportedItem = null;
+                reportedOperation = false;
                 if (rig.Showing) rig.UpdatePose();
                 return;
             }
@@ -198,12 +187,17 @@ internal sealed partial class WorkshopRuntime
                 else if ((held = FindHeld()) != null)
                 {
                     heldParent = held.parent;
-                    int type = WeaponType();
+                    int type = WeaponType(out bool operation);
                     weaponType = type;
-                    if (operationWeapon != held) operationWeapon = null;
                     var mode = PreviewGrip.Motion(type, PlayerModelLoader.TWO_HANDED_FIREARM,
                         PlayerModelLoader.ONE_HANDED_FIREARM, PlayerModelLoader.MELEE_WEAPON,
-                        PlayerModelLoader.THROWABLE_WEAPON, operationWeapon);
+                        PlayerModelLoader.THROWABLE_WEAPON, operation);
+                    bool inspecting = mode == HoldMotion.Inspect;
+                    if (inspecting != reportedOperation)
+                    {
+                        reportedOperation = inspecting;
+                        owner.log($"Preview weapon {rig.P.id} operation={(inspecting ? "start" : "end")} source=animator");
+                    }
                     float strength = PreviewGrip.Strength(type, PlayerModelLoader.TWO_HANDED_FIREARM,
                         PlayerModelLoader.ONE_HANDED_FIREARM, rig.ArmRatio, owner.gunScale.Value);
                     rig.UpdateInteraction(held, mode, owner.handHeight.Value, strength, values.hands,
@@ -211,7 +205,7 @@ internal sealed partial class WorkshopRuntime
                 }
                 else
                 {
-                    operationWeapon = null;
+                    reportedOperation = false;
                     bool enabled = owner.autoFit.Value;
                     rig.UpdateRelaxedPose(owner.handHeight.Value, enabled ? values.equipment["arms"] : 0,
                         enabled ? values.equipment["clearance"] * .001f + armRoom : 0);

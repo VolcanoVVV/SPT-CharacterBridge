@@ -185,7 +185,7 @@ public sealed partial class Rig : IDisposable {
  readonly Mesh[] inputs;
  readonly bool[] previous;
 
- readonly int[] rootIndices;
+ readonly Transform[][] boundBones;
  bool active,disposed;
  float inactiveAt=-1;
  public bool Showing=>active;
@@ -205,14 +205,15 @@ public sealed partial class Rig : IDisposable {
   var rootName=p.joints.Single(j=>j.source==p.root).driver;
   // Each bones getter crosses into Unity and creates a snapshot. Reuse the
   // same snapshot for root matching, ownership checks and bind-space mapping.
-  rootIndices=new int[parts.Length];
+  boundBones=new Transform[parts.Length][];
   var refs=new Dictionary<string,(Transform,Matrix4x4)>(StringComparer.Ordinal);
   for(int k=0;k<parts.Length;k++){
    var bb=parts[k].bones;var binds=inputs[k].bindposes;
    if(bb.Length!=binds.Length)throw new Exception("Missing bind poses");
    int pivot=-1;
+   var snapshot=boundBones[k]=new Transform[bb.Length];
    for(int j=0;j<bb.Length;j++){
-    var bone=bb[j];if(!bone)continue;
+    var bone=snapshot[j]=bb[j];if(!bone)continue;
     string name=bone.name;
     if(name==rootName&&pivot<0)pivot=j;
     if(!refs.ContainsKey(name))refs.Add(name,(bone,binds[j].inverse));
@@ -220,7 +221,6 @@ public sealed partial class Rig : IDisposable {
    if(pivot<0)throw new Exception("No rig root");
    if(k==0)Anchor=bb[pivot];
    if(bb[pivot]!=Anchor||inputs[k].name!=p.selectors[k])throw new Exception("Mismatched actor or mesh");
-   rootIndices[k]=pivot;
   }
   Model=Object.Instantiate(prefab);
   try{
@@ -517,7 +517,13 @@ public sealed partial class Rig : IDisposable {
    var d=Drivers[i];
    if(!d||d.sharedMesh!=inputs[i])return false;
    if(!d.gameObject.activeInHierarchy||!d.enabled)inactive|=RetainHidden==null||!RetainHidden(d);
-   if(checkRoot){var bb=d.bones;if(bb.Length<=rootIndices[i]||bb[rootIndices[i]]!=Anchor)return false;}
+   if(checkRoot){
+    // Pooled skins can replace wrists/fingers without changing the pelvis
+    // or mesh. Only cross into Unity for this check on roster reconciliation.
+    var actual=d.bones;var bound=boundBones[i];
+    if(actual.Length!=bound.Length)return false;
+    for(int j=0;j<bound.Length;j++)if(actual[j]!=bound[j])return false;
+   }
   }
   if(!inactive)inactiveAt=-1;
   else if(inactiveAt<0)inactiveAt=Time.unscaledTime;

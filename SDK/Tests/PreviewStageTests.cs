@@ -444,6 +444,11 @@ internal static class PreviewStageTests {
                 int poses = fittings[0].poses;
                 stage.Tick(1f / 60);
                 Require(fittings[0].poses == poses, "Early preview sample");
+                var maskBefore = camera.cullingMask;
+                camera.cullingMask = 0;
+                camera.Render();
+                Require(fittings[0].poses == poses, "Unrelated camera consumed a preview pose");
+                camera.cullingMask = maskBefore;
                 var liveRig = stage.Snapshots().Single().rig;
                 var sourceWrist = parts.SelectMany(part => part.bones).First(b => b && b.name == "Base HumanRPalm");
                 var name = p.joints.Single(j => j.driver == "Base HumanRPalm").source;
@@ -714,6 +719,32 @@ internal static class PreviewStageTests {
                 }
                 SpeechChecks(p, scene.Snapshots().Single().rig.Skin);
                 SceneChecks(p, scene, camera);
+                // Native Skin.Apply after Tick, before the next world camera.
+                // Keep the old transforms alive to expose stale references.
+                var prior = scene.Snapshots().Single().rig;
+                var slot = parts.First(s => s.bones.Any(t => t && t.name == "Base HumanRPalm"));
+                var savedBones = slot.bones;
+                var wrist = savedBones.First(t => t && t.name == "Base HumanRPalm");
+                var substitute = UnityEngine.Object.Instantiate(wrist.gameObject, wrist.parent);
+                substitute.name = wrist.name;
+                try {
+                    scene.Restore();
+                    scene.Tick(1f / 60);
+                    slot.bones = savedBones.Select(t => t == wrist ? substitute.transform : t).ToArray();
+                    scene.Observe(slot, true);
+                    Require(scene.Collect(camera), "Late world rebind lost camera");
+                    var currentRig = scene.Snapshots().Single().rig;
+                    Require(currentRig != prior && !prior.Model && currentRig.Showing, "Late world rebind retained stale hand");
+                    scene.Restore();
+                    slot.bones = savedBones;
+                    scene.Observe(slot, true);
+                    scene.Tick(1f / 60);
+                    Require(!currentRig.Model && scene.Snapshots().Single().rig.Showing, "Lost world hand on restore");
+                    Debug.Log("WORLD REBIND PASS " + p.id);
+                } finally {
+                    slot.bones = savedBones;
+                    UnityEngine.Object.DestroyImmediate(substitute);
+                }
                 var firstRig = scene.Snapshots().Single().rig;
                 scene.CanResize = (rig, size) => false;
                 scene.Resize(1.15f);
