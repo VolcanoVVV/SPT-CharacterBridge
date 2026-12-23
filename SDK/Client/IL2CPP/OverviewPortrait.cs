@@ -54,7 +54,16 @@ internal sealed class OverviewPortrait : IDisposable {
                 return;
             }
             Candidates++;
-            if (!fx.Prepare(camera, 0, 0)) return;
+            if (Candidates == 1) {
+                var target = camera.targetTexture;
+                var size = target ? $"{target.width}x{target.height}" : "screen";
+                var scaled = PortraitPlatform.Scaled ? $"{camera.scaledPixelWidth}x{camera.scaledPixelHeight}" : "unavailable";
+                log?.Invoke($"Portrait input {rig.P.id} camera={camera.name} type={camera.cameraType} path={camera.actualRenderingPath} rect={camera.rect} pixels={camera.pixelRect} scaled={scaled} target={size} stereo={PortraitPlatform.Stereo && camera.stereoEnabled}");
+            }
+            if (!fx.PrepareOverview(camera)) {
+                if (Candidates == 1) log?.Invoke($"Portrait skipped {rig.P.id} reason={fx.Status}");
+                return;
+            }
             Prepared++;
             if (Prepared == 1)
                 log?.Invoke($"Portrait prepared {rig.P.id} camera={camera.name} path={camera.actualRenderingPath} size={camera.pixelWidth}x{camera.pixelHeight} samples={fx.LastSamples} mode={fx.Status} draws={fx.LastDraws}");

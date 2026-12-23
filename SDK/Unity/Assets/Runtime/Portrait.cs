@@ -104,7 +104,10 @@ public sealed partial class Portrait : IDisposable {
      var pos=camera.WorldToViewportPoint(i==0?l:r);
      float d=camera.orthographic?1:Mathf.Max(.001f,pos.z);
      var p=camera.projectionMatrix;
-     discs[discCount++]=new Vector4(pos.x,pos.y,2*d/Mathf.Max(1e-6f,Mathf.Abs(p.m00)*radius),2*d/Mathf.Max(1e-6f,Mathf.Abs(p.m11)*radius));
+     var sx=viewport.width/visible.width;
+     var sy=viewport.height/visible.height;
+     discs[discCount++]=new Vector4(viewport.x/visible.width+pos.x*sx,viewport.y/visible.height+pos.y*sy,
+      2*d/Mathf.Max(1e-6f,Mathf.Abs(p.m00)*radius*sx),2*d/Mathf.Max(1e-6f,Mathf.Abs(p.m11)*radius*sy));
     }
    }
    viewEdge.SetFloat(EyeCount,discCount);
@@ -119,7 +122,7 @@ public sealed partial class Portrait : IDisposable {
    composite.Blit(edgeTarget,BuiltinRenderTextureType.CameraTarget,resolveMaterial,resolvePass);
    composite.ReleaseTemporaryRT(edgeTarget);
   }
-  Rect region,recorded;
+  Rect region,recorded,viewport;
   bool clipped;
   public int Pixels=>clipped?(int)(recorded.width*recorded.height):visible.width*visible.height*(prefilter?2:1);
   public long Bytes=>(long)visible.width*visible.height*4*(sampleCount+(prefilter?1:0));
@@ -165,12 +168,12 @@ public sealed partial class Portrait : IDisposable {
   }
   void BindVisible(){
    capture.SetRenderTarget(new RenderTargetIdentifier(visible),BuiltinRenderTextureType.CameraTarget);
-   capture.SetViewport(new Rect(0,0,visible.width,visible.height));
+   capture.SetViewport(viewport);
   }
   static readonly int FadeId=Shader.PropertyToID("_CBPortraitFade");
   static readonly int InkViewport=Shader.PropertyToID("_CBInkViewport");
   void Ink(Surface draw,int pass,float width,float opacity,float height){
-   capture.SetGlobalVector(InkViewport,new Vector4(visible.width,visible.height,width*visible.height/height,opacity));
+   capture.SetGlobalVector(InkViewport,new Vector4(viewport.width,viewport.height,width*viewport.height/height,opacity));
    for(int i=0;i<draw.paint.Length;i++)if(!draw.protectEyes[i])capture.DrawRenderer(draw.skin,draw.paint[i],i,pass);
   }
   public RenderTexture SurfaceTexture=>visible;
@@ -205,8 +208,8 @@ public sealed partial class Portrait : IDisposable {
    int w=visible.width,h=visible.height;
    capture.GetTemporaryRT(Mask,w,h,0,FilterMode.Point,featureFormat,RenderTextureReadWrite.Linear,sampleCount);
    capture.SetRenderTarget(new RenderTargetIdentifier(Mask),BuiltinRenderTextureType.CameraTarget);
-   capture.SetViewport(new Rect(0,0,w,h));
    capture.ClearRenderTarget(false,true,Color.clear);
+   capture.SetViewport(viewport);
    capture.SetGlobalVector(Weights,material.GetVector(Channels));
    capture.SetGlobalVector(Detail,material.GetVector(Options));
    capture.SetGlobalVector(ViewAxis,new Vector4(Vector3.Dot(eye,x),facing,draw.restEyes.x,0));
@@ -240,7 +243,7 @@ public sealed partial class Portrait : IDisposable {
    int w=visible.width,h=visible.height;
    float fade=1-CharacterDetail.Fade(draw.distance,18,28);
    bool styled=contourParams.x>0&&contourParams.y>0;
-   float width=gain*LineStrength*h/1080f*(styled?contourParams.y/1.15f:1);
+   float width=gain*LineStrength*viewport.height/1080f*(styled?contourParams.y/1.15f:1);
    float mix=fade*Mathf.Min(1,gain)*(styled?contourParams.x/.9f:1);
    var origin=draw.head?draw.head.position:draw.skin.bounds.center;
    float depth=Vector3.Dot(origin-camera.transform.position,camera.transform.forward);
@@ -250,8 +253,8 @@ public sealed partial class Portrait : IDisposable {
    // Never clear the shared scene depth. Bind a separate guide for each actor.
    capture.GetTemporaryRT(InkBuffer,w,h,0,FilterMode.Point,RenderTextureFormat.RGHalf,RenderTextureReadWrite.Linear,sampleCount);
    capture.SetRenderTarget(new RenderTargetIdentifier(InkBuffer),BuiltinRenderTextureType.CameraTarget);
-   capture.SetViewport(new Rect(0,0,w,h));
    capture.ClearRenderTarget(false,true,Color.clear);
+   capture.SetViewport(viewport);
    if(general)GeneralBrush.Begin(capture,draw);
    for(int i=0;i<draw.paint.Length;i++){
     if(draw.glass!=null&&draw.glass[i])continue;
@@ -284,7 +287,8 @@ public sealed partial class Portrait : IDisposable {
   }
 
   public int detailMaps;
-  public int Record(List<Surface> draws,ActorShadows shadows,int inkPass,float inkPixels,RoleSettings.Outline style,bool append,Material folds){
+  public int Record(List<Surface> draws,ActorShadows shadows,int inkPass,float inkPixels,RoleSettings.Outline style,bool append,Material folds,Rect viewport){
+   this.viewport=viewport;
    int maps=0;detailMaps=0;
    ProtectDetail(draws,append);
    if(!append)capture.Clear();
@@ -303,8 +307,9 @@ public sealed partial class Portrait : IDisposable {
    if(hasGlass)capture.SetGlobalFloat(GlassId,0);
    bool weatherWritten=false;
    if(!append)Meter(draws);
-   BindVisible();
+   capture.SetRenderTarget(new RenderTargetIdentifier(visible),BuiltinRenderTextureType.CameraTarget);
    if(!append)capture.ClearRenderTarget(false,true,Color.clear);
+   capture.SetViewport(viewport);
    ActorShadows.Reset(capture);
    foreach(var draw in draws){
     capture.SetGlobalFloat(RestMode,draw.stableRest?2:1);
@@ -385,7 +390,7 @@ public sealed partial class Portrait : IDisposable {
    FaceLighting.Clear(capture);
    ActorShadows.ClearKey(capture);
    capture.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
-   if(external)capture.SetViewport(new Rect(0,0,visible.width,visible.height));
+   if(external||viewport.width!=visible.width||viewport.height!=visible.height)capture.SetViewport(viewport);
    // In NV mode hand the visible pixels to EFT before its native image effects.
    if(early)capture.Blit(visible,BuiltinRenderTextureType.CameraTarget,resolveMaterial,resolvePass);
    lastFrame=Time.frameCount;return maps;
@@ -962,13 +967,16 @@ public sealed partial class Portrait : IDisposable {
   return PrepareCamera(cam,inputWidth,inputHeight,batch,Vision.Visible);
  }
  public int LastLocalLights{get;private set;}
- public bool PrepareCamera(Camera cam,int inputWidth,int inputHeight,Batch batch,Vision mode){
+ public bool PrepareCamera(Camera cam,int inputWidth,int inputHeight,Batch batch,Vision mode)=>
+  PrepareCamera(cam,inputWidth,inputHeight,batch,mode,false);
+ internal bool PrepareOverview(Camera cam)=>PrepareCamera(cam,0,0,null,Vision.Visible,true);
+ bool PrepareCamera(Camera cam,int inputWidth,int inputHeight,Batch batch,Vision mode,bool overview){
   LastLocalLights=0;
   LastShared=false;LastHeadMaps=LastMaps=LastHosts=0;draws.Clear();Status="unsupported camera";
   if(disposed||!cam)return false;
   var boundsPlanes=batch?.Frustum(cam,inputWidth,inputHeight)??planes;
-  var input=batch==null?new PortraitInput(cam,inputWidth,inputHeight,false):batch.input;
-  if(!input.valid){Detach(cam);return false;}
+  var input=batch==null?new PortraitInput(cam,inputWidth,inputHeight,false,overview):batch.input;
+  if(!input.valid){Status=input.rejection;Detach(cam);return false;}
   int w=input.width,h=input.height,samples=input.samples;
   bool external=input.external;
   if(batch==null)planes.Calculate(cam);
@@ -1034,7 +1042,7 @@ public sealed partial class Portrait : IDisposable {
    }
   }
   current.Region(area,append);
-  LastMaps=current.Record(draws,shadows,inkPass,Mathf.Clamp(InkPixels,0,outlineStyle?.maximum??0),outlineStyle,append,edge);
+  LastMaps=current.Record(draws,shadows,inkPass,Mathf.Clamp(InkPixels,0,outlineStyle?.maximum??0),outlineStyle,append,edge,input.viewport);
   foreach(var draw in draws)LastLocalLights=Mathf.Max(LastLocalLights,draw.scene.Selected);
   LastHeadMaps=current.detailMaps;LastSamples=samples;
   if(batch!=null){

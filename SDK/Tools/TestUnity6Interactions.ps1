@@ -88,6 +88,9 @@ try {
         if ($mode -eq 'Run') { $markers += 'GEAR VISIBILITY PASS','GRIP complete','CB MENU PASS original flags/late child/replacement/nested view/cleanup/offset' }
         Invoke-CbUnity6 @run -Step $mode -Method "InteractionTests.$mode" -Expected $markers
         $lines = Get-Content -LiteralPath "$trial/$mode.log"
+        if ($lines -match 'Dimensions of color surface .*do not match dimensions of depth surface') {
+            throw "Color and depth attachment mismatch in $mode.log"
+        }
         foreach ($id in $ids) {
             $required = switch ($mode) {
                 Run {
@@ -99,6 +102,7 @@ try {
                     "OVERVIEW OWNERSHIP PASS $id"
                     "LIVE OVERVIEW PASS $id"
                     "PORTRAIT OVERVIEW PASS $id"
+                    "PORTRAIT layout pixels $id"
                     foreach ($rate in 30,60,120) { "OVERVIEW MOTION PASS $id managed=$([bool]$ManagedCloth) hz=$rate " }
                     "HAND BINDINGS PASS $id updates=120 bytes=0"
                     "MATERIAL CHANNELS PASS $id controls="

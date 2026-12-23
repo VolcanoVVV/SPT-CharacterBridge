@@ -30,20 +30,38 @@ namespace CharacterBridge {
  internal readonly struct PortraitInput {
   public readonly int width,height,samples,mask;
   public readonly bool valid,external,local;
+  public readonly Rect viewport;
+  public readonly string rejection;
   readonly Matrix4x4 clip;
   readonly float near;
   public Rect Full=>new Rect(0,0,width,height);
-  public PortraitInput(Camera cam,int w,int h,bool crop){
+  public PortraitInput(Camera cam,int w,int h,bool crop):this(cam,w,h,crop,false){}
+  internal PortraitInput(Camera cam,int w,int h,bool crop,bool overview){
    external=w>0&&h>0;
    width=external?w:PortraitPlatform.Scaled?cam.scaledPixelWidth:cam.pixelWidth;
    height=external?h:PortraitPlatform.Scaled?cam.scaledPixelHeight:cam.pixelHeight;
    mask=cam.cullingMask;
    samples=external?1:Samples(cam);
    var rect=cam.rect;
-   bool full=rect==new Rect(0,0,1,1);
+   bool full=rect.x==0f&&rect.y==0f&&rect.width==1f&&rect.height==1f;
+   var target=overview&&!external?cam.targetTexture:null;
+   // A deferred model camera can use just part of its UI texture. Its depth
+   // attachment still spans the whole texture. Restrict geometry to pixelRect,
+   // keeping SV_Position, mask textures and the final resolve in target space.
+   bool layout=target&&!full;
+   if(layout||target&&(width<=0||height<=0)){
+    width=target.width;height=target.height;
+   }
+   viewport=layout?cam.pixelRect:new Rect(0,0,width,height);
    bool corner=external&&rect.x==0f&&rect.y==0f&&rect.width>0f&&rect.width<1f&&Mathf.Approximately(rect.width,rect.height);
    bool supported=cam.cameraType==CameraType.Game||(cam.cameraType==CameraType.Preview&&cam.targetTexture);
-   valid=supported&&(!PortraitPlatform.Stereo||!cam.stereoEnabled)&&(full||corner)&&width>0&&height>0;
+   rejection=!supported?"camera type":
+    PortraitPlatform.Stereo&&cam.stereoEnabled?"stereo":
+    !full&&!corner&&!layout?"partial backbuffer":
+    width<=0||height<=0?"empty target":
+    layout&&!(viewport.width>0&&viewport.height>0&&viewport.x>=0&&viewport.y>=0&&
+     viewport.xMax<=width+.01f&&viewport.yMax<=height+.01f)?"invalid viewport":null;
+   valid=rejection==null;
    local=valid&&crop&&!external&&full&&samples==1&&!cam.orthographic&&
     SystemInfo.graphicsDeviceType==GraphicsDeviceType.Direct3D11&&
     cam.pixelWidth==width&&cam.pixelHeight==height&&!cam.allowDynamicResolution;

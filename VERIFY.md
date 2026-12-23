@@ -119,6 +119,8 @@ $check = & ./SDK/Tests/NativeRig/New-NativeRigCheck.ps1 -Workspaces $p,$d -GameD
 
 ### 临时显示总览角色
 
+独立检查插件在 `BepInEx/plugins/CharacterBridge.RigCheck` 旁载两个角色的测试文件，避免依赖玩家档案和服务端的外观注册。该目录不随正式包发布。正式角色资源由 `SPT_Runtime/user/mods/Volcano-<ID>/bundles.json` 声明，客户端按 SPT 清单解析资源键，在 `SPT_Runtime/user/cache/bundles/<CRC>/<key>` 或模组的 `bundles/<key>` 读取经校验的文件。测试文件不能代替清单、远端下载或客户端插件安装。
+
 只有为上述脚本显式添加 `-LiveOverview` 时，生成的 pilots.txt 才包含第三行 `live-overview-v1`。此模式跳过隐藏测试，在同一个已加载的原生角色总览中按输入顺序显示两人，每人约 5 秒。先检查独立记录里的视图、绑定关节、临时隐藏数量和图层，再核对每人更新帧数、Unity 报告可见的帧数、根骨最大偏差、恢复及卸载。完成标志为 `P4 PASS both live overview rigs restored and unloaded`。
 
 检查插件从活动蒙皮确定唯一的骨盆，按名称读取真实关节，将角色包的三个参考网格放在独立临时对象上。它只临时设置当前 PlayerBody 下原本可见的渲染器的 forceRenderingOff，不改原网格、骨骼、装备、档案或服务端。离开页面、切换玩家、插件禁用或报错都会结束试验并释放临时覆盖。缺少必需关节或同名冲突时拒绝绑定。Unity 报告的可见性无法证明最终界面的像素正确，仍需人工核对遮挡、材质和恢复。
@@ -128,6 +130,10 @@ $check = & ./SDK/Tests/NativeRig/New-NativeRigCheck.ps1 -Workspaces $p,$d -GameD
 总览客户端和临时显示共用 `OverviewPortrait`。在 `onPreCull` 中按图层、视锥和相机类型准备绘制，在 `AfterForwardAlpha` 捕获可见部分，在 `AfterImageEffects` 合成。实机核对每名角色的 `Portrait prepared`、`Portrait post-render` 和结束记录中的 `prepared`、`post`。这些记录确认相机回调与绘制安排，仍要查看实际画面，确认眼睛、脸部和衣物明暗正常，切换时无残影，最后恢复原角色。
 
 在 Unity 6 的 D3D11 交互测试中，`LIVE OVERVIEW PASS` 使用合成宿主和 512×768 相机，检查隐藏、显示、31 帧跟随、重复释放、宿主失活、重名关节和已有隐藏标记。`PORTRAIT OVERVIEW PASS` 对比同机位 Toon 与 Portrait，检查基线稳定、角色像素变化与提亮、错误色、移出视锥及重新入镜，释放后命令缓冲数量和全部像素必须恢复。试验目录保留各角色的 Toon、Portrait 和 Restored 三张 PNG。
+
+实机模块 `6a69f75c-2aef-4698-b2d4-e96af079446e` 在达妮娅的 599 次候选回调中全部返回 `unsupported camera`，`prepared=0 post=0`，佩丽卡未执行。旧记录缺少具体相机参数。后续检查每个角色首次 `Portrait input` 的相机类型、路径、视口、缩放尺寸、目标纹理和立体状态，并在跳过时记录原因。
+
+离线复现使用 DeferredShading 透视相机和带偏移的局部视口。Unity 6000.5.7f1 的相机像素尺寸为 266×607，深度附件为 512×768。按相机像素尺寸分配颜色附件会报尺寸不匹配。仅总览纹理路径允许此类视口，按完整纹理分配，按相机视口绘制。`PORTRAIT layout pixels` 要求视口外变化为零，移动视口再移回时画面一致，释放后恢复原图。检查 LayoutToon 和 LayoutPortrait 的眼睛、描线及衣物位置。该复现不能单独确定实机相机参数。
 
 同一预览稳定 500 毫秒才开始或继续采样，隐藏或更换模型时暂停，丢失总览时每秒最多重查一次。五分钟总时限覆盖首次等待和中途暂停。探针只读总览宿主的渲染器数量，动作与材质测试使用独立隐藏骨架。各角色分开报告，单个失败后继续检查下一个，整组全部通过才记录 PASS。实际玩家模型替换和可见效果另行验收。佩丽卡的 host 路径不测掌心误差，日志标注 `palm=n/a`。达妮娅的 rest 路径逐帧检查双侧掌心误差不超过 0.1 毫米和每侧五指。
 

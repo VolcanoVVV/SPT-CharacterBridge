@@ -90,6 +90,57 @@ internal static class LiveOverviewTests {
             var restored = Read("Restored");
             int residual = toon.Zip(restored, (a,b) => !a.Equals(b)).Count(d => d);
             Require(residual == 0, "Original camera pixels changed " + residual);
+            // A UI camera can retain a layout rect while rendering to a texture.
+            // Read the actual target to check projection, coverage and cleanup.
+            camera.allowHDR = false;
+            camera.allowMSAA = false;
+            camera.renderingPath = RenderingPath.DeferredShading;
+            camera.orthographic = false;
+            camera.fieldOfView = 34;
+            var layout = new Rect(.17f, .08f, .52f, .79f);
+            camera.rect = layout;
+            Require(camera.actualRenderingPath == RenderingPath.DeferredShading, "Missing deferred rendering");
+            Require(!new PortraitInput(camera,0,0,false).valid, "Changed ordinary camera policy");
+            var bounds = camera.pixelRect;
+            Require(bounds.width < width && bounds.height < height, "Missing partial viewport");
+            var layoutToon = Read("LayoutToon");
+            Debug.Log($"PORTRAIT layout {rig.P.id} path={camera.actualRenderingPath} rect={camera.rect} pixel={camera.pixelWidth}x{camera.pixelHeight} target={target.width}x{target.height}");
+            using (var portrait = new OverviewPortrait(rig, shader, 0, Debug.Log)) {
+                var result = Read("LayoutPortrait");
+                portrait.Tick();
+                Require(portrait.Completed == 1 && portrait.Prepared == 1, "Layout camera rejected " + portrait.Status);
+                Require(camera.rect == layout && camera.targetTexture == target, "Changed host camera");
+                int shaded = 0, outline = 0, outside = 0;
+                for (int i = 0; i < result.Length; ++i) {
+                    var a = layoutToon[i];
+                    var b = result[i];
+                    int x = i % width, y = i / width;
+                    if (x < Mathf.FloorToInt(bounds.xMin) || x >= Mathf.CeilToInt(bounds.xMax) ||
+                        y < Mathf.FloorToInt(bounds.yMin) || y >= Mathf.CeilToInt(bounds.yMax)) {
+                        if (!a.Equals(b)) outside++;
+                        continue;
+                    }
+                    if (Math.Abs(a.r-b.r)+Math.Abs(a.g-b.g)+Math.Abs(a.b-b.b)<=12) continue;
+                    if (a.Equals(layoutToon[0])) outline++;
+                    else shaded++;
+                }
+                Require(shaded > 1000 && outline < shaded / 10 && outside == 0,
+                    $"Misaligned layout shaded={shaded} outline={outline} outside={outside}");
+                int attached = camera.commandBufferCount;
+                camera.rect = new Rect(.31f, .15f, .52f, .79f);
+                var moved = Read();
+                portrait.Tick();
+                Require(!moved.SequenceEqual(result), "Ignored viewport movement");
+                camera.rect = layout;
+                Require(Read().SequenceEqual(result), "Stale pixels after viewport movement");
+                portrait.Tick();
+                Require(camera.commandBufferCount == attached && portrait.Completed == 3, "Viewport buffer accumulation");
+                camera.targetTexture = null;
+                Require(!new PortraitInput(camera,0,0,false,true).valid, "Accepted partial backbuffer");
+                camera.targetTexture = target;
+                Debug.Log($"PORTRAIT layout pixels {rig.P.id} shaded={shaded} outline={outline} outside={outside}");
+            }
+            Require(camera.commandBufferCount == original && Read().SequenceEqual(layoutToon), "Layout camera not restored");
             Debug.Log($"PORTRAIT OVERVIEW PASS {rig.P.id} residual={residual}");
             return pixels;
         } finally {
