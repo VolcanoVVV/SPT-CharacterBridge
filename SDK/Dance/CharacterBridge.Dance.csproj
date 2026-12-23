@@ -10,6 +10,7 @@
   <Import Project="../Il2Cpp.props" />
   <Import Project="../RuntimeItems.props" />
   <ItemGroup>
+    <Reference Include="$(Interop)/ObjectCulling.dll" Private="false" />
     <ProjectReference Include="../Client/CharacterBridge.csproj" />
     <Compile Include="$(DanceRuntime)" />
     <Reference Include="$(LoaderCore)/BepInEx.Unity.Common.dll" Private="false" />

@@ -24,7 +24,7 @@ public sealed partial class Portrait : IDisposable {
    Surface nearest=null;
    if(!early&&!CompareV2&&environmentMix>0&&lighting!=null&&lighting.screenMeter&&lighting.adaptive&&lighting.adaptation>0&&lighting.sceneResponse&&lighting.indirect>0)
     foreach(var draw in draws)
-     if(!draw.preview&&draw.scene.CanMeter&&draw.distance<18&&(nearest==null||nearest.distance>draw.distance))nearest=draw;
+     if(!draw.preview&&!draw.performanceLight&&draw.scene.CanMeter&&draw.distance<18&&(nearest==null||nearest.distance>draw.distance))nearest=draw;
    if(nearest!=metered){meter?.Reset();metered=nearest;}
    reading=-1;
    if(nearest==null)return;
@@ -491,7 +491,7 @@ public sealed partial class Portrait : IDisposable {
   public Surroundings scene;
   public LidShade lids;
   public float gain;
-  public bool host,preview,ink;public float wet=-1;public Mesh mesh;
+  public bool host,preview,ink,performanceLight;public float wet=-1;public Mesh mesh;
   // XY contact planes, Z clock override, W live precipitation (0 = legacy, 1..2 = dry..rain).
   public Vector4 planes=new Vector4(WetFoot.Dry,WetFoot.Dry,-1,0);
   public Material[] paint;public Vector4[] regions;
@@ -726,6 +726,10 @@ public sealed partial class Portrait : IDisposable {
   if(screen.FindPass("VisiblePortrait")!=0||screen.FindPass("CompositePortrait")!=1||!screen.HasProperty("_Fabric")){
    Dispose();throw new Exception("Portrait pass mismatch");
   }
+ }
+ // Keep the dancer in the world for depth, weather, distance and contacts.
+ internal void SetPerformanceLight(SkinnedMeshRenderer skin,bool state){
+  if(skin&&tracked.TryGetValue(skin,out var found))found.performanceLight=state;
  }
  public void SetPreview(SkinnedMeshRenderer skin,bool state){if(tracked.TryGetValue(skin,out var found))found.preview=state;}
  // Existing Portrait copies need the same updates as the source Toon materials.

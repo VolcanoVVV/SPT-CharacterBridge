@@ -497,6 +497,22 @@ internal sealed class PreviewStage : IDisposable {
         return true;
     }
 
+#if CB_IL2CPP
+    internal void PerformanceLighting(bool active) {
+        if (!active && !litPerformance) return;
+        bool lit = false;
+        foreach (var pair in actors) {
+            var actor = pair.Value.motion.Layer?.actor;
+            bool show = active && actor && actor.IsYourPlayer && Workshop?.stage?.Showing(actor) == true;
+            Effect.SetPerformanceLight(pair.Key.Skin, show);
+            lit |= show;
+        }
+        if (lit != litPerformance) Trace?.Invoke($"Hideout Portrait {profile.id} studio={lit}");
+        litPerformance = lit;
+    }
+    bool litPerformance;
+#endif
+
     internal bool Draw(Camera camera, Portrait.Batch batch, Portrait.Vision mode = Portrait.Vision.Visible) {
         bool accepted = World ? Effect.PreparePlayer(camera, batch, mode)
                               : Effect.PrepareOverview(camera, batch);

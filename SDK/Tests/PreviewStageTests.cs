@@ -177,6 +177,29 @@ internal static class PreviewStageTests {
             Debug.Log("WORLD SENSOR PASS " + p.id);
 
             var rig = scene.Snapshots().Single().rig;
+            var priorLighting = Portrait.lighting;
+            var priorObserver = Portrait.ObserveLight;
+            try {
+                Portrait.SetLighting(new LightingRig());
+                Portrait.LightReport observed = default;
+                Portrait.ObserveLight = item => observed = item;
+                foreach (var active in new[]{true,false}) {
+                    observed = default;
+                    scene.Effect.SetPerformanceLight(rig.Skin,active);
+                    Require(scene.Collect(camera) && scene.Draw(camera,null), "Dance light draw");
+                    scene.Finish(camera);
+                    camera.Render();
+                    scene.After(camera);
+                    Require(observed.camera == camera && !observed.preview &&
+                        (observed.path == "Performance") == active, "Dance light isolation " + observed.path);
+                }
+                Debug.Log("WORLD DANCE LIGHT PASS " + p.id);
+            } finally {
+                scene.Effect.SetPerformanceLight(rig.Skin,false);
+                Portrait.ObserveLight = priorObserver;
+                Portrait.SetLighting(priorLighting);
+                scene.Effect.Detach(camera);
+            }
             var contact = scene.Effect.Soles(rig.Skin);
             Require(contact != null && contact.Ready, "No foot probes");
             int samples = 0;

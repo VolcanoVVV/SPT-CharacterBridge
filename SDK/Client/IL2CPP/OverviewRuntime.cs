@@ -318,6 +318,7 @@ internal sealed partial class OverviewRuntime : IDisposable
         return view.PlayerBody && skin.transform.IsChildOf(view.PlayerBody.transform);
     }
 
+    bool performanceLighting;
     bool PlayerCamera(Camera camera, out bool primary)
     {
         primary = false;
@@ -362,6 +363,8 @@ internal sealed partial class OverviewRuntime : IDisposable
         {
             worldCamera = PlayerCamera(camera, out bool primary);
             var provider = rendering.Workshop?.stage;
+            performanceLighting = primary && vision == Portrait.Vision.Visible && provider?.Observing == true &&
+                players.World && players.World.TryCast<HideoutGameWorld>() != null;
             if (provider != null)
             {
                 provider.RememberView(camera);
@@ -704,7 +707,11 @@ internal sealed partial class OverviewRuntime : IDisposable
             return Current?.Collect(camera) == true;
         }
 
-        public bool Draw(Camera camera, Portrait.Batch group) => Current.Draw(camera, group, owner.vision);
+        public bool Draw(Camera camera, Portrait.Batch group)
+        {
+            if (Current.World) Current.PerformanceLighting(owner.performanceLighting);
+            return Current.Draw(camera, group, owner.vision);
+        }
         public void Detach(Camera camera) => Current.Effect.Detach(camera);
         public void Finish(Camera camera) => Current.Finish(camera);
 

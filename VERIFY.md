@@ -519,3 +519,11 @@ $env:CB_TEST_FIKA = "$env:CB_GAME/BepInEx/plugins/Fika/Fika.Core.dll"
 ./Build.ps1 -WithDance -FikaDll $env:CB_TEST_FIKA
 dotnet run --project SDK/Tests/Split -c Release "-p:FikaDll=$env:CB_TEST_FIKA"
 ```
+
+## P5.8 藏身处动作回归
+
+5.0debug 实测日志里达妮娅从第一人称播放 32、34，切换到全身后主镜头仍提交 Portrait，停舞后恢复手部。旧日志没有场景剔除列表或光源测量，不能据此断言是哪一层剔除了地图物件。
+
+离线使用 Unity 6000.5.7f1 的 OrbitTests 复现原视锥漏掉身后目标，核对反向视锥的六个平面、相机隔离、跨一帧有效期和释放。PreviewStageTests 使用两名角色验证 Performance 灯光进入与退出，角色仍是世界对象。只在藏身处本地舞者使用主相机普通视觉时启用。附加视锥由可选 Dance 扩展在 ObjectCulling.Culling.CollectViews 收集后提供，保留原视野，不改全局开关。
+
+待合并实机验证时，在藏身处对着明显的家具从第一人称开舞，环绕 180 度、缩放、停舞，再转为自由镜头。核对家具及其灯光、眼睛和面部、停舞后的双手。记录 Hideout orbit visibility 和 Hideout Portrait studio 切换。缺少前者时需确认本机 CollectViews 是否被调用。若仍缺物件，需继续区分 PerfectCulling 和 RenderStack 等其他可见性路径。

@@ -3,6 +3,33 @@ using System.Collections.Generic;
 using UnityEngine;
 
 namespace CharacterBridge {
+// EFT can collect visibility before LateUpdate, when the FPS camera has been
+// restored. Retain only the last rendered frustum for that intervening tick.
+// Never read or overwrite the FPS camera's native culling matrix.
+public sealed class OrbitFrustum {
+ readonly Plane[] planes=new Plane[6];
+ int stamp;
+ Camera owner;
+ public Vector3 Position {get;private set;}
+ public void Clear()=>owner=null;
+ public Plane[] Read(Camera camera,int frame){
+  return camera&&camera==owner&&unchecked((uint)(frame-stamp))<=1?planes:null;
+ }
+ public void Capture(Camera camera,int frame){
+  Clear();
+  var m=camera.projectionMatrix*camera.worldToCameraMatrix;
+  var w=m.GetRow(3);
+  for(int i=0;i<6;i++){
+   var v=w+m.GetRow(i/2)*((i&1)==0?1f:-1f);
+   var n=new Vector3(v.x,v.y,v.z);
+   var length=n.magnitude;
+   if(!(length>1e-8f)||float.IsInfinity(length)||float.IsNaN(v.w)||float.IsInfinity(v.w))return;
+   planes[i]=new Plane(n/length,v.w/length);
+  }
+  Position=camera.transform.position;stamp=frame;owner=camera;
+ }
+}
+
 // Orbit applies only while rendering the local gameplay camera. Never reparent it.
 public sealed class DanceOrbit {
  public float yaw {get;private set;}

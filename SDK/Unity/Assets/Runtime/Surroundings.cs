@@ -104,7 +104,7 @@ public sealed partial class Portrait {
   }
   void Rig(CommandBuffer cb,Surface s,Vector3 axis,float exposure,float fill,float key,float edge){
    if(native){
-    cb.SetGlobalVector(RigAxis,new Vector4(axis.x,axis.y,axis.z,s.preview?1:0));
+    cb.SetGlobalVector(RigAxis,new Vector4(axis.x,axis.y,axis.z,Studio?1:0));
     cb.SetGlobalVector(RigCurve,new Vector4(exposure,fill,key,edge));
    }else{
     // Old shaders saturate immediately after multiplying. Roll off positive
@@ -146,16 +146,17 @@ public sealed partial class Portrait {
    var setup=lighting;
    bool active=setup!=null&&(native||setup.legacy);
    bool upgraded=!OptOut&&active&&setup.sceneResponse&&(Inline||receiver);
-   Studio=active&&s.preview;
+   bool performance=s.performanceLight&&!night;
+   Studio=active&&(s.preview||performance);
    bool adapt=!CompareV2&&V3&&upgraded&&!night&&setup.adaptive&&setup.adaptation>0;
    if(!adapt)adaptation?.Reset();
    var report=new LightReport{id=Role,camera=camera,hdr=camera.allowHDR,preview=s.preview,distance=s.distance,
-     path=s.preview?"Preview":night?"NV":adapt?"3.0":V3?"2.0 (A/B)":"Legacy",meter=-1};
+     path=s.preview?"Preview":performance?"Performance":night?"NV":adapt?"3.0":V3?"2.0 (A/B)":"Legacy",meter=-1};
    // The portrait is still composited out to 80 m. Fading its light to
    // identity at 49 m makes a dark character brighten with distance.
    float mix=upgraded?environmentMix:environmentMix*(1-CharacterDetail.Fade(s.distance,24,49));
-   ef30?.Write(cb,s.skin,upgraded&&!s.preview&&!night&&mix>0,s.distance);
-   if(s.preview||mix<=0||(!environment&&!active)){
+   ef30?.Write(cb,s.skin,upgraded&&!s.preview&&!performance&&!night&&mix>0,s.distance);
+   if(s.preview||performance||mix<=0||(!environment&&!active)){
     if(Studio){
      optic=SampleEyes(s,camera,setup.StudioAxis(camera),Mathf.Clamp01(.48f*setup.studioGain),Color.white,0);
      Rig(cb,s,setup.StudioAxis(camera),setup.studioGain,setup.fill,setup.key,setup.rim);
@@ -163,7 +164,7 @@ public sealed partial class Portrait {
     }else LegacyGain(s,1);
     s.face?.Invalidate();
     report.gain=Studio?(native?setup.studioGain:Gain):1;
-    if(!s.preview)report.path="Scene off";
+    if(!s.preview&&!performance)report.path="Scene off";
     ObserveLight?.Invoke(report);
     Reset();
     return;

@@ -57,6 +57,24 @@ public static class OrbitTests {
     Check(worst<.0001f&&witness.images==26,"stage drift");
     Debug.Log($"ORBIT AFTER hz={hz} captures={witness.images} worst={worst:F6}m");
    }
+   // An early object culler sees the native FPS transform after Restore().
+   // Its visibility set must also cover the reverse view behind the actor.
+   var snapshot=new OrbitFrustum();
+   orbit.Start(37);
+   OrbitWitness.Stage(orbit,cam,pivot,dt,1);
+   var behind=new Bounds(pivot-rig.transform.forward*5,Vector3.one*.3f);
+   snapshot.Capture(cam,70);
+   var planes=snapshot.Read(cam,70);
+   var native=GeometryUtility.CalculateFrustumPlanes(cam);
+   Check(planes!=null&&GeometryUtility.TestPlanesAABB(planes,behind),"reverse visibility");
+   for(int i=0;i<6;i++)
+    Check(Vector3.Dot(planes[i].normal,native[i].normal)>.9999f&&Mathf.Abs(planes[i].distance-native[i].distance)<.5f,"plane "+i);
+   orbit.Restore();
+   Check(!GeometryUtility.TestPlanesAABB(GeometryUtility.CalculateFrustumPlanes(cam),behind),"native cull fixture");
+   Check(snapshot.Read(other,71)==null&&snapshot.Read(cam,71)==planes&&snapshot.Read(cam,72)==null,"frustum scope");
+   snapshot.Clear();
+   Check(snapshot.Read(cam,70)==null,"frustum release");
+   Debug.Log("ORBIT VISIBILITY PASS native=culled orbit=visible stale=discarded");
    // An interrupted draw, external pose takeover and camera reparenting.
    OrbitWitness.Stage(orbit,cam,pivot,dt,1);
    var replacement=new Vector3(.35f,1.44f,-1.3f);

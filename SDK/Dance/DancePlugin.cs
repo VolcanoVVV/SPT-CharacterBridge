@@ -47,6 +47,7 @@ public sealed partial class DancePlugin:BasePlugin,IPerformance {
   occlusionMask=LayerMask.GetMask("HighPolyCollider","LowPolyCollider","Terrain","Default");
   actionFiles=new RoleDiscovery(message=>Log.LogInfo("Dance "+message),Library.IsKey);
   host.RegisterPerformance(this,BindControls);
+  EnableCulling();
   Log.LogInfo("Dance add-on ready");
  }
  internal void BindControls(WorkshopRuntime host){
@@ -63,6 +64,7 @@ public sealed partial class DancePlugin:BasePlugin,IPerformance {
   gazeDance=General("动作视线","跳舞时看向摄像机",true,"主界面和战局跳舞时注视镜头的总开关。");
  }
  public override bool Unload(){
+  DisableCulling();
   if(core==null||!ReferenceEquals(core.stage,this))return true;
   core.stage=null;
   try{Suspend();}

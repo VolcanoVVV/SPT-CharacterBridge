@@ -110,6 +110,7 @@ public sealed partial class DancePlugin {
    try{
     origin=p.Position;danceCamera=CameraManager.Instance.Camera;
 
+    hideout=Comfort.Common.Singleton<GameWorld>.Instance?.TryCast<HideoutGameWorld>()!=null;
     orbit.Start(heading);
     foreach(var part in body.BodySkins){
      if(part.Key!=EBodyModelPart.Body&&part.Key!=EBodyModelPart.Head&&part.Key!=EBodyModelPart.Hands)continue;
@@ -217,7 +218,11 @@ public sealed partial class DancePlugin {
   }
  }
  bool FollowNative=>previousView==EPointOfView.ThirdPerson&&nativeDanceView?.Value==true;
- void StopRenderedView()=>orbit.Restore();
+ void StopRenderedView(){
+  hideout=false;
+  orbit.Restore();
+  ReleaseFrustum();
+ }
  void StageDanceView(){
   if((!observing&&!returning)||!dancer||!danceCamera||FollowNative)return;
   if(!danceCamera.isActiveAndEnabled||danceCamera!=CameraManager.Instance?.Camera)return;
@@ -227,7 +232,11 @@ public sealed partial class DancePlugin {
  }
  void OrbitCamera(Camera cam){
   try{
-   if(cam==danceCamera)StageDanceView();
+   if(cam==danceCamera){
+    StageDanceView();
+    if(hideout&&!FollowNative&&cam.isActiveAndEnabled&&cam==CameraManager.Instance?.Camera)
+     frustum.Capture(cam,Time.frameCount);
+   }
   }
   catch(Exception e){EndDance();Note(e);}
  }
