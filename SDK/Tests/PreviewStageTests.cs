@@ -95,6 +95,8 @@ internal static class PreviewStageTests {
                     Debug.Log(message);
                 });
             style.Apply(stage.Effect);
+            var probes = new List<string>();
+            stage.Trace = probes.Add;
             var fittings = new List<Fitting>();
             stage.Fit = rig => {
                 var item = new Fitting(rig);
@@ -143,6 +145,8 @@ internal static class PreviewStageTests {
             try {
                 stage.Observe(head);
                 var portrait = Read("HeadPortrait");
+                Require(probes.Any(x => x.StartsWith("Portrait capture ")) && stage.Effect.PreviewCapture(camera),
+                    "Missing one-shot capture " + string.Join("; ", probes));
                 int changed = portrait.Zip(originalFrame, (a,b) => Math.Abs(a.r-b.r)+Math.Abs(a.g-b.g)+Math.Abs(a.b-b.b)).Count(x => x > 15);
                 Require(count == 1 && stage.Effect.LastHosts == 1 && stage.Actors == 0 && changed > 200,
                     $"Missing one-shot head {p.id} count={count} hosts={stage.Effect.LastHosts} pixels={changed} status={stage.Effect.Status} errors={string.Join(",",errors)}");
@@ -259,6 +263,33 @@ internal static class PreviewStageTests {
                     Require(fittings.Count == countBefore + 1, "Rebound unchanged size");
                 }
                 Debug.Log("WORKSHOP RESIZE PASS " + p.id);
+                // Same loaded actor, different deferred UI cameras and sizes.
+                // Measure the isolated attachment and the actual resolved image.
+                foreach (var dims in new[] { (780,1500), (1248,1814), (780,1500) }) {
+                    var other = new GameObject("RolePreview").AddComponent<Camera>();
+                    var rt = RenderTexture.GetTemporary(dims.Item1, dims.Item2, 24, RenderTextureFormat.ARGB32);
+                    var active = RenderTexture.active;
+                    try {
+                        other.CopyFrom(camera);
+                        other.enabled = false;
+                        other.targetTexture = rt;
+                        other.transform.SetPositionAndRotation(camera.transform.position, camera.transform.rotation);
+                        Require(stage.Prepare(other), "Missing cross-camera pose " + p.id);
+                        other.Render();
+                        stage.After(other);
+                        var raw = PreviewStage.Sample(stage.Effect.PreviewCapture(other));
+                        var final = PreviewStage.Sample(rt);
+                        Debug.Log($"PORTRAIT SWITCH {p.id} {rt.width}x{rt.height} coverage={raw.covered} lit={raw.lit} final={final.lit}");
+                        Require(raw.covered > 40 && raw.lit > 20 && final.lit > 20 && RenderTexture.active == active,
+                            "Missing cross-camera illumination or leaked render target " + p.id);
+                    } finally {
+                        stage.Effect.Detach(other);
+                        RenderTexture.active = active;
+                        other.targetTexture = null;
+                        RenderTexture.ReleaseTemporary(rt);
+                        Object.DestroyImmediate(other.gameObject);
+                    }
+                }
                 // Older packs expose waveMix only. The 2.5 control must affect
                 // the actual camera output with time, lighting and pose held fixed.
                 var mix = p.art.role?.controls?.SingleOrDefault(c => c.id == "wave25Mix");

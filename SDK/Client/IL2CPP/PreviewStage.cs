@@ -81,6 +81,9 @@ internal sealed class PreviewStage : IDisposable {
     internal readonly Portrait Effect;
     internal int Hosts { get; private set; }
     internal int Actors => actors.Count;
+    internal Action<string> Trace;
+    internal Func<bool> AcquireSample;
+    readonly HashSet<Camera> rejected = new HashSet<Camera>();
     internal IEnumerable<(Rig rig, SecondaryMotion secondary)> Snapshots()
     {
         foreach (var pair in actors) yield return (pair.Key, pair.Value.motion?.Secondary);
@@ -305,6 +308,7 @@ internal sealed class PreviewStage : IDisposable {
         foreach (var camera in cameras)
             if (!camera || !Effect.HasView(camera)) stale.Add(camera);
         foreach (var camera in stale) { cameras.Remove(camera); finished.Remove(camera); }
+        if (rejected.Count != 0) rejected.RemoveWhere(static cam => !cam);
         stale.Clear();
     }
 
@@ -326,7 +330,18 @@ internal sealed class PreviewStage : IDisposable {
         }
         GuardAssembly(camera);
         TrackVisible();
-        if (!Effect.PrepareOverview(camera, batch)) return false;
+        if (!Effect.PrepareOverview(camera, batch)) {
+            if (Trace != null && rejected.Count < 16 && !rejected.Contains(camera)) {
+                foreach (var entry in hosts) {
+                    if (!entry.active || (camera.cullingMask & (1 << entry.skin.gameObject.layer)) == 0) continue;
+                    rejected.Add(camera);
+                    Trace($"Portrait rejected {profile.id} camera={camera.name} reason={Effect.Status} hosts={Hosts} rigs={Actors} assembling={assembling.Count} tracked={entry.tracked} hidden={entry.skin.forceRenderingOff}");
+                    break;
+                }
+            }
+            return false;
+        }
+        if (Trace != null) rejected.Remove(camera);
         foreach (var pair in actors) {
             var rig = pair.Key;
             if (rig.Showing && rig.Skin && (camera.cullingMask & (1 << rig.Skin.gameObject.layer)) != 0)
@@ -357,6 +372,48 @@ internal sealed class PreviewStage : IDisposable {
         if (!Effect.ReadWork(camera, out var bytes, out var pixels) || pixels <= 0) return;
         finished.Add(camera);
         log?.Invoke($"Portrait post-render {profile.id} camera={camera.name} pixels={pixels} bufferBytes={bytes}");
+        if (Trace != null && (AcquireSample == null || AcquireSample())) Inspect(camera);
+    }
+
+    // Opt-in only. Read a small copy of our isolated color attachment, never
+    // the player's screen. Missing IL2CPP readback calls must not disable a role.
+    void Inspect(Camera camera) {
+        try {
+            var source = Effect.PreviewCapture(camera);
+            if (!source) return;
+            var result = Sample(source);
+            Trace($"Portrait capture {profile.id} camera={camera.name} target={source.width}x{source.height} covered={result.covered}/4096 lit={result.lit} peak={result.peak} hosts={Effect.LastHosts} rigs={Actors} repairs={Effect.Repairs}");
+        } catch (Exception error) {
+            Trace($"Portrait sample unavailable {profile.id} camera={camera.name}: {error.Message}");
+            Trace = null;
+        }
+    }
+
+    internal static (int covered, int lit, int peak) Sample(RenderTexture source) {
+        const int size = 64;
+        var previous = RenderTexture.active;
+        Texture2D read = null;
+        RenderTexture copy = null;
+        try {
+            copy = RenderTexture.GetTemporary(size, size, 0, RenderTextureFormat.ARGB32);
+            Graphics.Blit(source, copy);
+            RenderTexture.active = copy;
+            read = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            read.ReadPixels(new Rect(0, 0, size, size), 0, 0, false);
+            int covered = 0, lit = 0, peak = 0;
+            foreach (var c in read.GetPixels32()) {
+                if (c.a < 128) continue;
+                int luma = (c.r + 2 * c.g + c.b) / 4;
+                if (luma >= 96) lit++;
+                if (luma > peak) peak = luma;
+                covered++;
+            }
+            return (covered, lit, peak);
+        } finally {
+            RenderTexture.active = previous;
+            if (copy) RenderTexture.ReleaseTemporary(copy);
+            if (read) OutfitGeometry.Free(read);
+        }
     }
 
     public void Dispose() {
@@ -371,6 +428,7 @@ internal sealed class PreviewStage : IDisposable {
             prepared = null;
             foreach (var host in hosts) host.Release();
             cameras.Clear();
+            rejected.Clear();
             finished.Clear();
             hosts.Clear();
             index.Clear();

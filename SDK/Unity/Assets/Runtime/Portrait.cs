@@ -963,6 +963,11 @@ public sealed partial class Portrait : IDisposable {
   bytes=view.Bytes;pixels=view.Pixels;return true;
  }
  public bool HasView(Camera cam)=>views.ContainsKey(cam);
+ // Borrow only the current camera's completed capture. No ownership transfer,
+ // and no inference from buffer size about how many pixels were actually drawn.
+ internal RenderTexture PreviewCapture(Camera cam)=>
+  !disposed && cam && views.TryGetValue(cam,out var view) && !view.external && !view.early &&
+  view.lastFrame==Time.frameCount ? view.SurfaceTexture : null;
  public RenderTexture LensTarget(Camera cam){
   if(disposed||(contract!=Composite.PremulRGBA&&contract!=Composite.Endfield30)||!views.TryGetValue(cam,out var view)||
      view.early||view.external||view.lastFrame!=Time.frameCount||!view.Fits(cam.pixelWidth,cam.pixelHeight,1))return null;

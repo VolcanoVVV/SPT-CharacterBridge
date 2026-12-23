@@ -42,12 +42,36 @@ internal sealed partial class OverviewRuntime : IDisposable
     private long nextScan;
     private int terrainMask, lastScan = -1;
     private readonly int mainThread = Environment.CurrentManagedThreadId;
+    private int captures;
+    private readonly bool diagnostic;
+
+    // A local troubleshooting session only. The sentinel expires even if
+    // the user leaves the plugin folder untouched between launches.
+    private void Report(string message)
+    {
+        log(message);
+        if (diagnostic) Debug.Log(message);
+    }
+
+    private bool AcquireSample()
+    {
+        if (captures <= 0) return false;
+        --captures;
+        return true;
+    }
 
     internal OverviewRuntime(RoleDiscovery discovery, Action<string> log, PortraitConfiguration rendering)
     {
         this.discovery = discovery;
         this.log = log;
         this.rendering = rendering;
+        string marker = Path.Combine(Path.GetDirectoryName(typeof(OverviewRuntime).Assembly.Location) ?? "", "PortraitTrace.enabled");
+        if (File.Exists(marker))
+        {
+            var age = DateTime.UtcNow - File.GetLastWriteTimeUtc(marker);
+            diagnostic = age >= TimeSpan.Zero && age < TimeSpan.FromHours(2);
+            if (diagnostic) { captures = 24; log("Portrait diagnostics active for up to 24 captures"); }
+        }
         before = new Action<Camera>(Before);
         after = new Action<Camera>(After);
         submitLenses = new Action<Camera>(SubmitLenses);
@@ -432,7 +456,12 @@ internal sealed partial class OverviewRuntime : IDisposable
             settings = owner.rendering.BindRole(profile, templates, assets.Avatar.sharedMesh);
             owner.inspected[key] = file;
             stage = new PreviewStage(profile, bundle, assets, templates, shader, file.Crc, settings.Eyes,
-                owner.rendering.Gaze, AllowRig, settings.ApplyMotion, owner.log);
+                owner.rendering.Gaze, AllowRig, settings.ApplyMotion, owner.Report);
+            if (owner.diagnostic)
+            {
+                stage.Trace = owner.Report;
+                stage.AcquireSample = owner.AcquireSample;
+            }
             stage.Resize(settings.Size);
             if (owner.rendering.Workshop is { } workshop)
             {
@@ -509,7 +538,7 @@ internal sealed partial class OverviewRuntime : IDisposable
                 failed = true;
                 lastUse = Environment.TickCount64;
                 owner.rendering.Workshop?.CompatibilityRecord(key, null, error.Message);
-                owner.log("Skipped preview " + key + ": " + error);
+                owner.Report("Skipped preview " + key + ": " + error);
                 Dispose();
                 return true;
             }
