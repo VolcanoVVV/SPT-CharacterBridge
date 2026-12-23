@@ -2,6 +2,8 @@
 
 ## P5 工坊
 
+参见 [4.1 工坊配置索引和待验证项](WORKSHOP-4.1.md)。检查两名角色的 `WORKSHOP FIRST CAMERA PASS`、`WORKSHOP MOTION PASS`、30 / 60 / 120 Hz 的 `WORKSHOP SCALE PASS`，以及延迟渲染下的 `WORKSHOP LENS PASS`。另在总览核对首次可见姿态、枪模缩放归零和 Ctrl+F6 至 Ctrl+F11 的交互。
+
 在干净的 5.0 工作副本运行。将 `$game` 指向 5.0 游戏根目录，`$p` 和 `$d` 分别指向两名试点角色已回读的 Unity 6 构建工作区，`$env:CB_UNITY` 指向 6000.5.7f1 的 Unity.exe。
 
 ```powershell

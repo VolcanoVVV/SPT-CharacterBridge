@@ -211,12 +211,23 @@ static class RigMetadataTests
         Console.WriteLine($"PASS {id} overview clips={tracks.Count} skirtRoots={p.outfit.skirtRoots?.Length ?? 0}");
         Check(p.outfit != null && p.art != null && p.secondary != null && p.joints.Length == 52, "full pilot rig metadata");
         p.art.Validate();
-        var settings = File.ReadAllText(Path.Combine(workspace, "Unity", RoleSettings.PathFor(id)));
-        var roleSettings = RoleSettings.Parse(settings);
+        // BuildBridge aliases the last generated descriptor to RoleSettings.PathFor.
+        // Test the asset that was actually bundled, not an earlier authoring recipe
+        // or an intermediate VeilSettings file left in the same directory.
+        var manifest = Path.Combine(workspace, "Build", "SDK", id.ToLowerInvariant() + ".bundle.manifest");
+        var files = File.ReadLines(manifest).Where(line => line.StartsWith("- Assets/", StringComparison.Ordinal))
+            .Select(line => line[2..]).ToHashSet(StringComparer.Ordinal);
+        var descriptor = files.Single(path => path.EndsWith("Settings.json", StringComparison.Ordinal));
+        Check(descriptor == RoleSettings.PathFor(id) ||
+              (descriptor.StartsWith($"Assets/Output/{id}/", StringComparison.Ordinal) &&
+               Path.GetFileName(descriptor) == descriptor[$"Assets/Output/{id}/".Length..] &&
+               !descriptor.Contains('\\') && !descriptor.Contains(':')), "unexpected role settings path");
+        var roleSettings = RoleSettings.Parse(File.ReadAllText(Path.Combine(workspace, "Unity", descriptor)));
         Check(roleSettings != null && roleSettings.version > 0 && roleSettings.performance == null, "role metadata");
         p.art.role = roleSettings;
-        if (File.Exists(Path.Combine(output, "Performance.json")))
+        if (files.Contains($"Assets/Output/{id}/Performance.json"))
             roleSettings.performance = PmxPerformance.Parse(Load("Performance"));
+        Console.WriteLine($"Workshop descriptor {descriptor} materials={roleSettings.controls?.Length ?? 0}");
         Workshop(p);
         string equipment = Load("EquipmentProfile");
         var measurement = CharacterAsset.ReadEquipment(equipment, id, count);
