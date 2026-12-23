@@ -221,6 +221,7 @@ internal sealed class MenuCheck : IDisposable
                 if (!bundles[i]) throw new InvalidDataException($"Missing {id}/{names[i]}");
             }
             var profile = CharacterAsset.ReadDisplay(bundles[0], CharacterAsset.Key(id), out var assets);
+            log($"P4 {profile.id} PMX listed={assets.Addresses.Has(RigAddresses.Performance)} loaded={profile.art.role?.performance != null}");
             var parts = new Mesh[3];
             for (int i = 0; i < parts.Length; i++)
             {
@@ -231,7 +232,7 @@ internal sealed class MenuCheck : IDisposable
             foreach (int frame in BodyExercise.Run(profile, assets.Prefab, paths, parts)) yield return frame;
             log($"P4 {profile.id} body motion=0.060m frames=31 host restored");
             yield return 0; // Allow deferred Destroy on the body and host before unloading.
-            var shader = CharacterAsset.ResolveRenderer(profile, bundles[0], null, assets.Avatar);
+            var shader = CharacterAsset.ResolveDisplay(profile, bundles[0], null, assets);
             log($"P4 {profile.id} renderer validated {shader.name}");
             yield return 0;
         }

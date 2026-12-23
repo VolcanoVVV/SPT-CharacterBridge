@@ -344,6 +344,14 @@ public static class InteractionTests {
   var matcher=new Matcher(p);
   if(matcher.Groups(parts.Take(2)).Any())throw new Exception("不完整套装被错误识别");
   if(!rifles&&!props&&!wrists){
+   var assets=new RigAssets(pack,id);
+   bool listed=assets.Addresses.Has(RigAddresses.Performance);
+   bool required=p.package.requiredFeatures.Contains("PMX");
+   Check(!required||listed,"required PMX missing");
+   Check(listed==(p.art.role?.performance!=null),"unexpected PMX load");
+   var resolved=CharacterAsset.ResolveDisplay(p,pack,null,assets);
+   Check(resolved&&resolved==pack.LoadAsset<Shader>(RigAddresses.Portrait),"wrong embedded shader");
+   Debug.Log("DISPLAY PASS "+id+" pmx="+listed+" shader="+resolved.name);
    CheckRoster(p,matcher,parts);CheckBindings(p,prefab,parts);
    CheckHandBindings(p,prefab,dir);
    CheckMaterialChannels(p,prefab,pack);

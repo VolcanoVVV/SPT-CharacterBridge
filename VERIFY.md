@@ -127,6 +127,12 @@ $check = & ./SDK/Tests/NativeRig/New-NativeRigCheck.ps1 -Workspaces $p,$d -GameD
 
 客户端测试检查编译后的调用点及共享空数组的初始化。Unity 编辑器里的 `GripCheck.Run` 覆盖两名角色、三档帧率和宿主状态还原。两项检查均不能替代游戏原生复验。独立探针走共享手部求解器，不加载旧版 LocalRole.Daniya 扩展。迁移该扩展时还需核对 `RolePacks/Daniya/DaniyaHands.cs` 中的同类读取。
 
+### P4 总览与可选资源
+
+5.0debug 的独立记录（模块 f97f6222-f405-49b6-aaf5-06e6aba3c032）确认总览视图的 7 个蒙皮均有根骨。两名角色手部各完成 31 帧，达妮娅全身平移 60 毫米后恢复宿主并通过材质校验。佩丽卡在全身初始化时误入 PMX 加载，未完成该轮检查。其清单只要求 Portrait、EmbeddedRenderer、RoleSettings。
+
+读取器按完整地址索引当前包，不再依赖 AssetBundle.Contains 判断可选文件。已列出的文件仍须按类型加载，声明必需却缺文件时拒绝加载。Unity 6 交互测试的 DISPLAY PASS 应分别显示佩丽卡 pmx=False 和达妮娅 pmx=True，并确认各自的 Portrait。游戏端另核对 PMX listed 与 loaded 以及两次卸载，不能用编辑器结果代替。
+
 ## 0.9.0 P4 · 全身骨架与交互离线回归
 
 执行前准备上面两份通过 Unity 6 回读的角色工作目录。脚本只复制已验证的展示包和头、上衣、下装及手部宿主包，使用副本中的 SPT_Runtime，运行完恢复本进程的环境变量。分别运行四次 Unity 批处理，将结果写入 Run.log、Rifles.log、Props.log、Wrists.log。

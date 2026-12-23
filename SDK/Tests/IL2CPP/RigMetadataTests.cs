@@ -18,6 +18,19 @@ static class RigMetadataTests
 
     internal static void Run()
     {
+        const string settings = "assets/settings.json";
+        var plain = new RigAddresses([settings, RigAddresses.Portrait, "other/cbperformance.json", "assets/cbperformance.json.meta"]);
+        var pmx = new RigAddresses([settings, RigAddresses.Portrait, "Assets/CBPerformance.json"]);
+        var manifest = PackageContract.Create("Pilot", ["Portrait", "EmbeddedRenderer", "RoleSettings"]);
+        plain.CheckRequired(manifest, settings);
+        Check(!plain.Has(RigAddresses.Performance) && pmx.Has(RigAddresses.Performance), "optional PMX exact address");
+        manifest.requiredFeatures = ["PMX"];
+        pmx.CheckRequired(manifest, settings);
+        Reject(() => plain.CheckRequired(manifest, settings));
+        Reject(() => new RigAddresses(["assets/a", "Assets/A"]));
+        Reject(() => new RigAddresses(null));
+        foreach (string feature in new[] { "EmbeddedRenderer", "RoleSettings" })
+            Reject(() => new RigAddresses([]).CheckRequired(PackageContract.Create("Pilot", [feature]), settings));
         Check(CharacterAsset.IsKey(CharacterAsset.Key("Test01")) && !CharacterAsset.IsKey(null) &&
               !CharacterAsset.IsKey("characterbridge/../file.bundle") &&
               !CharacterAsset.IsKey("characterbridge/MixedCase.bundle"), "display key policy");

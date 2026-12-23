@@ -21,6 +21,7 @@ public static class CharacterAsset {
   if(!bundle||!IsKey(key))throw new InvalidDataException("Invalid character pack "+key);
   var stem=key["characterbridge/".Length..^".bundle".Length];
   assets=new RigAssets(bundle,stem);
+  var addresses=assets.Addresses;
   var p=RigMetadata.Read(stem,assets.ProfileJson,assets.Descriptor,assets.Hands,assets.Vertices);
   if(p.art==null||p.outfit==null)throw new InvalidDataException("CB110 incomplete CharacterProfile");
   p.secondary??=Array.Empty<MotionNode>();
@@ -32,7 +33,8 @@ public static class CharacterAsset {
   var data=bundle.LoadAllAssets<TextAsset>().Single(x=>x.name=="CharacterProfile");
   var p=JsonUtility.FromJson<Profile>(data.text);
   string json=null;
-  if(bundle.Contains(PackageContract.Address)){
+  var addresses=new RigAddresses(bundle.GetAllAssetNames());
+  if(addresses.Has(PackageContract.Address)){
    var descriptor=bundle.LoadAsset<TextAsset>(PackageContract.Address);
    if(!descriptor)throw new InvalidDataException("CB100 unreadable manifest");
    json=descriptor.text;
@@ -48,14 +50,15 @@ public static class CharacterAsset {
   if(Key(p.id)!=key)throw new InvalidDataException("Profile/key or API mismatch");
   p.art.Validate();
   var file=RoleSettings.PathFor(p.id).ToLowerInvariant();
-  if(bundle.Contains(file)){
+  addresses.CheckRequired(contract,file);
+  if(addresses.Has(file)){
    var settings=RigAssets.Load<TextAsset>(bundle,file);
    if(!settings)throw new InvalidDataException("Invalid role descriptor");
    p.art.role=RoleSettings.Parse(settings.text);
-   const string performance="assets/cbperformance.json";
-   if(bundle.Contains(performance)){
+   const string performance=RigAddresses.Performance;
+   if(addresses.Has(performance)){
     var asset=RigAssets.Load<TextAsset>(bundle,performance);
-    if(!asset||!LocalRenderer(bundle))throw new InvalidDataException("PMX requires embedded rendering");
+    if(!asset||!addresses.Has(RigAddresses.Portrait))throw new InvalidDataException("PMX requires embedded rendering");
     var stage=p.art.role.performance=PmxPerformance.Parse(asset.text);
     if(stage.emitters.Length>0){
      stage.particles=RigAssets.Load<Shader>(bundle,"assets/cbparticles.shader");
@@ -66,7 +69,7 @@ public static class CharacterAsset {
   }
 #if !CB_IL2CPP
   const string handFile="assets/cbhands.json";
-  if(bundle.Contains(handFile)){
+  if(addresses.Has(handFile)){
    try{
     var raw=bundle.LoadAsset<TextAsset>(handFile);
     if(raw&&raw.text.Length<8192)p.hands=JsonUtility.FromJson<HandProfile>(raw.text);
@@ -74,7 +77,7 @@ public static class CharacterAsset {
   }
 #endif
   const string profile="assets/cbequipment.json";
-  if(bundle.Contains(profile)){
+  if(addresses.Has(profile)){
 #if CB_IL2CPP
    p.equipment=ReadEquipment(RigAssets.Load<TextAsset>(bundle,profile).text,p.id,assets.Vertices);
 #else
@@ -96,13 +99,16 @@ public static class CharacterAsset {
   }catch(System.Text.Json.JsonException){return null;}
  }
 #endif
- public static bool LocalRenderer(AssetBundle bundle)=>bundle && bundle.Contains("assets/portrait.shader");
- public static Shader ResolveRenderer(Profile p,AssetBundle bundle,AssetBundle shared,SkinnedMeshRenderer skin){
-  bool local=LocalRenderer(bundle);
+ public static bool LocalRenderer(AssetBundle bundle)=>bundle && new RigAddresses(bundle.GetAllAssetNames()).Has(RigAddresses.Portrait);
+ public static Shader ResolveRenderer(Profile p,AssetBundle bundle,AssetBundle shared,SkinnedMeshRenderer skin)=>
+  ResolveRenderer(p,bundle,shared,skin,LocalRenderer(bundle));
+ internal static Shader ResolveDisplay(Profile p,AssetBundle bundle,AssetBundle shared,RigAssets assets)=>
+  ResolveRenderer(p,bundle,shared,assets.Avatar,assets.Addresses.Has(RigAddresses.Portrait));
+ static Shader ResolveRenderer(Profile p,AssetBundle bundle,AssetBundle shared,SkinnedMeshRenderer skin,bool local){
   if(local?p.art.role==null:p.art.role?.outline!=null)throw new InvalidDataException("Inconsistent rendering contract");
   var source=local?bundle:shared;
   if(!source)throw new InvalidDataException("Renderer missing");
-  var shader=RigAssets.Load<Shader>(source,"assets/portrait.shader");
+  var shader=RigAssets.Load<Shader>(source,RigAddresses.Portrait);
   var toon=RigAssets.Load<Shader>(source,"assets/toon.shader");
   string prefix=local?"CharacterBridge/Role/"+p.id+"/":"CharacterBridge/";
   if(!shader||!shader.isSupported||shader.name!=prefix+"Portrait"||!toon||!toon.isSupported||toon.name!=prefix+"Toon")

@@ -73,6 +73,7 @@ try {
         foreach ($id in $ids) {
             $required = switch ($mode) {
                 Run {
+                    "DISPLAY PASS $id pmx="
                     "ROSTER PASS $id"
                     "BINDINGS PASS $id"
                     "BODY PROBE PASS $id frames=31"
