@@ -124,7 +124,7 @@ namespace CharacterBridge {
     throw new InvalidDataException("Vector channel mismatch "+c.id+" on "+shader.name);
   }
  }
- public float Clamp(float input)=>float.IsNaN(input)||float.IsInfinity(input)?value:Mathf.Clamp(input,min,max);
+ public float Clamp(float input)=>float.IsNaN(input)||float.IsInfinity(input)?value:Math.Clamp(input,min,max);
  public void Apply(Material mat,float input){
   if(!mat||target=="eyeMotion"||target=="ambientRotation")return;
   input=Clamp(input);

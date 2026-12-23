@@ -58,7 +58,7 @@ namespace CharacterBridge {
  [NonSerialized] readonly Dictionary<string,Slider> settings=new Dictionary<string,Slider>();
  public float Get(string key,float fallback=0)=>settings.TryGetValue(key,out var s)?s.value:fallback;
  public void Set(string key,float value){
-  if(settings.TryGetValue(key,out var s)&&Finite(value))s.value=Mathf.Clamp(value,s.min,s.max);
+  if(settings.TryGetValue(key,out var s)&&Finite(value))s.value=Math.Clamp(value,s.min,s.max);
  }
  static bool Finite(float x)=>!float.IsNaN(x)&&!float.IsInfinity(x);
  static bool Range(float x,float a,float b)=>x>=a&&x<=b;

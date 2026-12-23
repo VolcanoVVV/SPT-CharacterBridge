@@ -140,8 +140,40 @@ static class RigMetadataTests
         profile.Validate();
     }
 
+    // Exercise the actual bindings and the objects consumed by OverviewMotion.
+    // Material channels are exercised separately on live Unity Portrait instances.
+    static void MotionSliders(Profile p)
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".cfg");
+        var cfg = new BepInEx.Configuration.ConfigFile(path, false) { SaveOnConfigSet = false };
+        var authored = p.art.role;
+        var role = new RoleSettings {
+            label = authored.label, performance = authored.performance,
+            controls = (authored.controls ?? []).Where(c => c.target is "eyeMotion" or "ambientRotation").ToArray()
+        };
+        var bindings = new WorkshopRuntime.RoleBindings(cfg, p.id, role);
+        void CheckRange(string section, string key, float min, float max, Func<float> read)
+        {
+            if (!cfg.TryGetEntry<float>(section + "." + p.id, key, out var entry))
+                throw new InvalidDataException("Missing motion control " + key);
+            foreach (float expected in new[] { min, max, (float)entry.DefaultValue })
+            {
+                entry.Value = expected;
+                bindings.Sync(null, null, true);
+                Check(read() == expected, "Motion control did not reach driver " + key);
+            }
+        }
+        foreach (var c in role.controls)
+            CheckRange("Role", c.id, c.min, c.max, () => c.target == "eyeMotion" ? bindings.EyeMotion : bindings.AmbientRotation);
+        foreach (var c in role.performance?.sliders ?? [])
+            CheckRange("Performance", c.id, c.min, c.max, () => role.performance.Get(c.id, float.NaN));
+        Check(!File.Exists(path), "Motion control test touched disk");
+        Console.WriteLine($"PASS workshop {p.id} motion={role.controls.Length} performance={role.performance?.sliders.Length ?? 0} min/max/reset");
+    }
+
     static void Workshop(Profile p)
     {
+        MotionSliders(p);
         Tuning(p.id);
         var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".cfg");
         var cfg = new BepInEx.Configuration.ConfigFile(path, false) { SaveOnConfigSet = false };

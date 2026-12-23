@@ -31,6 +31,44 @@ internal static class PreviewStageTests {
         if (!ok) throw new InvalidDataException(message);
     }
 
+    // Verify the actual per-instance Portrait copies. A value on a Toon
+    // template alone would leave the character on screen unchanged.
+    static void Controls(Profile profile, PreviewStage stage) {
+        var skin = stage.Snapshots().Single().rig.Skin;
+        var paint = stage.Effect.InstancePaint(skin);
+        int count = 0;
+        foreach (var control in profile.art.role?.controls ?? Array.Empty<RoleControl>()) {
+            if (control.target == "eyeMotion" || control.target == "ambientRotation") continue;
+            bool vector = control.target == "vector";
+            int channel = vector ? "xyzw".IndexOf(control.channel[0]) : 0;
+            var indices = Enumerable.Range(0, paint.Length).Where(control.Matches).ToArray();
+            Require(indices.Length == 1 + (control.also?.Length ?? 0), "Missing paint slot " + control.id);
+            Vector4 Read(int index) {
+                var material = paint[index];
+                Require(material.HasProperty(control.property), "Missing portrait property " + control.id);
+                return vector ? material.GetVector(control.property) :
+                    new Vector4(material.GetFloat(control.property), 0, 0, 0);
+            }
+            var original = indices.Select(Read).ToArray();
+            try {
+                foreach (float value in new[] { control.max, control.min, control.value }) {
+                    stage.Effect.SetControl(control, value);
+                    for (int i = 0; i < indices.Length; ++i) {
+                        var expected = original[i];
+                        expected[channel] = value;
+                        Require(Read(indices[i]) == expected, "Portrait channel mismatch " + control.id);
+                    }
+                }
+            }
+            finally {
+                for (int i = 0; i < indices.Length; ++i)
+                    control.Apply(paint[indices[i]], original[i][channel]);
+            }
+            count++;
+        }
+        Debug.Log($"WORKSHOP MATERIAL PASS {profile.id} channels={count}");
+    }
+
     internal static void Run(Profile p, AssetBundle pack, RigAssets assets, Shader shader, List<SkinnedMeshRenderer> parts) {
         var head = parts.Single(x => x.sharedMesh.name == p.id + "_head");
         var camera = new GameObject("OneShot").AddComponent<Camera>();
@@ -183,6 +221,7 @@ internal static class PreviewStageTests {
                 allow = true;
                 camera.Render();
                 Debug.Log("WORKSHOP FIRST CAMERA PASS " + p.id);
+                Controls(p, stage);
                 Require(bound != null && (p.art.role?.performance == null || bound.Performance != null), "Missing PMX player");
                 if (p.secondary?.Length > 0) Require(bound.Secondary != null, "Missing secondary motion");
                 if (RoleModule.Find(p.id) != null) {
