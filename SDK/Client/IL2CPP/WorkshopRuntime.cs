@@ -56,6 +56,32 @@ internal sealed partial class WorkshopRuntime : IDisposable
         closet.voices = id => Queue(id == null ? "list" : "voice", id);
         closet.apply = id => Queue("outfit", id);
         SetupGear();
+        SetupDiagnostics();
+        SetupLightPanel();
+        SetupCompatibility();
+        SetupFoundation();
+    }
+
+    bool diagnosticsEnabled, diagnosticsFailed;
+
+    void ResetDiagnostics()
+    {
+        if (!diagnosticsEnabled) return;
+        diagnosticsEnabled = showFoundation = compatibilityOpen = false;
+        if (lastLighting)
+        {
+            Portrait.CompareV2 = false;
+            Portrait.ObserveLight = null;
+            lastLighting = false;
+        }
+        StopDiagnostics();
+    }
+
+    void DiagnosticFault(Exception error)
+    {
+        diagnosticsFailed = true;
+        ResetDiagnostics();
+        log("Workshop diagnostics disabled until re-enabled: " + error);
     }
 
     internal bool Opened => opened;
@@ -133,6 +159,22 @@ internal sealed partial class WorkshopRuntime : IDisposable
             {
                 if (!observerFailed) ObserveMenus();
                 UpdateGear();
+                if (!diagnosticsFailed)
+                {
+                    try
+                    {
+                        if (!diagnosticsEnabled)
+                        {
+                            diagnosticsEnabled = true;
+                            if (showLighting.Value) ResetLightPanel();
+                        }
+                        DiagnosticTick();
+                        FoundationTick(overview);
+                        CompatibilityTick();
+                        LightPanelTick();
+                    }
+                    catch (Exception error) { DiagnosticFault(error); }
+                }
             }
             if (opened || pending != null || queued != null) TickOutfits();
             if (blockedClick && !Input.GetMouseButton(0) && !Input.GetMouseButton(1))
@@ -162,6 +204,22 @@ internal sealed partial class WorkshopRuntime : IDisposable
 
     internal void Draw()
     {
+        if (diagnosticsEnabled &&
+            (ObserveFrames || noticeUntil > 0 || showLighting.Value || showFoundation || compatibilityOpen) &&
+            Event.current.type == EventType.Repaint)
+        {
+            if (noticeUntil > 0 && Time.unscaledTime >= noticeUntil) noticeUntil = 0;
+            var color = GUI.color;
+            try
+            {
+                DiagnosticOverlay();
+                LightPanelGUI();
+                FoundationGUI();
+                CompatibilityGUI();
+            }
+            catch (Exception error) { DiagnosticFault(error); }
+            finally { GUI.color = color; }
+        }
         if (!opened) return;
         try
         {
@@ -214,6 +272,8 @@ internal sealed partial class WorkshopRuntime : IDisposable
 
     internal void Suspend()
     {
+        ResetDiagnostics();
+        diagnosticsFailed = false;
         Close();
         blockedClick = inputFault = false;
         observedCapture = false;

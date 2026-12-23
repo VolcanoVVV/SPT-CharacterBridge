@@ -81,6 +81,10 @@ internal sealed class PreviewStage : IDisposable {
     internal readonly Portrait Effect;
     internal int Hosts { get; private set; }
     internal int Actors => actors.Count;
+    internal IEnumerable<(Rig rig, SecondaryMotion secondary)> Snapshots()
+    {
+        foreach (var pair in actors) yield return (pair.Key, pair.Value.motion?.Secondary);
+    }
 
     internal PreviewStage(Profile profile, AssetBundle pack, RigAssets assets, Material[] templates,
                           Shader shader, uint crc, EyeSettings eyes, GazeSettings gaze,

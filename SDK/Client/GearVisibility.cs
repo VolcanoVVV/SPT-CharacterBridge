@@ -19,6 +19,7 @@ internal sealed class GearVisibility {
   }
  }
  public void Restore(Camera camera=null){
+  if(owned.Count==0){source=null;return;}
   if(camera&&camera!=source)return;
   foreach(var r in owned)if(r)r.forceRenderingOff=false;
   owned.Clear();source=null;

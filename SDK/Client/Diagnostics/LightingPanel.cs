@@ -1,8 +1,9 @@
 using BepInEx.Configuration;
 using UnityEngine;
 
+using KeyboardShortcut=BepInEx.Unity.IL2CPP.Configuration.KeyboardShortcut;
 namespace CharacterBridge {
-public sealed partial class Plugin {
+internal sealed partial class WorkshopRuntime {
  ConfigEntry<KeyboardShortcut> lightPanelKey,lightCompareKey;
  ConfigEntry<bool> showLighting;
  Portrait.LightReport lightSample;
@@ -14,10 +15,9 @@ public sealed partial class Plugin {
   lightPanelKey=General("诊断","光照面板按键",new KeyboardShortcut(KeyCode.F6,KeyCode.LeftControl),"切换 Lighting 3.0 只读监测面板。");
   lightCompareKey=General("诊断","光照对比按键",new KeyboardShortcut(KeyCode.F7,KeyCode.LeftControl),"面板开启时临时对比旧版光照。关闭面板后恢复配置。");
   showLighting=General("诊断","显示光照面板",false,"显示实际渲染相机、场景采样和漫反射曝光。默认隐藏。");
-  showLighting.SettingChanged+=(_,__)=>ResetLightPanel();
-  ResetLightPanel();
  }
  void ResetLightPanel(){
+  lastLighting=showLighting.Value;
   Portrait.CompareV2=false;
   Portrait.ObserveLight=showLighting.Value?CaptureLight:null;
   lightSample=default;lightFrame=-1;lightText=null;nextLightText=0;
@@ -30,15 +30,17 @@ public sealed partial class Plugin {
   }
   lightFrame=Time.frameCount;lightSample=sample;
  }
+ bool lastLighting;
  void LightPanelTick(){
-  if(Application.isFocused&&!PanelBlocks&&(Input.GetKeyDown(lightPanelKey.Value.MainKey)||Input.GetKeyDown(lightCompareKey.Value.MainKey))&&!TextEntry()){
+  if(Application.isFocused&&!Blocks&&(Input.GetKeyDown(lightPanelKey.Value.MainKey)||Input.GetKeyDown(lightCompareKey.Value.MainKey))&&!TypingInGame()){
    if(lightPanelKey.Value.IsDown())showLighting.Value=!showLighting.Value;
    else if(showLighting.Value&&lightCompareKey.Value.IsDown()){
     Portrait.CompareV2=!Portrait.CompareV2;
     lightFrame=-1;nextLightText=0;
-    Logger.LogInfo("Lighting A/B: "+(Portrait.CompareV2?"force V2":"configured"));
+    log("Lighting A/B: "+(Portrait.CompareV2?"force V2":"configured"));
    }
   }
+  if(lastLighting!=showLighting.Value){lastLighting=showLighting.Value;ResetLightPanel();}
   if(!showLighting.Value||Time.unscaledTime<nextLightText)return;
   nextLightText=Time.unscaledTime+.18f;
   var s=lightSample;

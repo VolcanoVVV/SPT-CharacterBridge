@@ -8,15 +8,16 @@ using UnityEngine;
 using CharacterBridge.Diagnostics;
 using Clock=System.Diagnostics.Stopwatch;
 
+using KeyboardShortcut=BepInEx.Unity.IL2CPP.Configuration.KeyboardShortcut;
 namespace CharacterBridge {
-public sealed partial class Plugin {
- ConfigEntry<bool> liveStats,localComposite;
+internal sealed partial class WorkshopRuntime {
+ ConfigEntry<bool> liveStats;
  ConfigEntry<int> sampleSeconds;
  ConfigEntry<string> comparison;
  ConfigEntry<KeyboardShortcut> compareKey;
  FrameBench bench;
  FrameSample frameWork;
- readonly FrameTiming[] timings=new FrameTiming[1];
+ Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<FrameTiming> timings;
  ulong lastGpuStamp;
  bool timerUnavailable;
  readonly Dictionary<int,(Vector3 position,Quaternion rotation,float fov)> benchmarkViews=new Dictionary<int,(Vector3,Quaternion,float)>();
@@ -28,21 +29,24 @@ public sealed partial class Plugin {
  GUIStyle diagnosticStyle;
  volatile string writtenReport;
  volatile bool writing;
- bool ObserveFrames=>bench!=null||liveStats?.Value==true;
- bool UsePortrait2=>!batchFault&&(bench?.Shared??portrait2.Value);
- bool UseLocal=>bench!=null&&bench.LocalOnly?bench.Optimized:localComposite.Value;
+ internal bool ObserveFrames=>diagnosticsEnabled&&(bench!=null||liveStats?.Value==true);
+ internal bool UsePortrait2=>(bench?.Shared??Rendering.Shared);
+ internal bool UseLocal=>bench!=null&&bench.LocalOnly?bench.Optimized:Rendering.Local;
  void SetupDiagnostics(){
-  localComposite=General("优化","局部合成",true,"Portrait 2.0 在兼容的 D3D11 相机上限制最终合成区域。若角色边缘被截断请关闭。保留全尺寸纹理。");
   liveStats=General("诊断","显示帧时间",false,"左上角显示实时 FPS、整帧耗时及角色合成数据。基准测试期间自动显示。");
   comparison=General("诊断","对照项目","整体优化",new ConfigDescription("整体优化对比独立与共享合成。仅局部合成让两组都启用 Portrait 2.0，仅切换最终合成面积。",new AcceptableValueList<string>("整体优化","仅局部合成")));
   compareKey=General("诊断","对照测试",new KeyboardShortcut(KeyCode.F8,KeyCode.LeftControl),"固定场景后按一次开始 A/B/B/A 对照，再按取消。按「对照项目」选择两组差异。报告在 BepInEx/CharacterBridge/Benchmarks。");
   sampleSeconds=General("诊断","每轮采样秒数",8,new ConfigDescription("每轮另含 2 秒预热。四轮结束后自动恢复当前设置。",new AcceptableValueRange<int>(4,30)));
  }
- void ObserveCamera(Camera cam,int w,int h,long start){
+ internal void ObserveCamera(OverviewRuntime overview, Camera cam,long start){
+  try{ReadCamera(overview,cam,start);}
+  catch(Exception e){DiagnosticFault(e);}
+ }
+ void ReadCamera(OverviewRuntime overview, Camera cam,long start){
   frameWork.PrepareMs+=(Clock.GetTimestamp()-start)*1000d/Clock.Frequency;
   int count=0;
-  foreach(var pack in packs){
-   var fx=pack.fx;
+  foreach(var pack in overview.ActiveRoles){
+   var fx=pack.stage?.Effect;
    if(fx==null||fx.Targets==0||fx.LastDraws==0||fx.LastSamples<=0)continue;
    if(!fx.ReadWork(cam,out var bytes,out var pixels)){
     if(!fx.LastShared)continue;
@@ -50,27 +54,31 @@ public sealed partial class Plugin {
     frameWork.Targets++;
     frameWork.Bytes+=bytes;
     frameWork.Pixels+=pixels;
-    if(w>0)frameWork.External++;
+
    }
-   frameWork.Add(unchecked((int)pack.bundleCrc));
+   frameWork.Add(unchecked((int)pack.file.Crc));
    count+=fx.LastDraws;
   }
   if(count==0)return;
   frameWork.Cameras++;
   frameWork.Draws+=count;
-  frameWork.Add(cam.GetInstanceID());frameWork.Add(count);
-  frameWork.Add(w>0?w:cam.scaledPixelWidth);frameWork.Add(h>0?h:cam.scaledPixelHeight);
-  frameWork.Add(w>0?1:0);
+  frameWork.Add(cam.GetEntityId().GetHashCode());frameWork.Add(count);
+  frameWork.Add(cam.scaledPixelWidth);frameWork.Add(cam.scaledPixelHeight);
+
   frameWork.Add(cam.targetTexture?cam.targetTexture.antiAliasing:0);
   if(bench!=null&&!bench.Warming){
-   int key=cam.GetInstanceID();
+   int key=cam.GetEntityId().GetHashCode();
    var tr=cam.transform;
    if(!benchmarkViews.TryGetValue(key,out var initial))benchmarkViews.Add(key,(tr.position,tr.rotation,cam.fieldOfView));
    else if((tr.position-initial.position).sqrMagnitude>.04f||Quaternion.Angle(tr.rotation,initial.rotation)>3f||Math.Abs(cam.fieldOfView-initial.fov)>1)
     frameWork.Moved=true;
   }
  }
- void ObserveLens(Camera cam,RenderTexture shared){
+ internal void ObserveLens(Camera cam,RenderTexture shared){
+  try{ReadLens(cam,shared);}
+  catch(Exception e){DiagnosticFault(e);}
+ }
+ void ReadLens(Camera cam,RenderTexture shared){
   frameWork.Lens=true;
   frameWork.Add(7919);
   if(shared)return;
@@ -81,6 +89,7 @@ public sealed partial class Plugin {
   if(timerUnavailable)return;
   try{
    if(!FrameTimingManager.IsFeatureEnabled()){timerUnavailable=true;return;}
+   timings??=new(1);
    FrameTimingManager.CaptureFrameTimings();
    if(FrameTimingManager.GetLatestTimings(1,timings)==0)return;
    var t=timings[0];
@@ -94,7 +103,8 @@ public sealed partial class Plugin {
  void CancelBenchmark(string reason){
   if(bench==null)return;
   bench=null;
-  Logger.LogInfo("Portrait comparison cancelled / "+reason);
+  benchmarkViews.Clear();
+  log("Portrait comparison cancelled / "+reason);
   Notice("A/B cancelled   |   Original settings restored");
  }
  void StopDiagnostics(){
@@ -102,28 +112,24 @@ public sealed partial class Plugin {
   previousTick=0;frameWork=default;liveText="";hudFrames=0;hudMs=0;
  }
  void DiagnosticTick(){
-  try{UpdateDiagnostics();}
-  catch(Exception e){StopDiagnostics();Note(e);}
- }
- void UpdateDiagnostics(){
   var result=writtenReport;
   if(result!=null){
    writtenReport=null;
-   if(result.StartsWith("!")){Logger.LogWarning(result);Notice("A/B report failed   |   See BepInEx log",10);}
-   else{Logger.LogInfo("Portrait report "+result);Notice(result.Substring(result.IndexOf('|')+1),15);}
+   if(result.StartsWith("!")){log(result);Notice("A/B report failed   |   See BepInEx log",10);}
+   else{log("Portrait report "+result);Notice(result.Substring(result.IndexOf('|')+1),15);}
   }
-  if(!PanelBlocks&&compareKey.Value.IsDown()){
+  if(Application.isFocused&&!Blocks&&compareKey.Value.IsDown()&&!TypingInGame()){
    if(bench!=null){CancelBenchmark("手动取消");return;}
    if(writing){Notice("Saving previous report");return;}
-   if(!enabledSetting.Value||batchFault){Notice("Enable Character Bridge and reset Portrait 2.0 first");return;}
+
    bench=new FrameBench(sampleSeconds.Value){LocalOnly=comparison.Value=="仅局部合成"};
    benchmarkViews.Clear();
    hudFrames=0;hudMs=0;frameWork=default;previousTick=0;
    nextHud=0;noticeUntil=0;
-   Logger.LogInfo("Portrait A/B/B/A started / "+comparison.Value);
+   log("Portrait A/B/B/A started / "+comparison.Value);
   }
   if(!ObserveFrames){if(previousTick!=0){previousTick=0;frameWork=default;hudFrames=0;hudMs=0;}return;}
-  if(bench!=null&&(!enabledSetting.Value||batchFault||!Application.isFocused)){
+  if(bench!=null&&(!diagnosticsEnabled||!Application.isFocused)){
    CancelBenchmark("角色替换关闭、渲染回退或失焦");return;
   }
   long now=Clock.GetTimestamp();
@@ -135,12 +141,13 @@ public sealed partial class Plugin {
    if(bench!=null){
     frameWork.Add(Screen.width);frameWork.Add(Screen.height);
     frameWork.Add(Application.targetFrameRate);frameWork.Add(QualitySettings.vSyncCount);
-    frameWork.Add(shadowQuality.Value.GetHashCode());frameWork.Add(selfShadow.Value.GetHashCode());
-    frameWork.Add(localComposite.Value?1:0);frameWork.Add(smoothEyewear.Value?1:0);
+    frameWork.Add(Rendering.Style.quality.GetHashCode());frameWork.Add(Rendering.Style.shadows.GetHashCode());
+    frameWork.Add(Rendering.Local?1:0);frameWork.Add(Rendering.SmoothLenses?1:0);
     bench.Step(frameWork);
     if(bench.Done){
      var completed=bench;
      bench=null;
+     benchmarkViews.Clear();
      ExportBenchmark(completed);
     }
    }
@@ -158,9 +165,9 @@ public sealed partial class Plugin {
   var root=Path.Combine(BepInEx.Paths.BepInExRootPath,"CharacterBridge","Benchmarks");
   string label=DateTime.Now.ToString("yyyyMMdd-HHmmss-fff");
   var file=Path.Combine(root,label);
-  var header=$"CharacterBridge {Info.Metadata.Version}   {label}   {Screen.width}x{Screen.height}   {SystemInfo.graphicsDeviceType}\n"+
+  var header=$"CharacterBridge {typeof(WorkshopRuntime).Assembly.GetName().Version}   {label}   {Screen.width}x{Screen.height}   {SystemInfo.graphicsDeviceType}\n"+
    $"GPU {SystemInfo.graphicsDeviceName}   CPU {SystemInfo.processorType}\n"+
-   $"每轮 {completed.Duration/1000:F0} 秒，另预热 2 秒   局部合成 {(completed.LocalOnly?"按轮次切换":localComposite.Value.ToString())}   平滑镜片 {smoothEyewear.Value}\n"+
+   $"每轮 {completed.Duration/1000:F0} 秒，另预热 2 秒   局部合成 {(completed.LocalOnly?"按轮次切换":Rendering.Local.ToString())}   平滑镜片 {Rendering.SmoothLenses}\n"+
    $"VSync={QualitySettings.vSyncCount}   targetFrameRate={Application.targetFrameRate}   可能另有游戏或驱动限帧";
   if(QualitySettings.vSyncCount>0||Application.targetFrameRate>0)header+="\n检测到同步或帧率上限设置。接近上限时请重点看 GPU 耗时、P95 和提交成本。";
   Notice("A/B complete   |   Saving report...");

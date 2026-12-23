@@ -110,7 +110,7 @@ internal sealed partial class OverviewRuntime
             lenses.Stage(camera, lensTargets);
             if (lenses.Count == 0) return;
             RenderTexture shared = null;
-            if (rendering.Shared)
+            if (rendering.Workshop?.UsePortrait2 ?? rendering.Shared)
                 foreach (var role in roles.Values)
                 {
                     var fx = role.stage?.Effect;
@@ -119,6 +119,8 @@ internal sealed partial class OverviewRuntime
                     shared = fx.LensTarget(camera);
                 }
             lenses.Submit(camera, shared);
+            if (lenses.Attached && rendering.Workshop?.ObserveFrames == true)
+                rendering.Workshop.ObserveLens(camera, shared);
             if (!reportedLens && lenses.Attached)
             {
                 reportedLens = true;

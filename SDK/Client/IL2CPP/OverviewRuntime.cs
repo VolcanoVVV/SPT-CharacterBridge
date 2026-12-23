@@ -28,6 +28,7 @@ internal sealed partial class OverviewRuntime : IDisposable
     private readonly PortraitConfiguration rendering;
     private readonly PortraitResources resources = new();
     private readonly Dictionary<string, Role> roles = new(StringComparer.Ordinal);
+    internal Dictionary<string, Role>.ValueCollection ActiveRoles => roles.Values;
     private readonly List<string> expired = new();
     private readonly HashSet<Camera> cameras = new();
     private readonly List<SkinnedMeshRenderer> pending = new();
@@ -241,13 +242,16 @@ internal sealed partial class OverviewRuntime : IDisposable
                 Discover(camera);
             rendering.Workshop?.BeforeCamera(camera);
             batch.Reset();
-            batch.LocalComposite = rendering.Local;
+            var workshop = rendering.Workshop;
+            long started = workshop?.ObserveFrames == true ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+            batch.LocalComposite = workshop?.UseLocal ?? rendering.Local;
             foreach (var role in roles.Values)
             {
                 try { role.Before(camera); }
                 catch (Exception error) { role.Fault(camera, error); }
             }
             rendering.Workshop?.CommitShading(camera);
+            if (started != 0) workshop.ObserveCamera(this, camera, started);
         }
         catch (Exception error) { log("Preview discovery failed: " + error); }
         finally { scanning = false; }
@@ -370,7 +374,7 @@ internal sealed partial class OverviewRuntime : IDisposable
         resources.Release();
     }
 
-    private sealed class Role : IDisposable
+    internal sealed class Role : IDisposable
     {
         private readonly OverviewRuntime owner;
         private readonly string key;
@@ -416,6 +420,7 @@ internal sealed partial class OverviewRuntime : IDisposable
             // computes EyeLayout. A catalog-only load still needs all three.
             owner.resources.LoadEyes(owner.log);
             var shader = CharacterAsset.ResolveDisplay(profile, bundle, owner.resources.Renderer(assets.Addresses), assets);
+            owner.rendering.Workshop?.CompatibilityRecord(key, profile.package, null);
             if (waiting.Count == 0)
             {
                 owner.rendering.BindRole(profile, null, assets.Avatar.sharedMesh);
@@ -462,7 +467,8 @@ internal sealed partial class OverviewRuntime : IDisposable
                 if (!candidate) return;
                 Bind();
             }
-            stage.Prepare(camera, owner.rendering.Shared ? owner.batch : null);
+            bool shared = owner.rendering.Workshop?.UsePortrait2 ?? owner.rendering.Shared;
+            stage.Prepare(camera, shared ? owner.batch : null);
         }
 
         internal void Fault(Camera camera, Exception error)
@@ -502,6 +508,7 @@ internal sealed partial class OverviewRuntime : IDisposable
             {
                 failed = true;
                 lastUse = Environment.TickCount64;
+                owner.rendering.Workshop?.CompatibilityRecord(key, null, error.Message);
                 owner.log("Skipped preview " + key + ": " + error);
                 Dispose();
                 return true;

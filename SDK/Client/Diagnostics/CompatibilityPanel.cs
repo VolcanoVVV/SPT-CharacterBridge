@@ -4,9 +4,11 @@ using System.Linq;
 using BepInEx.Configuration;
 using UnityEngine;
 
+using KeyboardShortcut=BepInEx.Unity.IL2CPP.Configuration.KeyboardShortcut;
 namespace CharacterBridge {
-public sealed partial class Plugin {
+internal sealed partial class WorkshopRuntime {
  readonly SortedDictionary<string,string> compatibilityRows=new SortedDictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+ readonly HashSet<string> skippedRoles=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
  ConfigEntry<KeyboardShortcut> compatibilityShortcut;
  GUIStyle compatibilityStyle;
  bool compatibilityOpen;
@@ -14,9 +16,10 @@ public sealed partial class Plugin {
  int compatibilityPage,compatibilityPageSize;
  void SetupCompatibility(){
   compatibilityShortcut=General("诊断","角色包兼容报告",new KeyboardShortcut(KeyCode.F9,KeyCode.LeftControl),
-   "切换角色包兼容报告，Page Up 和 Page Down 翻页。详细记录见 BepInEx/CharacterBridge-Portrait.log。");
+   "切换角色包兼容报告，Page Up 和 Page Down 翻页。详细记录见 BepInEx/LogOutput.log。");
  }
- void CompatibilityRecord(string key,PackageContract manifest,string error){
+ internal void CompatibilityRecord(string key,PackageContract manifest,string error){
+  if(manifest==null&&error==null)return;
   string id=manifest?.id??System.IO.Path.GetFileNameWithoutExtension(key);
   string status;
   if(error!=null){
@@ -27,28 +30,29 @@ public sealed partial class Plugin {
   }else{
    string format=manifest.packageFormat==0?"旧包 · 兼容模式":"格式 "+manifest.packageFormat+" · "+manifest.version;
    status=format+"    Render "+manifest.renderApi;
-   if(manifest.unavailable.Length>0)status+="    可选功能缺失 "+string.Join(",",manifest.unavailable);
+   if(manifest.unavailable?.Length>0)status+="    可选功能缺失 "+string.Join(",",manifest.unavailable);
   }
+  if(error==null)skippedRoles.Remove(key);else skippedRoles.Add(key);
   compatibilityRows[key]=id+"     "+status;
   compatibilityText=null;
-  PortraitLog("Compatibility "+key+" "+status);
+  log("Compatibility "+key+" "+status);
  }
  void CompatibilityTick(){
-  if(!Application.isFocused||PanelBlocks)return;
-  if(Input.GetKeyDown(compatibilityShortcut.Value.MainKey)&&compatibilityShortcut.Value.IsDown()&&!TextEntry()){
+  if(!Application.isFocused||Blocks)return;
+  if(Input.GetKeyDown(compatibilityShortcut.Value.MainKey)&&compatibilityShortcut.Value.IsDown()&&!TypingInGame()){
    compatibilityOpen=!compatibilityOpen;
    compatibilityText=null;
   }
   if(!compatibilityOpen)return;
   int size=Math.Max(2,Math.Min(18,(Screen.height-190)/24));
   int inc=Input.GetKeyDown(KeyCode.PageDown)?1:Input.GetKeyDown(KeyCode.PageUp)?-1:0;
-  if(inc!=0&&TextEntry())inc=0;
+  if(inc!=0&&TypingInGame())inc=0;
   if(compatibilityText!=null&&size==compatibilityPageSize&&inc==0)return;
   compatibilityPageSize=size;
   int pages=Math.Max(1,(compatibilityRows.Count+size-1)/size);
   compatibilityPage=Mathf.Clamp(compatibilityPage+inc,0,pages-1);
-  compatibilityText="CharacterBridge   "+BridgeRelease.Version+"     角色包兼容报告   "+(compatibilityPage+1)+"/"+pages+
-   "\n已加载 "+packs.Count+"   跳过 "+Math.Max(0,compatibilityRows.Count-packs.Count)+"   ·   Page Up / Page Down 翻页   ·   "+compatibilityShortcut.Value+" 关闭\n\n"+
+  compatibilityText="CharacterBridge   "+typeof(WorkshopRuntime).Assembly.GetName().Version+"     角色包兼容报告   "+(compatibilityPage+1)+"/"+pages+
+   "\n已验证 "+(compatibilityRows.Count-skippedRoles.Count)+"   跳过 "+skippedRoles.Count+"   ·   Page Up / Page Down 翻页   ·   "+compatibilityShortcut.Value+" 关闭\n\n"+
    string.Join("\n",compatibilityRows.Values.OrderByDescending(x=>x.Contains("跳过  ")).Skip(compatibilityPage*size).Take(size));
  }
  void CompatibilityGUI(){

@@ -5,6 +5,7 @@ using BepInEx;
 using BepInEx.Bootstrap;
 using BepInEx.Unity.IL2CPP;
 using CharacterBridge;
+using CharacterBridge.Diagnostics;
 using CharacterBridge.Tests;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
@@ -302,6 +303,12 @@ static class Tests
         exposure.Value = 1.31f;
         using (var rendering = new PortraitConfiguration(settings))
         {
+            using (var workshop = new WorkshopRuntime(settings, _ => { }) { Rendering = rendering })
+            {
+                WorkshopParity.Check(settings);
+                Check(!workshop.ObserveFrames && workshop.UseLocal == rendering.Local &&
+                      workshop.UsePortrait2 == rendering.Shared, "dormant diagnostics");
+            }
             Check(rendering.Refresh() && rendering.Style.rig.studioGain == 1.31f &&
                 rendering.Style.shadows == .31f && rendering.Style.distance && rendering.Style.lighting, "legacy lighting defaults");
             exposure.Value = .85f;
@@ -474,8 +481,42 @@ static class Tests
         Console.WriteLine("LOADOUT PASS clone, source, pistol, empty mount, dual, stow, unknown, incomplete");
     }
 
+    static void ComparisonChecks()
+    {
+        foreach (var local in new[] { false, true })
+        {
+            var bench = new FrameBench(4) { LocalOnly = local };
+            bench.Step(new FrameSample { Ms = double.NaN });
+            bench.Step(new FrameSample { Ms = double.PositiveInfinity });
+            Check(bench.Elapsed == 0, "bad timer advanced benchmark");
+            for (int phase = 0; phase < 4; ++phase)
+            {
+                var optimized = phase is 1 or 2;
+                Check(bench.Phase == phase && bench.Warming && bench.Optimized == optimized &&
+                      bench.Shared == (local || optimized), "wrong A/B mode");
+                for (int i = 0; i < 300; ++i)
+                    bench.Step(new FrameSample { Frame = i, Ms = 20, Targets = 1, Draws = 4,
+                        Pixels = optimized ? 300 : 3000, Signature = i < 100 ? -1 : 42,
+                        Moved = i < 100 || (local && phase == 3 && i == 299) });
+            }
+            Check(bench.Done, "comparison incomplete");
+            var report = bench.Report("test", out var summary);
+            Check(report.Contains("相机位置") == local && !report.Contains("可见角色发生变化") &&
+                  report.Contains("50.000") && summary.Length > 0, "comparison report quality flags");
+            using var writer = new StringWriter();
+            bench.Csv(writer);
+            var rows = writer.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+            Check(rows.Length == 801, "comparison warmup included in output");
+            for (int phase = 0; phase < 4; ++phase)
+                Check(rows[1 + phase * 200].StartsWith($"{phase + 1},{"ABBA"[phase]},100,20.000,"),
+                    "comparison mode or first frame");
+        }
+        Console.WriteLine("PASS workshop ABBA, local composite, warmup, camera motion and CSV");
+    }
+
     static void WorkshopChecks()
     {
+        ComparisonChecks();
         const BindingFlags declared = BindingFlags.Public | BindingFlags.NonPublic |
             BindingFlags.Instance | BindingFlags.DeclaredOnly;
         static void Expect(Type owner, string method, params Type[] args)
