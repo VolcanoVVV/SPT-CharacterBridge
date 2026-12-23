@@ -259,6 +259,32 @@ internal static class PreviewStageTests {
                     Require(fittings.Count == countBefore + 1, "Rebound unchanged size");
                 }
                 Debug.Log("WORKSHOP RESIZE PASS " + p.id);
+                // Older packs expose waveMix only. The 2.5 control must affect
+                // the actual camera output with time, lighting and pose held fixed.
+                var mix = p.art.role?.controls?.SingleOrDefault(c => c.id == "wave25Mix");
+                if (mix != null) {
+                    Require(mix.target == "vector" && mix.property == "_CB25Art" && mix.channel == "w",
+                        "Wave 2.5 control points at the wrong material channel");
+                    var paint = stage.Effect.InstancePaint(stage.Snapshots().Single().rig.Skin);
+                    var slots = Enumerable.Range(0, paint.Length).Where(mix.Matches).ToArray();
+                    var prior = slots.Select(i => paint[i].GetVector(mix.property).w).ToArray();
+                    try {
+                        Color32[] Sample(float value, string name) {
+                            stage.Effect.SetControl(mix, value);
+                            return Read(name);
+                        }
+                        int Difference(Color32[] a, Color32[] b) => a.Zip(b, (x,y) =>
+                            Math.Abs(x.r-y.r) + Math.Abs(x.g-y.g) + Math.Abs(x.b-y.b)).Count(delta => delta > 6);
+                        var low = Sample(mix.min, "Wave25Min");
+                        var high = Sample(mix.max, "Wave25Max");
+                        var reset = Sample(mix.min, null);
+                        int pixels = Difference(low, high), drift = Difference(low, reset);
+                        Debug.Log($"WORKSHOP WAVE25 {p.id} slots={slots.Length} changed={pixels} drift={drift}");
+                        Require(pixels > 100 && drift <= pixels / 100, "Wave 2.5 mix did not change and restore the image");
+                    } finally {
+                        for (int i = 0; i < slots.Length; i++) mix.Apply(paint[slots[i]], prior[i]);
+                    }
+                }
                 // A face card may have the exact same three pieces as the
                 // active outfit. Its snapshot must never lose the host depth
                 // to a second animated clone, including during layer changes.

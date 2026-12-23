@@ -4,9 +4,9 @@
 
 ## 判读
 
-- **菜单** 98 条，能定位到菜单执行路径。**条件** 241 条，需要对应材质、装备、表情、动作或动态骨等输入。这两类均未逐项实机验收。
+- **菜单** 98 条，能定位到菜单执行路径。**条件** 242 条，需要对应材质、装备、表情、动作或动态骨等输入。这两类均未逐项实机验收。
 - **场景** 35 条，当前菜单没有相应输入或维持预览专用策略。保留绑定不代表已在战局生效。
-- **待接** 38 条，仍缺宿主、模块或信号。**缺包** 1 条，当前试点角色包或扩展未提供相应控件。**历史** 9 条，旧配置留存项，须查证迁移或停用情况。**暂缓** 2 条，Fika 不在本轮。
+- **待接** 38 条，仍缺宿主、模块或信号。**历史** 9 条，旧配置留存项，须查证迁移或停用情况。**暂缓** 2 条，Fika 不在本轮。
 - 123 个启动时通用绑定由 [WorkshopParity.cs](SDK/Tests/IL2CPP/WorkshopParity.cs) 检查。其余项包含窗口首次创建时注册的参数、角色动态参数、启用开关和待处理项。该测试只检查注册。控件的联动和渲染结果另见[验证步骤](VERIFY.md)。
 - 代码入口按 [Client](SDK/Client)、[IL2CPP](SDK/Client/IL2CPP)、[Diagnostics](SDK/Client/Diagnostics) 和 [Runtime](SDK/Unity/Assets/Runtime) 下的文件名或类型标识。表中提到 4.1 的入口仅供追溯。
 
@@ -20,7 +20,9 @@
 
 维护者已实测达妮娅总览，确认骨架闪现和枪模缩放两项回归均已消失。该次为通用适配，首次记录的总览相机有一个展示实例，无原版宿主绘制。滑杆从 1.00 到 1.54 时，实际缩放从 0.776 到 0.654。本地扩展另验。六项物理参数已分别验证最小值、最大值和重置对求解器字段的影响。
 
-以 Unity 生成的角色 bundle 清单为准。佩丽卡通用配方不含这些专属参数。重新制作的 V8 试点包包含 28 个材质通道和 1 个眼动控制，三个历史名称通过 `legacySection` 首次迁移。达妮娅的 `ArtSettings.json` 含 46 个材质通道和 1 个眼动控制，其中 16 个在打包期间生成。另有 21 个 Performance 参数。两名角色的材质实例和动作参数分别通过 Unity 与客户端极值、复位验证，仍需实机核对画面。旧键 `wave25Mix` 未声明，不能假定它与 `waveMix` 等价。
+以 Unity 生成的角色 bundle 清单为准。佩丽卡通用配方不含这些专属参数。重新制作的 V8 试点包包含 28 个材质通道和 1 个眼动控制，三个历史名称通过 `legacySection` 首次迁移。达妮娅基础包的 `ArtSettings.json` 含 46 个材质通道和 1 个眼动控制。4.1 鸣潮精修版保留全部 47 项并增加 `wave25Mix`，另有 21 个 Performance 参数。两名角色的材质实例和动作参数分别通过 Unity 与客户端极值、复位验证，仍需实机核对画面。
+
+复验精修版时，将 [Unity 6 构建命令](VERIFY.md) 中达妮娅的输入切换到可信的 `../Characters/Daniya-Wave2` 工程，保留 `-LegacyRest -HandRoute rest`。检查成品导出的 48 项定义，再运行 `TestUnity6Interactions.ps1 -Workspaces $p,$d -VerifyInputs -ManagedCloth -WithRoles`。核对 `WORKSHOP WAVE25` 的 15 个槽、画面变化和复位误差，检查同目录下的 `Daniya-Wave25Min.png` 和 `Daniya-Wave25Max.png`。仅有基础配方时不显示这个控件，也不会生成这组证据。
 
 ## 配置索引
 
@@ -107,5 +109,5 @@
 | Physics.Daniya | `deflect` | 待接 | 接触回避需要动作输入 |
 | Physics.Daniya | `drag`、`flex`、`gem`、`link`、`swing`、`wind` | 条件 | RoleBindings.SyncModule → DaniyaModule.SetParameter → DaniyaPendant / DaniyaDrape，需本地插件 |
 | Role.Daniya | `altitude`、`artInkCloth`、`artInkFace`、`artInkHair`、`artInkMetal`、`artInkSkin`、`artInkTrim`、`azimuth`、`bias`、`cheek`、`dayPreview`、`dayTone`、`direct`、`fringe`、`irisDepth`、`lash`、`menuIris`、`menuSkin`、`micro`、`napContact`、`napLock`、`napScatter`、`napShade`、`nose`、`referenceFill`、`satinBlue`、`shape`、`skinBody`、`skinFace`、`skinForm`、`soft`、`sunRim`、`triangle`、`veilAngle`、`veilBrow`、`veilDensity`、`veilFeather`、`veilGlint`、`veilIris`、`veilLash`、`veilRetention`、`veilStrength`、`veilWhite`、`waveCool`、`waveDepth`、`waveMix`、`waveValue` | 条件 | RoleBindings.Sync → RoleControl.Apply → 对应材质槽或角色参数 |
-| Role.Daniya | `wave25Mix` | 缺包 | 当前试点包不声明此项，需核对原版角色配方与材质 |
+| Role.Daniya | `wave25Mix` | 条件 | 鸣潮精修版专属，RoleBindings.Sync → Portrait.SetControl → _CB25Art.w。与旧版 waveMix 独立 |
 | Role.Perlica | `density`、`densityRain`、`direction`、`ef20`、`ef21`、`ef23`、`ef3Eye`、`ef3Face`、`ef3Hair`、`ef5Eye1`、`ef5Face1`、`ef5Strand3`、`ef5Surface0`、`ef8Body`、`ef8Eye`、`ef8Face`、`ef8Hair`、`gloss`、`glossRain`、`iris`、`lengthRain`、`motion`、`pupil`、`rainFloor`、`roughness`、`stretch`、`surfaceMix`、`transmission`、`weave` | 条件 | V8 包 RoleBindings.Sync → Portrait.SetControl，motion → OverviewMotion.EyeMotion |
