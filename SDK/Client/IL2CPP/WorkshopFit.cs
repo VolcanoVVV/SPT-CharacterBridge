@@ -184,7 +184,11 @@ internal sealed partial class WorkshopRuntime
                 walk = default;
                 rig.WalkWeight = 0;
                 if (fit != null) Reset();
-                held = null;
+                held = heldParent = left = null;
+                controller = null;
+                previousOperation = null;
+                operationMotion = HoldMotion.Firearm;
+                reportedItem = null;
                 if (rig.Showing) rig.UpdatePose();
                 return;
             }
@@ -436,7 +440,7 @@ internal sealed partial class WorkshopRuntime
                 try
                 {
                     var original = held.localScale;
-                    if (PreviewGrip.Apply(offset, camera, rig, held, heldParent, FindHeld()) && !owner.Dragging &&
+                    if (HeldGrip.Apply(offset, camera, rig, held, heldParent, FindHeld()) && !owner.Dragging &&
                         reportedScale != owner.gunScale.Value)
                     {
                         reportedScale = owner.gunScale.Value;

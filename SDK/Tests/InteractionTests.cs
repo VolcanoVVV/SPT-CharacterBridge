@@ -657,7 +657,7 @@ public static class InteractionTests {
        var original=rig.Model.transform.position;
        rig.Model.transform.position+=Vector3.down*.045f;
        var relative=item.localPosition;
-       view.Apply(cam,item,rig.ItemOffset,rig.ItemPivot,factor);
+       Check(HeldGrip.Apply(view,cam,rig,item,item.parent,item),"world prop rejected");
        float error=Vector3.Distance(item.TransformPoint(localPoint),achieved.TransformPoint(localPalm));
        late=Mathf.Max(late,error);
        view.After(cam);
@@ -739,12 +739,29 @@ public static class InteractionTests {
       rig.Model.transform.position+=Vector3.down*.045f;
       var localPos=item.localPosition;
       var localScale=item.localScale;
-      view.Apply(cam,item,rig.ItemOffset,rig.ItemPivot,factor);
+      Check(HeldGrip.Apply(view,cam,rig,item,item.parent,item),"world firearm rejected");
       maxLate=Mathf.Max(maxLate,Vector3.Distance(item.TransformPoint(localGrip),dst.TransformPoint(palm)));
       view.After(cam);
       Check(item.localPosition.Equals(localPos)&&item.localScale.Equals(localScale),"camera restore");
       rig.Model.transform.position=prior;
      }
+     // Free-camera body rendering uses the same late grip correction, but
+     // a camera on the weapon, a released item or a changed owner must not.
+     var nativePosition=item.localPosition;
+     var nativeScale=item.localScale;
+     cam.transform.SetParent(item,false);
+     Check(!HeldGrip.Apply(view,cam,rig,item,item.parent,item),"weapon camera moved itself");
+     cam.transform.SetParent(null,false);
+     item.gameObject.SetActive(false);
+     Check(!HeldGrip.Apply(view,cam,rig,item,item.parent,item),"deactivated weapon moved");
+     item.gameObject.SetActive(true);
+     var holder=item.parent;
+     item.SetParent(chest,true);
+     Check(!HeldGrip.Apply(view,cam,rig,item,holder,item),"stale weapon owner");
+     item.SetParent(holder,true);
+     Check((item.localPosition-nativePosition).sqrMagnitude<1e-9f&&(item.localScale-nativeScale).sqrMagnitude<1e-9f,
+       "external camera left an offset");
+     Debug.Log($"WORLD GRIP PASS {id} hz={hz} late={maxLate*1000:F4}mm");
      Debug.Log($"RIFLE {id} hz={hz} pose={maxGrip*1000:F3} late={maxLate*1000:F3} support={maxSupport*1000:F3} mm");
      Check(maxGrip<.0001f&&maxLate<.0001f&&maxSupport<.001f,"shared grip "+id);
      // Simulate MenuPlayerPoser switching from patrol to an inspection,
@@ -775,7 +792,7 @@ public static class InteractionTests {
       item.position+=new Vector3(.04f,-.01f,.018f);
       item.rotation=Quaternion.AngleAxis(20,Vector3.up)*item.rotation;
       var native=item.localPosition;
-      Check(PreviewGrip.Apply(view,cam,rig,item,item.parent,item),"inspection rejected");
+      Check(HeldGrip.Apply(view,cam,rig,item,item.parent,item),"inspection rejected");
       inspection=Mathf.Max(inspection,Vector3.Distance(item.TransformPoint(localGrip),grip.actual));
       view.After(cam);
       Check(native.Equals(item.localPosition)&&item.localScale.Equals(gunStartScale),"inspection restore");
@@ -789,9 +806,9 @@ public static class InteractionTests {
      foreach(float slider in new[]{0f,1f,2.5f,1f,0f}){
       float strength=PreviewGrip.Strength(7,7,8,rig.ArmRatio,slider);
       rig.UpdateInteraction(item,PreviewGrip.Motion(7,7,8,9,10,false),1,strength,settings,dt,0,q);
-      Check(!PreviewGrip.Apply(view,cam,rig,item,item.parent,chest),"changed preview target");
-      Check(!PreviewGrip.Apply(view,cam,rig,item,item,item),"changed preview parent");
-      Check(PreviewGrip.Apply(view,cam,rig,item,item.parent,item),"preview grip rejected");
+      Check(!HeldGrip.Apply(view,cam,rig,item,item.parent,chest),"changed preview target");
+      Check(!HeldGrip.Apply(view,cam,rig,item,item,item),"changed preview parent");
+      Check(HeldGrip.Apply(view,cam,rig,item,item.parent,item),"preview grip rejected");
       float expected=ArmSize.DisplayFactor(rig.ArmRatio,slider,p.ik);
       Check((item.localScale-gunStartScale*expected).sqrMagnitude<1e-9f,"preview scale "+slider);
       if(slider>0&&rig.ArmRatio<1&&p.ik>0)Check(item.localScale.magnitude<gunStartScale.magnitude,"slider ineffective");

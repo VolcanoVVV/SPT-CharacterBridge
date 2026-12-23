@@ -457,8 +457,30 @@ internal static class PreviewStageTests {
                 Require(fittings[0].poses == poses+1 && Quaternion.Angle(priorDisplay,drawn)>20 &&
                     Quaternion.Angle(drawn,displayWrist.rotation)<.1f,"Stale or double preview pose");
                 sourceWrist.localRotation = priorWrist;
-                stage.SamplePreviewAtCull = false;
                 Debug.Log("PREVIEW LATE POSE PASS " + p.id);
+                // Loading keeps the menu camera, body and its three drivers alive
+                // while the previous scene and its unparented clones are unloaded.
+                stage.Restore();
+                stage.Tick(1f / 60);
+                var priorFit = fittings.Last();
+                var outgoing = UnityEditor.SceneManagement.EditorSceneManager.NewPreviewScene();
+                try {
+                    UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(liveRig.Model, outgoing);
+                } finally {
+                    Require(UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(outgoing), "Unload preview scene");
+                }
+                Require(!liveRig.Model && parts.All(s => s && s.enabled), "Scene handoff fixture");
+                camera.Render();
+                Require(stage.Actors == 1 && stage.Effect.LastDraws == 1 && stage.Effect.LastHosts == 0 &&
+                        parts.All(s => s.forceRenderingOff),
+                    $"Scene handoff lost display rig actors={stage.Actors} hosts={stage.Effect.LastHosts}");
+                Require(priorFit.releases == 1 && fittings.Last() != priorFit && fittings.Last().poses == 1 &&
+                    fittings.Last().begins == 1 && fittings.Last().ends == 1, "Scene handoff leaked equipment or missed pose");
+                camera.Render();
+                Require(fittings.Last().poses == 1 && stage.Snapshots().Single().rig.Showing,
+                    "Rebuilt display pose advanced twice");
+                stage.SamplePreviewAtCull = false;
+                Debug.Log("PREVIEW HANDOFF PASS " + p.id);
                 foreach (float scale in new[] { .8f, 1.15f, 1f }) {
                     var last = fittings.Last();
                     var countBefore = fittings.Count;

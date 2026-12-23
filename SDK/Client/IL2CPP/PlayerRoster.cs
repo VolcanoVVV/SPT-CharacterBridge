@@ -48,6 +48,11 @@ internal sealed class PlayerRoster
     internal bool? Ready(SkinnedMeshRenderer skin) => Owns(skin);
     internal Player Actor(SkinnedMeshRenderer skin) =>
         owners.TryGetValue(skin, out var body) && members.TryGetValue(body, out var member) ? member.player : null;
+    // The game issues FreeCamera while drawing the local third-person body.
+    // Unknown future modes must not move the first-person controller.
+    internal static bool ExternalView(EPointOfView view) =>
+        view is EPointOfView.ThirdPerson or EPointOfView.FreeCamera;
+
     internal bool LocalFirstPerson(SkinnedMeshRenderer skin)
     {
         var player = Actor(skin);

@@ -148,7 +148,10 @@ namespace CharacterBridge
             Player.AbstractHandsController controller;
             WalkState walk;
             bool ValidOwner => Body && (rig.Preview ? view && view.PlayerBody == Body : actor && actor.PlayerBody == Body);
-            bool External => rig.Preview || actor && (!actor.IsYourPlayer || actor.PointOfView == EPointOfView.ThirdPerson || owner.stage?.Showing(actor) == true);
+            bool External => rig.Preview || actor && (!actor.IsYourPlayer || PlayerRoster.ExternalView(actor.PointOfView) || owner.stage?.Showing(actor) == true);
+            Transform reportedItem;
+            EPointOfView reportedView;
+            HoldMotion reportedMotion;
 
             void PlayerPose(float dt)
             {
@@ -199,12 +202,17 @@ namespace CharacterBridge
             {
                 if (left && left == LeftVisual(actor) && !camera.transform.IsChildOf(left) && rig.TryOffhandOffset(left, out var shift))
                     auxiliary.Apply(camera, left, shift);
-                if (!held || !controller || actor.HandsController != controller || controller.Destroyed || HandVisual(controller) != held ||
-                   held.parent != heldParent || !held.gameObject.activeInHierarchy || rig.Anchor.IsChildOf(held) ||
-                   camera.transform.IsChildOf(held) || !rig.MatchesGrip(held)) return;
+                if (!held || !controller || actor.HandsController != controller || controller.Destroyed) return;
                 var grenade = controller.TryCast<Player.BaseGrenadeHandsController>();
                 if (grenade && !InHand(grenade)) return;
-                offset.Apply(camera, held, rig.ItemOffset, rig.ItemPivot, Mathf.Lerp(1, rig.ItemScale, rig.P.ik));
+                if (!HeldGrip.Apply(offset, camera, rig, held, heldParent, HandVisual(controller))) return;
+                if (actor.IsYourPlayer && (reportedItem != held || reportedView != actor.PointOfView || reportedMotion != rig.CurrentHold))
+                {
+                    reportedItem = held;
+                    reportedView = actor.PointOfView;
+                    reportedMotion = rig.CurrentHold;
+                    owner.log($"Player grip {rig.P.id} view={reportedView} motion={reportedMotion} camera={camera.name} scale={Mathf.Lerp(1, rig.ItemScale, rig.P.ik):F3}");
+                }
                 if (rig.CurrentHold == HoldMotion.Reload && controller.TryCast<Gun>() is { } gun && MagInHand(gun))
                     magazine.Apply(camera, held, rig);
             }

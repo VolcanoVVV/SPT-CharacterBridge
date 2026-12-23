@@ -267,6 +267,10 @@ internal sealed class PreviewStage : IDisposable {
 
     void Bind(Rig rig) {
         rig.SetPreview(!World);
+        // The UI and its driver skeleton can outlive the scene that was
+        // active when the unparented display model was instantiated. Only
+        // retain our own clone. BodyBindings still disposes it with its drivers.
+        if (!World && Application.isPlaying) UnityEngine.Object.DontDestroyOnLoad(rig.Model);
         PrepareMesh(rig);
         var actor = new Actor();
         actors.Add(rig, actor);
@@ -405,6 +409,18 @@ internal sealed class PreviewStage : IDisposable {
     }
 
     bool Reconcile(bool tick) {
+        // Losing just the display clone does not change a single host flag.
+        // Revalidate ownership before the first draw, even after LateUpdate.
+        // No hierarchy search or per-frame allocation on an intact preview.
+        if (!World && !dirty) {
+            for (int i = 0; i < bodies.Count; ++i) {
+                var rig = bodies[i];
+                if (rig.Model && rig.Skin) continue;
+                dirty = true;
+                log?.Invoke($"Preview rig {profile.id} display lost, checking live drivers");
+                break;
+            }
+        }
         if (!dirty) {
             foreach (var pending in assembling)
                 if (allowFull(pending.skin).HasValue) { dirty = true; break; }
@@ -494,7 +510,11 @@ internal sealed class PreviewStage : IDisposable {
             if (delta <= 0) delta = CharacterDetail.PresentationDelta(!World, Time.unscaledDeltaTime);
             bool sample = pendingPose;
             pendingPose = false;
+            int count = bodies.Count;
             bodies.Update(sample ? pose : firstPose);
+            // A driver can be invalidated during a pose callback. Keep the
+            // retry scheduled even if no skin notification follows.
+            if (bodies.Count != count) { incomplete = true; retry = 8; }
         }
         if (Hosts == 0) {
             if (Effect.HasCapture(camera)) Effect.Detach(camera);

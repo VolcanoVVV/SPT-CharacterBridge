@@ -564,3 +564,17 @@ Unity 6000.5.7f1 读取与 5.0debug 相同的 pilot-common 动作包（SHA256 `8
 | CX_34 | −0.0806 至 0.0778 | −0.0883 至 0.0852 |
 
 两名角色均为 `TRAVEL PASS tracks=3 restored=3`，最大水平误差 0.0004 mm。其余位移数据只验证文件，未逐舞播放。合并实测时检查 pilot-common 的 `Action library ready` 含 `travel=3`，观察跨步、转向、循环、停止及藏身处镜头。
+
+## 0.9.0 P5.8 加载页骨架及战局自由视角
+
+2026-12-24 的 5.0debug，原客户端对应 `a28935b`。达妮娅在 Camera_timehascome0 的第一次提交为 `draws=1 hosts=0 rigs=1`，握持倍率 0.720。Player roster active 之后同名加载相机变为 `draws=3 hosts=3 rigs=0`，仍有 Portrait 输出。战局切换后为 `rigs=1 hands=0` 和 `view=FreeCamera`，此处 hands 统计第一人称手臂。
+
+旧版在 Unity 6000.5.7f1 中将展示模型移入独立预览场景并在 LateUpdate 与绘制之间卸载，保留原驱动、装备和相机，不派发换装事件，复现 `Scene handoff lost display rig actors=0 hosts=3`。现场日志未记录 Unity 销毁对象的调用者。修复后运行时仅将受控菜单克隆随绑定保留，仍由 BodyBindings 负责销毁。原驱动不再拥有完整套装时仍需解除绑定。若单独丢失克隆，绘制前重新判定归属。PREVIEW HANDOFF PASS 覆盖两名角色丢失模型后的当帧恢复、旧装备释放、新装备绘制和多次绘制只采样一次。编辑器不覆盖运行时 DontDestroyOnLoad 的执行。
+
+本机 IL2CPP 枚举测试覆盖 ThirdPerson、FreeCamera、FirstPerson 和未知值。菜单与战局在绘制前共用 HeldGrip 检查。两名角色在 30、60、120 Hz 的 WORLD GRIP PASS 中模拟采样后再改变物品位置、旋转和展示根位置，主握点最大误差 0.0004 mm。另验武器子相机、停用和换父节点拒绝，绘制后还原。PROPS、WRIST、PREVIEW INSPECT 一并复测。模拟器不运行 EFT 控制器。
+
+实机回归由测试者操作。开发侧只读日志。
+
+1. 从 PMC 选择到战局加载结束观察体型、手指及握持。加载相机应保持完整角色，不应在世界创建后持续回落到三件原始蒙皮。若出现 display lost，结合后续握持和画面判断重建。相机日志仅在首次准备及重新建立记录。
+2. 同局第一人称切到自由镜头，核对 `Player grip` 的 view、motion、camera 和 scale。测试检视、换弹、切枪、治疗和投掷。恢复第一人称后核对手臂与瞄具，正常离场检查释放。切换视角不改变玩家碰撞或操作输入。
+3. 旧实机日志提示 MenuPlayerPoser.OnWeaponOperationEnd 存在内联调用，OnWeaponIdleStart 有共享实现。此次视角分支不依赖这两个事件。菜单检视仍须单独核对原生事件实际派发和动作结束后的手势。

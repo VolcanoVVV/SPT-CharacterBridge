@@ -290,6 +290,11 @@ static class Tests
     {
         PatchChecks();
         WorkshopChecks();
+        Check(PlayerRoster.ExternalView(EFT.EPointOfView.FreeCamera) &&
+              PlayerRoster.ExternalView(EFT.EPointOfView.ThirdPerson) &&
+              !PlayerRoster.ExternalView(EFT.EPointOfView.FirstPerson) &&
+              !PlayerRoster.ExternalView((EFT.EPointOfView)127), "local equipment view routing");
+        Console.WriteLine("PASS local equipment ThirdPerson/FreeCamera, FirstPerson and unknown excluded");
         Check(PreviewIconKey.Role("volcano_perlica/head.bundle") == "characterbridge/perlica.bundle" &&
             PreviewIconKey.Role("volcano_daniya/head.bundle") == "characterbridge/daniya.bundle", "head keys");
         foreach (var otherPath in new[] { null, "", "vanilla/head.bundle", "volcano_/head.bundle",

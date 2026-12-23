@@ -43,9 +43,13 @@ internal static class PreviewGrip {
 
     internal static float Strength(int type, int twoHanded, int oneHanded, float ratio, float setting) =>
         ratio < 1 && (type == twoHanded || type == oneHanded) ? setting : 0;
+}
 
+// Both preview and live equipment must verify the target again at render time.
+// Never follow an item into a new owner, a weapon camera or a pooled assembly.
+internal static class HeldGrip {
     internal static bool Apply(RenderOffset offset, Camera camera, Rig rig, Transform sampled, Transform parent, Transform current) {
-        if (!sampled || sampled != current || current.parent != parent || !current.gameObject.activeInHierarchy ||
+        if (!camera || !sampled || sampled != current || current.parent != parent || !current.gameObject.activeInHierarchy ||
             camera.transform.IsChildOf(current) || rig.Anchor.IsChildOf(current) || !rig.MatchesGrip(current)) return false;
         offset.Apply(camera, current, rig.ItemOffset, rig.ItemPivot, Mathf.Lerp(1, rig.ItemScale, rig.P.ik));
         return true;
