@@ -290,11 +290,22 @@ static class Tests
     {
         PatchChecks();
         WorkshopChecks();
-        Check(PlayerRoster.ExternalView(EFT.EPointOfView.FreeCamera) &&
-              PlayerRoster.ExternalView(EFT.EPointOfView.ThirdPerson) &&
-              !PlayerRoster.ExternalView(EFT.EPointOfView.FirstPerson) &&
-              !PlayerRoster.ExternalView((EFT.EPointOfView)127), "local equipment view routing");
-        Console.WriteLine("PASS local equipment ThirdPerson/FreeCamera, FirstPerson and unknown excluded");
+        var views = new ExternalViewAdapters();
+        void VerifyViews(bool optional)
+        {
+            Check(PlayerRoster.ExternalView(EFT.EPointOfView.FreeCamera, views) == optional &&
+                  PlayerRoster.ExternalView(EFT.EPointOfView.ThirdPerson, views) &&
+                  !PlayerRoster.ExternalView(EFT.EPointOfView.FirstPerson, views) &&
+                  !PlayerRoster.ExternalView((EFT.EPointOfView)127, views), "local equipment view routing");
+        }
+        VerifyViews(false);
+        views.Bind("other", "1.4.9"); VerifyViews(false);
+        views.Bind("com.terkoiz.freecam", "1.4.9"); VerifyViews(true);
+        views.Reset(); VerifyViews(false);
+        views.Bind("com.terkoiz.freecam", "1.5.0"); VerifyViews(false);
+        Check(!typeof(PlayerRoster).Assembly.GetReferencedAssemblies().Any(a => a.Name == "Terkoiz.Freecam"),
+            "optional view must not require Freecam");
+        Console.WriteLine("PASS native equipment and isolated optional view absent, active, reset and unsupported");
         Check(PreviewIconKey.Role("volcano_perlica/head.bundle") == "characterbridge/perlica.bundle" &&
             PreviewIconKey.Role("volcano_daniya/head.bundle") == "characterbridge/daniya.bundle", "head keys");
         foreach (var otherPath in new[] { null, "", "vanilla/head.bundle", "volcano_/head.bundle",

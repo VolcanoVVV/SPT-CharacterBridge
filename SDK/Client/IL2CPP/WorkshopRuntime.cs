@@ -32,6 +32,7 @@ internal sealed partial class WorkshopRuntime : IDisposable
     IMECompositionMode oldIME;
     readonly ExternalWindow externalWindow;
     internal readonly PreviewAdapters Previews;
+    internal readonly ExternalViewAdapters Views = new();
 
     internal WorkshopRuntime(ConfigFile cfg, Action<string> log)
     {
@@ -137,6 +138,7 @@ internal sealed partial class WorkshopRuntime : IDisposable
             FlushTuning(false);
             if (enabled)
             {
+                Views.Start(log);
                 if (!observerFailed) ObserveMenus();
                 UpdateGear();
                 if (!diagnosticsFailed)
@@ -259,6 +261,7 @@ internal sealed partial class WorkshopRuntime : IDisposable
         diagnosticsFailed = false;
         Close();
         externalWindow.Reset();
+        Views.Reset();
         Previews.Dispose();
         blockedClick = inputFault = false;
         observedCapture = false;

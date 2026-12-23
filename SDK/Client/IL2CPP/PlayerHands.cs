@@ -148,7 +148,7 @@ namespace CharacterBridge
             Player.AbstractHandsController controller;
             WalkState walk;
             bool ValidOwner => Body && (rig.Preview ? view && view.PlayerBody == Body : actor && actor.PlayerBody == Body);
-            bool External => rig.Preview || actor && (!actor.IsYourPlayer || PlayerRoster.ExternalView(actor.PointOfView) || owner.stage?.Showing(actor) == true);
+            bool External => rig.Preview || actor && (!actor.IsYourPlayer || PlayerRoster.ExternalView(actor.PointOfView, owner.Views) || owner.stage?.Showing(actor) == true);
             Transform reportedItem;
             EPointOfView reportedView;
             HoldMotion reportedMotion;
