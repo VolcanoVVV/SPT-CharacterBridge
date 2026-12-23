@@ -25,6 +25,8 @@ internal sealed class OverviewRuntime : IDisposable
     private Harmony hooks;
     private bool subscribed, scanning, scanFailed, styleDirty, faulted, notifications;
     private bool reportedCandidateError;
+    private bool reportedIconError;
+    private readonly HashSet<string> iconReports = new(StringComparer.Ordinal);
     private long nextScan;
     private int terrainMask, lastScan = -1;
     private readonly int mainThread = Environment.CurrentManagedThreadId;
@@ -60,7 +62,38 @@ internal sealed class OverviewRuntime : IDisposable
             notifications = true;
         }
         catch (Exception error) { log("Preview using camera discovery only: " + error.Message); }
+        try
+        {
+            var method = AccessTools.DeclaredMethod(typeof(PlayerIconRequest), "GetHashSum", Type.EmptyTypes)
+                ?? throw new MissingMethodException("PlayerIconRequest.GetHashSum");
+            hooks.Patch(method, postfix: new HarmonyMethod(typeof(OverviewRuntime), nameof(VersionIcon)));
+        }
+        catch (Exception error) { log("Preview icon cache unchanged: " + error.Message); }
         log("Portrait preview cameras active, skin notifications=" + notifications);
+    }
+
+    // Never edit or invalidate the game's memory/disk caches. A miss for the
+    // versioned request uses the normal icon renderer and our camera callback.
+    private static void VersionIcon(PlayerIconRequest __instance, ref int __result)
+    {
+        var current = listener;
+        if (current == null || current.mainThread != Environment.CurrentManagedThreadId) return;
+        try
+        {
+            var parts = __instance.customization;
+            if (parts == null || !parts.TryGetValue(EFT.EBodyModelPart.Head, out var head)) return;
+            var solver = Comfort.Common.Singleton<EFT.CustomizationSolver>.Instance;
+            var key = PreviewIconKey.Role(solver?.GetBundle(head)?.path);
+            if (key == null || !current.discovery.TryVerified(key, out var file)) return;
+            __result = PreviewIconKey.Version(__result, file.Crc);
+            if (current.iconReports.Add(key))
+                current.log($"Portrait icon {key} cache key={__result}");
+        }
+        catch (Exception error)
+        {
+            if (!current.reportedIconError) current.log("Preview icon request: " + error.Message);
+            current.reportedIconError = true;
+        }
     }
 
     private static void Applied(Diz.Skinning.Skin __instance)
@@ -244,10 +277,11 @@ internal sealed class OverviewRuntime : IDisposable
         roles.Clear();
         pending.Clear();
         cameras.Clear();
+        iconReports.Clear();
         expired.Clear();
         nextScan = 0;
         lastScan = -1;
-        scanFailed = notifications = reportedCandidateError = false;
+        scanFailed = notifications = reportedCandidateError = reportedIconError = false;
         resources.Release();
     }
 

@@ -12,6 +12,12 @@ internal sealed class PreviewStage : IDisposable {
         internal Mesh mesh;
         internal Transform root;
         internal bool dirty = true, tracked, rejected, enabled, active;
+        internal PreviewHostTint tint;
+        internal void Release() {
+            var owned = tint;
+            tint = null;
+            owned?.Dispose();
+        }
     }
 
     sealed class Actor : IDisposable {
@@ -99,6 +105,7 @@ internal sealed class PreviewStage : IDisposable {
             var mesh = skin ? skin.sharedMesh : null;
             if (!mesh ||
                 (mesh != entry.mesh && Array.IndexOf(profile.selectors, mesh.name) < 0)) {
+                entry.Release();
                 Effect.Untrack(skin);
                 index.Remove(skin);
                 hosts.RemoveAt(i);
@@ -109,13 +116,14 @@ internal sealed class PreviewStage : IDisposable {
             if (entry.active != active) {
                 entry.active = active;
                 entry.dirty = dirty = true;
-                if (!active) Effect.Untrack(skin);
+                if (!active) { entry.Release(); Effect.Untrack(skin); }
             }
             if (!active) continue;
             Hosts++;
             var root = skin.rootBone;
             if (entry.enabled != skin.enabled) { entry.enabled = skin.enabled; dirty = true; }
             if (entry.dirty || entry.mesh != mesh || entry.root != root) {
+                entry.Release();
                 Effect.Untrack(skin);
                 entry.mesh = mesh;
                 entry.root = root;
@@ -128,8 +136,10 @@ internal sealed class PreviewStage : IDisposable {
                 // the verified avatar, including for a head with no torso.
                 Effect.Track(skin, templates);
                 Effect.SetPreview(skin, true);
+                entry.tint = PreviewHostTint.Attach(skin);
                 entry.tracked = true;
             } catch (Exception error) {
+                Effect.Untrack(skin);
                 entry.rejected = true;
                 log?.Invoke("Skipped preview surface " + mesh.name + ": " + error.Message);
             }
@@ -234,6 +244,7 @@ internal sealed class PreviewStage : IDisposable {
         try { bodies.Dispose(); }
         finally {
             Effect.Dispose();
+            foreach (var host in hosts) host.Release();
             cameras.Clear();
             finished.Clear();
             hosts.Clear();

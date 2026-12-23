@@ -79,6 +79,12 @@ internal static class PreviewStageTests {
                 Require(count == 1 && stage.Effect.LastHosts == 1 && stage.Actors == 0 && changed > 200,
                     $"Missing one-shot head {p.id} count={count} hosts={stage.Effect.LastHosts} pixels={changed} status={stage.Effect.Status} errors={string.Join(",",errors)}");
                 Require(!portrait.Any(c => c.r > 245 && c.b > 245 && c.g < 8), "Head shader error");
+                if (p.id == "Daniya" || p.id == "Perlica") {
+                    int lit = portrait.Count(c => c.r + 2 * c.g + c.b >= 480);
+                    int bright = portrait.Count(c => c.r + 2 * c.g + c.b >= 640);
+                    Debug.Log($"PREVIEW LIGHT {p.id} lit={lit} bright={bright}");
+                    Require(lit > 1500 && bright > 150, "Pilot head missing lit surfaces " + p.id);
+                }
                 var alternate = new GameObject("Thumbnail").AddComponent<Camera>();
                 var small = RenderTexture.GetTemporary(128, 128, 24, RenderTextureFormat.ARGB32);
                 try {

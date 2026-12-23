@@ -270,6 +270,19 @@ static class Tests
 
     static void Lifecycle(string dir)
     {
+        Check(PreviewIconKey.Role("volcano_perlica/head.bundle") == "characterbridge/perlica.bundle" &&
+            PreviewIconKey.Role("volcano_daniya/head.bundle") == "characterbridge/daniya.bundle", "head keys");
+        foreach (var otherPath in new[] { null, "", "vanilla/head.bundle", "volcano_/head.bundle",
+            "volcano_../head.bundle", "volcano_Daniya/head.bundle", "volcano_perlica/top.bundle",
+            "volcano_a/b/head.bundle", "volcano_perlica/head.bundle.bak" })
+            Check(PreviewIconKey.Role(otherPath) == null, "unexpected icon owner " + otherPath);
+        foreach (int original in new[] { -1299055116, 2070024302, int.MinValue, 0, int.MaxValue })
+        {
+            int key = PreviewIconKey.Version(original, 123);
+            Check(key != original && key == PreviewIconKey.Version(original, 123) &&
+                key != PreviewIconKey.Version(original, 321) && key != PreviewIconKey.Version(~original, 123)
+                && PreviewIconKey.Version(original, 0x43425001) != original, "portrait cache revision");
+        }
         var blob = new byte[] { 7, 6, 5, 4 };
         var path = PortraitResources.BundleCache(dir, blob);
         Check(PortraitResources.BundleCache(dir, blob) == path, "Core bundle cache reuse");

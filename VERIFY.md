@@ -155,6 +155,10 @@ $check = & ./SDK/Tests/NativeRig/New-NativeRigCheck.ps1 -Workspaces $p,$d -GameD
 
 运行 `TestUnity6Interactions.ps1` 时核对 `PREVIEW SURFACES PASS`。对比每名角色的 HeadHost、HeadPortrait 和 AccountPortrait 图片。检查单头首帧、图层排除、隐藏、对象池重新激活、换回原版网格、三件宿主、完整替身、混搭回退和缓冲区释放。
 
+旧版 Unity 6 Host 着色器可能缺少 `_CBTint` 默认值。PMX 裁剪会使宿主深度缺失，即使合成改变了许多像素，头像仍可能不完整。预览阶段只给缺该属性的 CharacterBridge 宿主复制材质并补单位向量，离开时仅还原仍由预览占用的槽位。两名试点应分别用早期和修正后的资源测试。`PREVIEW LIGHT` 在 384×384 单头图上要求 R+2G+B 达到 480 的像素超过 1500 个，达到 640 的超过 150 个。
+
+自定义左侧卡片有独立的 PlayerIcons 持久缓存。仅在头部路径匹配 `volcano_<id>/head.bundle` 且对应角色清单已通过校验时，给游戏原有的图标键混入 Portrait 版本和角色包 CRC。首次核对 `Portrait icon` 的键、游戏新生成的图标和实际 UI，重启后应复用同一个键。保留旧索引、旧图标和原版角色缓存。相机合成、图标请求和最终画面分别验收。
+
 实机先看账号选择界面，再打开自定义，检查右侧特写与左侧缩略图，最后回总览。核对每个实际相机首次 `Portrait prepared` 和 `Portrait post-render`。单件预期 hosts=1，完整替身预期 hosts=0 且 rigs 大于零。已有缓存的静态图可能不会重新请求绘制，不能凭相机日志推断最终 UI 像素。保持未选中的原版角色和档案不变。
 
 ### IL2CPP 形变缓冲区回归
