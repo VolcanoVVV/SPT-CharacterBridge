@@ -30,6 +30,12 @@ dotnet run --project $tests -c Release "-p:GameDir=$game" -- $game --rig $p $d
 2. 核对当前角色刷新、另一角色整套保存、重新进入总览后的外观和语音列表。核对服务端只变更头部、上衣、手套和下装。原生试穿期间拒绝提交。仅测试列表时不要点选其他语音。
 3. 核对尺寸、表情、光照、装备幻化与分项、手持和穿戴物、关闭预览后的恢复。记录 `Workshop fitting` 和存在兼容材质时的 `Workshop gear`。没有穿戴物时不要求绘制。留意相机切换、池化复用、重复提交和角色失效。此次验证不进战局，单独记录未测的第一人称、战局及选装模块。
 
+### Portrait 局部合成回归
+
+- D3D11 透视相机必须有两条 `PORTRAIT SCISSOR PASS` 记录。佩丽卡在支持裁剪时的合成面积应小于完整目标的 80%，模拟缺少原生接口时应覆盖全图。达妮娅精修包的独立合成始终覆盖全图。两人来回切换时均要求 `differences=0`。单独验证正交相机无法覆盖这条分支。
+- 实机保留“Portrait 2.0”和“局部合成”开关。若玩家构建缺少开启或关闭裁剪的任一接口，检查启动日志中的 `Portrait scissor unavailable`。从角色选择切换到总览和自定义，检查首次显示、换装和再次打开，确认无 `EnableScissorRect_Injected`、`DisableScissorRect_Injected` 或 `Skipped preview`，并核对画面。此时仅局部合成的性能对照应提示不可用。
+- `Portrait post-render` 的 pixels 是合成工作量。排查绘制内容时可临时在客户端 DLL 同目录创建空文件 `PortraitTrace.enabled`，两小时内启动才启用诊断，每个预览运行实例最多回读 24 次自身颜色缓冲。查看 `Portrait capture` 的覆盖与亮度，结合实际 UI 判断最终合成。性能测试前移开标记并重启。
+
 ## 0.9.0 P3 · Unity 6 预检与资源验收
 
 从全新检出的仓库根目录用 PowerShell 7 运行。指定 6000.5.7f1 的 Unity.exe 和 .NET SDK。第一条测试只读编辑器引用，不启动 Unity。后两条需要编辑器授权与可用的 D3D11 设备，分别在新的副本中构建并回读资源。

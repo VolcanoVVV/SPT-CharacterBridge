@@ -122,7 +122,13 @@ internal sealed partial class WorkshopRuntime {
    if(bench!=null){CancelBenchmark("手动取消");return;}
    if(writing){Notice("Saving previous report");return;}
 
-   bench=new FrameBench(sampleSeconds.Value){LocalOnly=comparison.Value=="仅局部合成"};
+   bool localOnly=comparison.Value=="仅局部合成";
+   if(localOnly&&!PortraitPlatform.Scissor){
+    Notice("Local composite unavailable in this player",10);
+    log("Portrait comparison skipped / 当前游戏不支持局部合成");
+    return;
+   }
+   bench=new FrameBench(sampleSeconds.Value){LocalOnly=localOnly};
    benchmarkViews.Clear();
    hudFrames=0;hudMs=0;frameWork=default;previousTick=0;
    nextHud=0;noticeUntil=0;
@@ -167,7 +173,7 @@ internal sealed partial class WorkshopRuntime {
   var file=Path.Combine(root,label);
   var header=$"CharacterBridge {typeof(WorkshopRuntime).Assembly.GetName().Version}   {label}   {Screen.width}x{Screen.height}   {SystemInfo.graphicsDeviceType}\n"+
    $"GPU {SystemInfo.graphicsDeviceName}   CPU {SystemInfo.processorType}\n"+
-   $"每轮 {completed.Duration/1000:F0} 秒，另预热 2 秒   局部合成 {(completed.LocalOnly?"按轮次切换":Rendering.Local.ToString())}   平滑镜片 {Rendering.SmoothLenses}\n"+
+   $"每轮 {completed.Duration/1000:F0} 秒，另预热 2 秒   局部合成 {(!PortraitPlatform.Scissor?"不支持":completed.LocalOnly?"按轮次切换":Rendering.Local.ToString())}   平滑镜片 {Rendering.SmoothLenses}\n"+
    $"VSync={QualitySettings.vSyncCount}   targetFrameRate={Application.targetFrameRate}   可能另有游戏或驱动限帧";
   if(QualitySettings.vSyncCount>0||Application.targetFrameRate>0)header+="\n检测到同步或帧率上限设置。接近上限时请重点看 GPU 耗时、P95 和提交成本。";
   Notice("A/B complete   |   Saving report...");

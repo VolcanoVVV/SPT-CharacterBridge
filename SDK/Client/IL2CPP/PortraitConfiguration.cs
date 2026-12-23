@@ -30,7 +30,7 @@ internal sealed class PortraitConfiguration : IDisposable
         this.file = file;
         var rig = Style.rig;
         Bind("优化","Portrait 2.0",true,"允许兼容预览共用颜色缓冲。",v => Shared = v);
-        Bind("优化","局部合成",true,"在支持的 D3D11 相机上限制最终合成区域。需要 Portrait 2.0。",v => Local = v);
+        Bind("优化","局部合成",true,"在支持的 D3D11 相机上限制最终合成区域。需要 Portrait 2.0。游戏缺少裁剪接口时自动使用完整画面合成。",v => Local = v);
         Bind("渲染","平滑眼镜镜片",true,"为预览眼镜应用连续透明度。",v => SmoothLenses = v);
         Knob("动作","身体惯性",1,0,1.5f,"调节支持形变的身体区域的惯性回弹。",v => BodyGain = v);
         Knob("动作","发丝迎风",1,0,1.5f,"调节移动时发束响应的幅度。",v => HairDrag = v);

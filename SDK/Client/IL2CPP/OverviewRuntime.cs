@@ -79,6 +79,8 @@ internal sealed partial class OverviewRuntime : IDisposable
 
     private void Start()
     {
+        if (!PortraitPlatform.Scissor)
+            log("Portrait scissor unavailable in this player. Using full-target composite, sharing unchanged.");
         terrainMask = LayerMask.GetMask("HighPolyCollider", "Terrain", "LowPolyCollider", "Default", "StaticObject");
         subscribed = true;
         try

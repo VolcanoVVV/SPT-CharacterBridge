@@ -10,12 +10,21 @@ namespace CharacterBridge {
   internal static readonly bool Stereo=Has("Camera::get_stereoEnabled_Injected");
   internal static readonly bool CameraAA=Has("Camera::get_allowMSAA_Injected");
   internal static readonly bool BufferCount=Has("Camera::get_commandBufferCount_Injected");
+  // Unity can generate both managed wrappers even when the player strips
+  // either native call. Only record a scissor if we can also reset it.
+  internal static readonly bool Scissor=Has("Rendering.CommandBuffer::EnableScissorRect_Injected")&&
+   Has("Rendering.CommandBuffer::DisableScissorRect_Injected");
   internal static readonly bool Submesh=Has("Mesh::GetSubMesh_Injected");
   internal static readonly bool Motion=Has("SkinnedMeshRenderer::get_skinnedMotionVectors_Injected")&&Has("SkinnedMeshRenderer::set_skinnedMotionVectors_Injected");
   internal static readonly bool CheckSamples=Has("SystemInfo::GetRenderTextureSupportedMSAASampleCount_Injected");
   internal static readonly bool BlendFormats=Has("SystemInfo::SupportsBlendingOnRenderTextureFormatNative");
   internal static readonly bool Hdr=Has("Experimental.Rendering.GraphicsFormatUtility::IsHDRFormat");
 #else
+#if UNITY_EDITOR
+  internal static bool Scissor=true; // Exercise stripped-player fallback in the camera tests.
+#else
+  internal static readonly bool Scissor=true;
+#endif
   internal static readonly bool Scaled=true,Stereo=true,CameraAA=true,BufferCount=true,Submesh=true,Motion=true,CheckSamples=true,BlendFormats=true,Hdr=true;
 #endif
   internal static int Samples(RenderTexture target){
@@ -72,7 +81,7 @@ namespace CharacterBridge {
     layout&&!(viewport.width>0&&viewport.height>0&&viewport.x>=0&&viewport.y>=0&&
      viewport.xMax<=width+.01f&&viewport.yMax<=height+.01f)?"invalid viewport":null;
    valid=rejection==null;
-   local=valid&&crop&&!external&&full&&samples==1&&!cam.orthographic&&
+   local=valid&&crop&&PortraitPlatform.Scissor&&!external&&full&&samples==1&&!cam.orthographic&&
     SystemInfo.graphicsDeviceType==GraphicsDeviceType.Direct3D11&&
     cam.pixelWidth==width&&cam.pixelHeight==height&&!cam.allowDynamicResolution;
    clip=local?cam.projectionMatrix*cam.worldToCameraMatrix:Matrix4x4.identity;

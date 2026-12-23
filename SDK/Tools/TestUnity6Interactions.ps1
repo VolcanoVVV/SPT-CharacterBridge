@@ -153,6 +153,7 @@ try {
                     "WORKSHOP RESIZE PASS $id"
                     "WORKSHOP FIT PASS $id"
                     "WORKSHOP FIRST CAMERA PASS $id"
+                    "PORTRAIT SCISSOR PASS $id"
                     "WORKSHOP MOTION PASS $id"
                     "PORTRAIT EYES PASS $id"
                     "PORTRAIT GAZE PASS $id"

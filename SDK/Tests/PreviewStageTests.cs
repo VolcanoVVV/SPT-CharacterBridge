@@ -263,6 +263,54 @@ internal static class PreviewStageTests {
                     Require(fittings.Count == countBefore + 1, "Rebound unchanged size");
                 }
                 Debug.Log("WORKSHOP RESIZE PASS " + p.id);
+                // Orthographic cameras never request the D3D11 scissor. Use a
+                // perspective view with tight measured bounds so the optimized
+                // path must actually crop, then simulate a stripped player.
+                var skin = stage.Snapshots().Single().rig.Skin;
+                var originalBounds = skin.localBounds;
+                var position = camera.transform.position;
+                var scissor = PortraitPlatform.Scissor;
+                try {
+                    skin.BakeMesh(baked);
+                    baked.RecalculateBounds();
+                    skin.localBounds = baked.bounds;
+                    camera.orthographic = false;
+                    camera.transform.position = skin.transform.TransformPoint(baked.bounds.center) - camera.transform.forward * 5;
+                    camera.ResetProjectionMatrix();
+                    Require(shared && batch.LocalComposite, "Missing shared camera fixture");
+                    Color32[] Composite(bool supported, out int work) {
+                        PortraitPlatform.Scissor = supported;
+                        var imagePixels = Read(null);
+                        Require(batch.input.local == supported, "Unexpected scissor decision");
+                        Require(stage.Effect.ReadWork(camera, out _, out work) && stage.Effect.LastDraws == 1,
+                            "Lost Portrait when changing scissor support");
+                        return imagePixels;
+                    }
+                    var cropped = Composite(true, out int smallArea);
+                    var full = Composite(false, out int fullArea);
+                    var restored = Composite(true, out int restoredArea);
+                    // Private composite passes must keep their full-frame contract,
+                    // even on a player that supports scissor commands.
+                    string contract = stage.Effect.InstancePaint(skin)[0].GetTag("CBComposite", false, "");
+                    bool canCrop = contract == "PremulRGB" || contract == "PremulRGBA" || contract == "EF30";
+                    if (p.id == "Perlica") Require(canCrop, "Missing local composite pilot");
+                    int area = target.width * target.height;
+                    Require(fullArea >= area && restoredArea == smallArea &&
+                        (canCrop ? smallArea < area * .8f : smallArea == fullArea),
+                        $"Wrong composite areas {p.id} {smallArea}/{fullArea}/{restoredArea} canCrop={canCrop} bounds={skin.bounds}");
+                    Require(full.Count(x => x.r + 2 * x.g + x.b >= 384) > 100, "Unlit fallback");
+                    int mismatches = 0;
+                    for (int i = 0; i < full.Length; ++i)
+                        if (!cropped[i].Equals(full[i]) || !restored[i].Equals(full[i])) mismatches++;
+                    Require(mismatches == 0, "Scissor changed visible pixels " + mismatches);
+                    Debug.Log($"PORTRAIT SCISSOR PASS {p.id} cropped={smallArea} full={fullArea} differences={mismatches}");
+                } finally {
+                    PortraitPlatform.Scissor = scissor;
+                    skin.localBounds = originalBounds;
+                    camera.orthographic = true;
+                    camera.transform.position = position;
+                    camera.ResetProjectionMatrix();
+                }
                 // Same loaded actor, different deferred UI cameras and sizes.
                 // Measure the isolated attachment and the actual resolved image.
                 foreach (var dims in new[] { (780,1500), (1248,1814), (780,1500) }) {
