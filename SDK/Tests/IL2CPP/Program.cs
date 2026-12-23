@@ -300,9 +300,13 @@ static class Tests
             Check(PortraitConfiguration.ColorValue("#102030") == 0x102030ff &&
                   PortraitConfiguration.ColorValue("10ff22aa") == 0x10ff22aa &&
                   !PortraitConfiguration.ColorValue("broken").HasValue, "legacy ink color");
+            // All previous calls consumed a change. Warm the unchanged path
+            // and the measuring loop before counting steady-state allocations.
+            CheckSteadyStyle(rendering, 1024);
             long baseline = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 10000; ++i) Check(!rendering.Refresh(), "unexpected style refresh");
-            Check(GC.GetAllocatedBytesForCurrentThread() == baseline, "steady style allocations");
+            CheckSteadyStyle(rendering, 10000);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - baseline;
+            Check(allocated == 0, $"steady style allocations: {allocated} B");
             rendering.Dispose();
             exposure.Value = 1;
             Check(!rendering.Refresh(), "detached configuration");
@@ -391,6 +395,13 @@ static class Tests
         File.Delete(current);
         File.Delete(Path.Combine(dir, "BepInEx.cfg"));
         Directory.Delete(dir);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static void CheckSteadyStyle(PortraitConfiguration rendering, int count)
+    {
+        for (int i = 0; i < count; ++i)
+            if (rendering.Refresh()) throw new InvalidOperationException("unexpected style refresh");
     }
 
     static void Measure(string mode, ClientSession client)

@@ -147,6 +147,16 @@ $check = & ./SDK/Tests/NativeRig/New-NativeRigCheck.ps1 -Workspaces $p,$d -GameD
 
 在隔离的 Unity 6 交互测试中，`PORTRAIT EYES PASS` 检查眼部材质、目影接收、同姿势开关差异和释放。Eyes.png 使用故意放大的眼部参数来检测差异，Portrait.png 才是基础光照对照。`PORTRAIT GAZE PASS` 检查转头上限、同帧重复渲染、关闭、切换相机和骨骼复原。材质测试通过黑白背景差值测量 Host、Toon 和 Portrait 的透过率。描边优先级和眼部校验逐角色读取，最后运行七组风格的面部光照矩阵。所有检查写入独立测试目录，不在已安装的插件下放置散装渲染资源。
 
+### P4 · 预览相机与单件材质
+
+保留配置键 `[诊断] 总览绑定`。启用后，客户端在资源清单验证成功时订阅相机回调。通过 `Skin.ApplySkin` 通知和新相机扫描发现宿主，定期复查漏掉的实例。按角色共享资源，只接入校验过的资源键、角色 ID 和部件名。首次头像可能只有一次渲染机会，当相机图层匹配待加载部件时会等待对应请求完成，冷启动耗时需在实机检查。
+
+原来的总览限制只保留在独立探针中。相机合成可直接使用每个宿主材质的 `_Region` 对应到完整角色的调色板。只有三件齐全、属于预览且具有同一骨架时才启用完整替身。宿主隐藏后不再重复提交。头像不要求躯干、动画或武器。这里覆盖使用单眼预览纹理的 Game 和 Preview 相机，独立于战局输出链路。
+
+运行 `TestUnity6Interactions.ps1` 时核对 `PREVIEW SURFACES PASS`。对比每名角色的 HeadHost、HeadPortrait 和 AccountPortrait 图片。检查单头首帧、图层排除、隐藏、对象池重新激活、换回原版网格、三件宿主、完整替身、混搭回退和缓冲区释放。
+
+实机先看账号选择界面，再打开自定义，检查右侧特写与左侧缩略图，最后回总览。核对每个实际相机首次 `Portrait prepared` 和 `Portrait post-render`。单件预期 hosts=1，完整替身预期 hosts=0 且 rigs 大于零。已有缓存的静态图可能不会重新请求绘制，不能凭相机日志推断最终 UI 像素。保持未选中的原版角色和档案不变。
+
 ### IL2CPP 形变缓冲区回归
 
 达妮娅若出现 `Expected rest, got host`，先核对前一条 `Hand rest fallback`。旧版仅记录了空引用异常消息。目标 5.0debug 的 UnityEngine.CoreModule 互操作程序集在 `Mesh.GetBlendShapeFrameVertices` 内对三个输出数组分别调用 `AsSpan()`，传入空引用会在进入 Unity 原生函数之前失败。手部和眼睑现在用零长度原生数组表示省略的法线与切线。袖口逐帧写入形变时复用读出的顶点缓冲区。

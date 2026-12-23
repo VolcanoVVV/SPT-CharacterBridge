@@ -13,13 +13,16 @@ internal sealed class BodyBindings : IDisposable {
     readonly List<SkinnedMeshRenderer[]> wanted = new List<SkinnedMeshRenderer[]>();
     readonly HashSet<SkinnedMeshRenderer> owned = new HashSet<SkinnedMeshRenderer>();
     readonly Action<Rig> prepare;
+    readonly Action<Rig> releasing;
     readonly Action<Exception> report;
     bool disposed;
 
-    internal BodyBindings(Profile profile, GameObject prefab, Action<Rig> prepare, Action<Exception> report) {
+    internal BodyBindings(Profile profile, GameObject prefab, Action<Rig> prepare, Action<Exception> report,
+                          Action<Rig> releasing = null) {
         this.profile = profile;
         this.prefab = prefab;
         this.prepare = prepare;
+        this.releasing = releasing;
         this.report = report ?? throw new ArgumentNullException(nameof(report));
         matcher = new Matcher(profile);
     }
@@ -90,6 +93,8 @@ internal sealed class BodyBindings : IDisposable {
     }
 
     void Release(Rig rig) {
+        try { if (rig != null) releasing?.Invoke(rig); }
+        catch (Exception error) { report(error); }
         try { rig?.Dispose(); }
         catch (Exception error) { report(error); }
     }

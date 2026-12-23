@@ -733,6 +733,13 @@ public sealed partial class Portrait : IDisposable {
  public Vector4 ReadSurface(SkinnedMeshRenderer skin,int slot)=>InstancePaint(skin)[slot].GetVector("_CBMmd");
 #endif
  internal Material[] InstancePaint(SkinnedMeshRenderer skin)=>tracked.TryGetValue(skin,out var entry)?entry.paint:null;
+ internal void Untrack(SkinnedMeshRenderer skin){
+  if(ReferenceEquals(skin,null)||!tracked.TryGetValue(skin,out var surface))return;
+  tracked.Remove(skin);
+  // Commands may still reference the old paint even when a pooled renderer
+  // retains its native identity. Rebuild on the next camera traversal.
+  try{DetachAll();}finally{surface.Release();}
+ }
  internal void UpdateInstanceMesh(SkinnedMeshRenderer skin){
   if(tracked.TryGetValue(skin,out var entry)){entry.mesh=skin.sharedMesh;entry.BindRest(hasStableRest);}
  }

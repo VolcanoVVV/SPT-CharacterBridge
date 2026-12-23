@@ -1,239 +1,375 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using HarmonyLib;
+using Il2CppInterop.Runtime;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace CharacterBridge;
 
-// Opt-in preview only. Scan renderers only on the native OverallScreen.
-// Unity objects, requests and renderer ownership stay on the LateUpdate thread.
-internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> log, PortraitConfiguration rendering)
+// Listen before the first preview is drawn. A player icon can be rendered
+// once and cached without ever constructing an OverallScreen or PlayerModelView.
+internal sealed class OverviewRuntime : IDisposable
 {
+    private static OverviewRuntime listener;
+    private readonly RoleDiscovery discovery;
+    private readonly Action<string> log;
+    private readonly PortraitConfiguration rendering;
     private readonly PortraitResources resources = new();
-    private int terrainMask;
-    private readonly OverviewSlot slot = new();
-    private readonly OverviewDemand demand = new();
-    private readonly List<SkinnedMeshRenderer> skins = new();
-    private EFT.UI.OverallScreen screen;
-    private EFT.UI.PlayerModelView view;
-    private EFT.PlayerBody actor;
-    private long searchAt, inspectAt;
-    private string key;
-    private RoleDiscovery.FileStamp file;
-    private bool faulted;
+    private readonly Dictionary<string, Role> roles = new(StringComparer.Ordinal);
+    private readonly List<string> expired = new();
+    private readonly HashSet<Camera> cameras = new();
+    private readonly List<SkinnedMeshRenderer> pending = new();
+    private readonly Camera.CameraCallback before, after;
+    private Harmony hooks;
+    private bool subscribed, scanning, scanFailed, styleDirty, faulted, notifications;
+    private bool reportedCandidateError;
+    private long nextScan;
+    private int terrainMask, lastScan = -1;
+    private readonly int mainThread = Environment.CurrentManagedThreadId;
 
-    internal void Tick(bool enabled)
+    internal OverviewRuntime(RoleDiscovery discovery, Action<string> log, PortraitConfiguration rendering)
+    {
+        this.discovery = discovery;
+        this.log = log;
+        this.rendering = rendering;
+        before = new Action<Camera>(Before);
+        after = new Action<Camera>(After);
+    }
+
+    private void Start()
+    {
+        terrainMask = LayerMask.GetMask("HighPolyCollider", "Terrain", "LowPolyCollider", "Default", "StaticObject");
+        subscribed = true;
+        try
+        {
+            Camera.onPreCull += before;
+            Camera.onPostRender += after;
+            listener = this;
+        }
+        catch { Dispose(); throw; }
+        // A pooled camera may render several icons in one frame. Collect only
+        // the renderer here. Do not load assets or mutate the assembling skin.
+        try
+        {
+            hooks = new Harmony("com.volcano.characterbridge.preview.skin");
+            var method = AccessTools.DeclaredMethod(typeof(Diz.Skinning.Skin), "ApplySkin", Type.EmptyTypes)
+                ?? throw new MissingMethodException("Skin.ApplySkin");
+            hooks.Patch(method, postfix: new HarmonyMethod(typeof(OverviewRuntime), nameof(Applied)));
+            notifications = true;
+        }
+        catch (Exception error) { log("Preview using camera discovery only: " + error.Message); }
+        log("Portrait preview cameras active, skin notifications=" + notifications);
+    }
+
+    private static void Applied(Diz.Skinning.Skin __instance)
+    {
+        var current = listener;
+        if (current == null || current.mainThread != Environment.CurrentManagedThreadId) return;
+        try
+        {
+            if (__instance && __instance.SkinnedMeshRenderer is { } skin && skin)
+                current.pending.Add(skin);
+        }
+        catch (Exception error) { current.log("Preview skin notification: " + error.Message); }
+    }
+
+    // Discovery does not depend on a screen name or a required torso.
+    private void Observe(SkinnedMeshRenderer skin, bool rebind)
+    {
+        try { Consider(skin, rebind); }
+        catch (Exception error)
+        {
+            if (!reportedCandidateError) log("Preview renderer discovery: " + error);
+            reportedCandidateError = true;
+        }
+    }
+
+    private void Consider(SkinnedMeshRenderer skin, bool rebind)
+    {
+        if (!skin || !skin.gameObject.activeInHierarchy) return;
+        var mesh = skin.sharedMesh;
+        if (!mesh) return;
+        string name = mesh.name;
+        int split = name.LastIndexOf('_');
+        if (split is < 2 or > 30 ||
+            !(name.EndsWith("_head", StringComparison.Ordinal) || name.EndsWith("_top", StringComparison.Ordinal) ||
+              name.EndsWith("_bottom", StringComparison.Ordinal))) return;
+        string id = name[..split], key = CharacterAsset.Key(id);
+        if (!discovery.TryVerified(key, out var stamp) || skin.GetComponentInParent<EFT.Player>(true)) return;
+        if (!roles.TryGetValue(key, out var role))
+        {
+            if (!RoleDiscovery.StillCurrent(key, stamp)) return;
+            roles.Add(key, role = new Role(this, key, id, stamp));
+        }
+        if (role.file == stamp && role.id == id) role.Observe(skin, rebind);
+    }
+
+    private void Drain()
     {
         try
         {
-            if (!enabled || !discovery.HasVerified)
-            {
-                ResetView();
-                slot.Tick(false);
-                if (!slot.Busy) resources.Release();
-                return;
-            }
-            long now = Environment.TickCount64;
-            if (faulted) return;
-            if (screen && !screen.gameObject.activeInHierarchy) screen = null;
-            if (!screen && now >= searchAt)
-            {
-                searchAt = now + 1000;
-                screen = OverviewView.Find();
-            }
-            var current = OverviewView.Read(screen, out var body);
-            bool changed = current != view || actor != body;
-            if (changed)
-            {
-                demand.Clear();
-                view = current;
-                actor = body;
-                inspectAt = now + 500;
-            }
-            if (slot.Busy)
-            {
-                try { slot.Tick(!changed && body && discovery.TryVerified(key, out var stamp) && stamp == file); }
-                catch (Exception error) { Reject(error); }
-                if (!slot.Busy) inspectAt = now + 500;
-                return;
-            }
-            if (!body || now < inspectAt) return;
-            inspectAt = now + 1000;
-            var id = Inspect(body);
-            if (id == null) return;
-            key = CharacterAsset.Key(id);
-            if (!discovery.TryVerified(key, out file) || !demand.Allow(key, file, now)) return;
-            try
-            {
-                if (RoleDiscovery.StillCurrent(key, file)) slot.Begin(new Load(this, body, key, file));
-            }
-            catch (Exception error) { Reject(error); }
+            for (int i = 0; i < pending.Count; ++i) Observe(pending[i], true);
+        }
+        finally { pending.Clear(); }
+    }
+
+    private void Discover(Camera camera)
+    {
+        Drain();
+        bool first = cameras.Add(camera);
+        long now = Environment.TickCount64;
+        if (scanFailed || (!first && now < nextScan) || lastScan == Time.frameCount) return;
+        lastScan = Time.frameCount;
+        // Recover missing notifications, without traversing the scene on
+        // every camera pass, or once per role. Recheck pooled UI on re-entry.
+        nextScan = now + (notifications ? 5000 : 1000);
+        cameras.RemoveWhere(static c => !c);
+        try
+        {
+            // A cold camera can point at an existing model, without applying
+            // any skin since the previous frame. Never scan once per actor.
+            var active = Object.FindObjectsByType(Il2CppType.Of<SkinnedMeshRenderer>(),
+                FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            foreach (var item in active) Observe(item.Cast<SkinnedMeshRenderer>(), false);
         }
         catch (Exception error)
         {
-            // A failure accessing the native UI must not throw every frame.
-            faulted = true;
-            Release();
-            log("Overview preview disabled until reset: " + error);
+            scanFailed = true;
+            log("Preview fallback scan unavailable: " + error);
         }
     }
 
-    private void Reject(Exception error)
+    private static bool AllowRig(SkinnedMeshRenderer skin)
     {
-        demand.Reject();
-        log("Skipped overview " + key + " until outfit, view or file changes: " + error);
+        var view = skin.GetComponentInParent<EFT.UI.PlayerModelView>(true);
+        if (view) return view.LoadingComplete && view.PlayerBody && skin.transform.IsChildOf(view.PlayerBody.transform);
+        return Rig.IsPreview(skin.transform) && skin.GetComponentInParent<EFT.PlayerBody>(true);
     }
 
-    private void ResetView()
+    private void Before(Camera camera)
     {
-        demand.Clear();
-        screen = null;
-        view = null;
-        actor = null;
-        searchAt = inspectAt = 0;
-        faulted = false;
-    }
-
-    private void Release()
-    {
-        try { slot.Dispose(); }
-        catch (Exception error) { log("Overview release failed: " + error); }
-    }
-
-    internal void Suspend()
-    {
-        ResetView();
-        Release();
-        try { resources.Dispose(); }
-        catch (Exception error) { log("Portrait release failed: " + error); }
-    }
-
-    private PortraitRoleSettings BindRole(Rig rig) => rendering.BindRole(rig);
-    private GazeSettings Gaze => rendering.Gaze;
-
-    private void ApplyStyle(Portrait fx, PortraitRoleSettings role, OverviewMotion motion, bool initial)
-    {
-        if (!rendering.Refresh() && !initial) return;
-        if (!resources.Active)
-        {
-            terrainMask = LayerMask.GetMask("HighPolyCollider", "Terrain", "LowPolyCollider", "Default", "StaticObject");
-            resources.Activate();
-            log("Portrait Unity 6 EdgeResolve and SceneReceiver ready");
-        }
-        rendering.Style.Apply(resources.Contour, terrainMask);
-        rendering.Style.Apply(fx);
-        role.Apply(fx, motion);
-    }
-
-    private string Inspect(EFT.PlayerBody body)
-    {
+        if (!subscribed || scanning || !camera) return;
+        scanning = true;
         try
         {
-            Collect(body);
-            return OverviewRig.Select(skins);
+            if (camera.targetTexture && (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.Preview))
+                Discover(camera);
+            foreach (var role in roles.Values)
+            {
+                try { role.Before(camera); }
+                catch (Exception error) { role.Fault(camera, error); }
+            }
         }
-        finally { skins.Clear(); }
+        catch (Exception error) { log("Preview discovery failed: " + error); }
+        finally { scanning = false; }
     }
 
-    private void Collect(EFT.PlayerBody body)
+    private void After(Camera camera)
     {
-        foreach (var skin in body.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-            skins.Add(skin);
+        if (!subscribed || !camera) return;
+        foreach (var role in roles.Values)
+        {
+            try { role.stage?.After(camera); }
+            catch (Exception error) { role.Fault(camera, error); }
+        }
     }
 
-    private sealed class Load(OverviewRuntime runtime, EFT.PlayerBody body, string key,
-                              RoleDiscovery.FileStamp file) : IOverviewLoad
+    internal void Tick(bool enabled)
     {
-        private AssetBundleCreateRequest request = AssetBundle.LoadFromFileAsync(file.Path)
-            ?? throw new IOException("Cannot request " + key);
+        if (!enabled || !discovery.HasVerified)
+        {
+            if (subscribed) Dispose();
+            faulted = false;
+            return;
+        }
+        if (faulted) return;
+        try { Update(); }
+        catch (Exception error)
+        {
+            faulted = true;
+            log("Preview cameras disabled until reset: " + error);
+            Dispose();
+        }
+    }
+
+    private void Update()
+    {
+        if (!subscribed) Start();
+        Drain();
+        styleDirty = rendering.Refresh();
+        if (styleDirty && resources.Active) rendering.Style.Apply(resources.Contour, terrainMask);
+        foreach (var pair in roles)
+        {
+            var role = pair.Value;
+            try
+            {
+                if (discovery.TryVerified(pair.Key, out var file) && role.file == file && role.Tick()) continue;
+            }
+            catch (Exception error) { log("Preview update " + pair.Key + ": " + error); }
+            expired.Add(pair.Key);
+        }
+        foreach (var key in expired)
+        {
+            roles.Remove(key, out var role);
+            try { role.Dispose(); } catch (Exception error) { log("Preview release: " + error); }
+        }
+        expired.Clear();
+    }
+
+    private void Activate()
+    {
+        if (resources.Active) return;
+        resources.Activate();
+        rendering.Style.Apply(resources.Contour, terrainMask);
+        log("Portrait Unity 6 EdgeResolve and SceneReceiver ready");
+    }
+
+    internal void Suspend() => Dispose();
+
+    public void Dispose()
+    {
+        if (listener == this) listener = null;
+        if (subscribed)
+        {
+            subscribed = false;
+            try { Camera.onPreCull -= before; } catch (Exception e) { log(e.Message); }
+            try { Camera.onPostRender -= after; } catch (Exception e) { log(e.Message); }
+            try { hooks?.UnpatchSelf(); } catch (Exception e) { log(e.Message); }
+            hooks = null;
+        }
+        foreach (var role in roles.Values)
+            try { role.Dispose(); } catch (Exception e) { log("Preview release: " + e); }
+        roles.Clear();
+        pending.Clear();
+        cameras.Clear();
+        expired.Clear();
+        nextScan = 0;
+        lastScan = -1;
+        scanFailed = notifications = reportedCandidateError = false;
+        resources.Release();
+    }
+
+    private sealed class Role : IDisposable
+    {
+        private readonly OverviewRuntime owner;
+        private readonly string key;
+        internal readonly string id;
+        internal readonly RoleDiscovery.FileStamp file;
+        private readonly HashSet<SkinnedMeshRenderer> waiting = new();
+        private AssetBundleCreateRequest request;
         private AssetBundle bundle;
-        private OverviewRig rig;
-        private OverviewMotion motion;
-        private OverviewPortrait portrait;
-        private OverviewOptics optics;
-        private OverviewGaze gaze;
-        private PortraitRoleSettings role;
+        private PortraitRoleSettings settings;
+        internal PreviewStage stage;
         private Exception failure;
-        public bool IsDone => request.isDone;
+        private long lastUse = Environment.TickCount64;
+        private bool failed;
 
-        public bool Bind()
+        internal Role(OverviewRuntime owner, string key, string id, RoleDiscovery.FileStamp file)
+        {
+            this.owner = owner;
+            this.key = key;
+            this.id = id;
+            this.file = file;
+            request = AssetBundle.LoadFromFileAsync(file.Path) ?? throw new IOException("Cannot load " + key);
+        }
+
+        internal void Observe(SkinnedMeshRenderer skin, bool rebind)
+        {
+            if (failed) return;
+            if (stage == null) waiting.Add(skin);
+            else stage.Observe(skin, rebind);
+        }
+
+        private void Bind()
         {
             bundle = request.assetBundle;
             request = null;
-            if (!bundle) throw new InvalidDataException("Unavailable overview bundle " + key);
-            if (!RoleDiscovery.StillCurrent(key, file)) return false;
-            try
-            {
-                runtime.Collect(body);
-                string id = OverviewRig.Select(runtime.skins);
-                if (id == null || CharacterAsset.Key(id) != key) return false;
-                var profile = CharacterAsset.ReadDisplay(bundle, key, out var assets);
-                OverviewDemand.Validate(id, profile);
-                runtime.resources.LoadEyes(runtime.Report);
-                var shader = CharacterAsset.ResolveDisplay(profile, bundle, runtime.resources.Renderer(assets.Addresses), assets);
-                rig = new OverviewRig(body.transform, profile, assets.Prefab, runtime.skins, error => failure ??= error,
-                    candidate => motion = new OverviewMotion(candidate, bundle, assets, Environment.TickCount));
-                if (failure != null) throw new InvalidOperationException("Overview binding " + key, failure);
-                if (rig.Current == null)
-                {
-                    runtime.demand.Incomplete(Environment.TickCount64);
-                    return false;
-                }
-                role = runtime.BindRole(rig.Current);
-                portrait = new OverviewPortrait(rig.Current, shader, file.Crc, runtime.Report);
-                runtime.ApplyStyle(portrait.Effect, role, motion, true);
-                optics = new OverviewOptics(rig.Current, portrait.Effect, role.Eyes, runtime.Report);
-                gaze = new OverviewGaze(rig.Current, runtime.Gaze, runtime.Report);
-                portrait.Observed = gaze.Observed;
-                runtime.Report($"Overview eyes {id} layout={profile.optics.origin} enabled={role.Eyes.enabled} active={optics.Active} film={EyeDriver.Filter != null} lids={optics.Lids}");
-                runtime.demand.Clear();
-                runtime.Report("Bound overview " + key);
-                return true;
-            }
-            finally { runtime.skins.Clear(); }
+            if (!bundle || !RoleDiscovery.StillCurrent(key, file)) throw new InvalidDataException("Stale preview " + key);
+            var profile = CharacterAsset.ReadDisplay(bundle, key, out var assets);
+            OverviewDemand.Validate(id, profile);
+            owner.resources.LoadEyes(owner.log);
+            var shader = CharacterAsset.ResolveDisplay(profile, bundle, owner.resources.Renderer(assets.Addresses), assets);
+            Material[] templates = assets.Avatar.sharedMaterials;
+            owner.Activate();
+            settings = owner.rendering.BindRole(profile, templates);
+            stage = new PreviewStage(profile, bundle, assets, templates, shader, file.Crc, settings.Eyes,
+                owner.rendering.Gaze, AllowRig, settings.ApplyMotion, owner.log);
+            Apply();
+            foreach (var skin in waiting) stage.Observe(skin);
+            waiting.Clear();
+            owner.log("Portrait preview ready " + key);
         }
 
-        public bool Update()
+        private void Apply()
         {
-            gaze.Restore();
-            optics.Restore();
-            bool active = rig.Tick();
-            if (failure != null) throw new InvalidOperationException("Overview update " + key, failure);
-            if (active)
+            owner.rendering.Style.Apply(stage.Effect);
+            settings.Apply(stage.Effect);
+            stage.Retune();
+        }
+
+        internal void Before(Camera camera)
+        {
+            if (failed || failure != null) return;
+            if (stage == null)
             {
-                runtime.ApplyStyle(portrait.Effect, role, motion, false);
-                motion.Tick(Time.unscaledDeltaTime, optics, gaze);
-                portrait.Tick();
+                if (!camera.targetTexture || (camera.cameraType != CameraType.Game && camera.cameraType != CameraType.Preview)) return;
+                // A one-shot icon has no second callback. Only finish a cold
+                // request here if this camera can actually see a waiting part.
+                bool candidate = false;
+                foreach (var skin in waiting)
+                    if (skin && skin.enabled && skin.gameObject.activeInHierarchy && !skin.forceRenderingOff &&
+                        (camera.cullingMask & (1 << skin.gameObject.layer)) != 0) { candidate = true; break; }
+                if (!candidate) return;
+                Bind();
             }
-            return active;
+            stage.Prepare(camera);
+        }
+
+        internal void Fault(Camera camera, Exception error)
+        {
+            failure ??= error;
+            try { stage?.Effect.Detach(camera); } catch (Exception cleanup) { owner.log(cleanup.Message); }
+        }
+
+        internal bool Tick()
+        {
+            if (failed) return Environment.TickCount64 - lastUse < 10000;
+            try
+            {
+                if (failure != null) throw new InvalidOperationException("Camera callback", failure);
+                if (stage == null)
+                {
+                    if (!request.isDone) return true;
+                    waiting.RemoveWhere(static s => !s || !s.gameObject.activeInHierarchy);
+                    if (waiting.Count == 0) return false;
+                    Bind();
+                }
+                stage.Restore();
+                if (owner.styleDirty) Apply();
+                stage.Tick(Time.unscaledDeltaTime);
+                if (stage.Hosts != 0) lastUse = Environment.TickCount64;
+                return Environment.TickCount64 - lastUse < 5000;
+            }
+            catch (Exception error)
+            {
+                failed = true;
+                lastUse = Environment.TickCount64;
+                owner.log("Skipped preview " + key + ": " + error);
+                Dispose();
+                return true;
+            }
         }
 
         public void Dispose()
         {
-            try
-            {
-                try
-                {
-                    try { ReleaseEyes(); }
-                    finally { portrait?.Dispose(); }
-                }
-                finally
-                {
-                    portrait = null;
-                    role = null;
-                    try { motion?.Dispose(); }
-                    finally
-                    {
-                        motion = null;
-                        rig?.Dispose();
-                        rig = null;
-                    }
-                }
-            }
+            var previous = stage;
+            stage = null;
+            waiting.Clear();
+            try { previous?.Dispose(); }
             finally
             {
-                // A pending request is normally drained asynchronously by OverviewSlot.
-                // Only a terminal suspension can require completion here.
                 var pending = request;
                 request = null;
                 var owned = bundle;
@@ -241,16 +377,6 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
                 if (pending != null) owned = pending.assetBundle;
                 if (owned) owned.Unload(true);
             }
-            if (failure != null) runtime.Report("Overview rig failure " + failure);
-        }
-
-        private void ReleaseEyes()
-        {
-            if (portrait != null) portrait.Observed = null;
-            try { gaze?.Dispose(); }
-            finally { gaze = null; optics?.Dispose(); optics = null; }
         }
     }
-
-    private void Report(string message) => log(message);
 }

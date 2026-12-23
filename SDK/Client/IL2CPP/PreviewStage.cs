@@ -1,0 +1,244 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace CharacterBridge {
+// One role can occur in multiple menus, pooled icons and character views at
+// once. The individual host surfaces and assembled rigs use one compositor.
+// Only LateUpdate may animate a clone or take ownership of host visibility.
+internal sealed class PreviewStage : IDisposable {
+    sealed class Host {
+        internal SkinnedMeshRenderer skin;
+        internal Mesh mesh;
+        internal Transform root;
+        internal bool dirty = true, tracked, rejected, enabled, active;
+    }
+
+    sealed class Actor : IDisposable {
+        internal OverviewMotion motion;
+        internal OverviewOptics optics;
+        internal OverviewGaze gaze;
+        internal void Restore() {
+            gaze.Restore();
+            optics.Restore();
+        }
+        public void Dispose() {
+            try { gaze?.Dispose(); }
+            finally {
+                try { optics?.Dispose(); }
+                finally { motion?.Dispose(); }
+            }
+        }
+    }
+
+    readonly Profile profile;
+    readonly AssetBundle pack;
+    readonly RigAssets assets;
+    readonly Material[] templates;
+    readonly EyeSettings eyes;
+    readonly GazeSettings gaze;
+    readonly Action<OverviewMotion> tune;
+    readonly Action<string> log;
+    readonly Func<SkinnedMeshRenderer, bool> allowFull;
+    readonly BodyBindings bodies;
+    readonly Dictionary<Rig, Actor> actors = new Dictionary<Rig, Actor>();
+    readonly Dictionary<SkinnedMeshRenderer, Host> index = new Dictionary<SkinnedMeshRenderer, Host>();
+    readonly List<Host> hosts = new List<Host>();
+    readonly List<SkinnedMeshRenderer> visible = new List<SkinnedMeshRenderer>();
+    readonly Action<Rig> pose;
+    readonly HashSet<Camera> cameras = new HashSet<Camera>();
+    readonly HashSet<Camera> finished = new HashSet<Camera>();
+    readonly List<Camera> stale = new List<Camera>();
+    bool dirty, disposed, incomplete;
+    int retry;
+    float delta;
+    internal readonly Portrait Effect;
+    internal int Hosts { get; private set; }
+    internal int Actors => actors.Count;
+
+    internal PreviewStage(Profile profile, AssetBundle pack, RigAssets assets, Material[] templates,
+                          Shader shader, uint crc, EyeSettings eyes, GazeSettings gaze,
+                          Func<SkinnedMeshRenderer, bool> allowFull, Action<OverviewMotion> tune, Action<string> log) {
+        this.profile = profile;
+        this.pack = pack;
+        this.assets = assets;
+        this.templates = templates;
+        this.eyes = eyes;
+        this.gaze = gaze;
+        this.log = log;
+        this.tune = tune;
+        this.allowFull = allowFull;
+        pose = Pose;
+        bodies = new BodyBindings(profile, assets.Prefab, Bind, e => log?.Invoke("Preview rig " + profile.id + ": " + e), Release);
+        Effect = new Portrait(profile, shader);
+        try {
+            Effect.SetCompositeContract(crc);
+            Effect.Configure(profile.art.gain, 1f);
+        } catch { Dispose(); throw; }
+    }
+
+    internal void Observe(SkinnedMeshRenderer skin, bool rebind = false) {
+        if (disposed || !skin) return;
+        if (index.TryGetValue(skin, out var known)) {
+            known.dirty |= rebind;
+            return;
+        }
+        var mesh = skin.sharedMesh;
+        if (!mesh || Array.IndexOf(profile.selectors, mesh.name) < 0) return;
+        var host = new Host { skin = skin };
+        hosts.Add(host);
+        index.Add(skin, host);
+        dirty = true;
+    }
+
+    void RefreshHosts(bool forCamera) {
+        Hosts = 0;
+        for (int i = hosts.Count - 1; i >= 0; --i) {
+            var entry = hosts[i];
+            var skin = entry.skin;
+            var mesh = skin ? skin.sharedMesh : null;
+            if (!mesh ||
+                (mesh != entry.mesh && Array.IndexOf(profile.selectors, mesh.name) < 0)) {
+                Effect.Untrack(skin);
+                index.Remove(skin);
+                hosts.RemoveAt(i);
+                dirty = true;
+                continue;
+            }
+            bool active = skin.gameObject.activeInHierarchy;
+            if (entry.active != active) {
+                entry.active = active;
+                entry.dirty = dirty = true;
+                if (!active) Effect.Untrack(skin);
+            }
+            if (!active) continue;
+            Hosts++;
+            var root = skin.rootBone;
+            if (entry.enabled != skin.enabled) { entry.enabled = skin.enabled; dirty = true; }
+            if (entry.dirty || entry.mesh != mesh || entry.root != root) {
+                Effect.Untrack(skin);
+                entry.mesh = mesh;
+                entry.root = root;
+                entry.dirty = entry.tracked = entry.rejected = false;
+                dirty = true;
+            }
+            if (!forCamera || entry.tracked || entry.rejected || !skin.enabled || skin.forceRenderingOff) continue;
+            try {
+                // The host supplies geometry/depth. _Region selects a slot on
+                // the verified avatar, including for a head with no torso.
+                Effect.Track(skin, templates);
+                Effect.SetPreview(skin, true);
+                entry.tracked = true;
+            } catch (Exception error) {
+                entry.rejected = true;
+                log?.Invoke("Skipped preview surface " + mesh.name + ": " + error.Message);
+            }
+        }
+    }
+
+    void Bind(Rig rig) {
+        rig.SetPreview(true);
+        var actor = new Actor();
+        actors.Add(rig, actor);
+        actor.motion = new OverviewMotion(rig, pack, assets, Environment.TickCount);
+        tune?.Invoke(actor.motion);
+        Effect.Track(rig.Skin, null);
+        Effect.SetPreview(rig.Skin, true);
+        actor.optics = new OverviewOptics(rig, Effect, eyes, log);
+        actor.gaze = new OverviewGaze(rig, gaze, log);
+        log?.Invoke($"Preview rig {profile.id} eyes={actor.optics.Active} film={EyeDriver.Filter != null} lids={actor.optics.Lids}");
+    }
+
+    void Release(Rig rig) {
+        if (!actors.TryGetValue(rig, out var actor)) return;
+        actors.Remove(rig);
+        try { actor.Dispose(); }
+        finally { Effect.Untrack(rig.Skin); }
+    }
+
+    void Pose(Rig rig) {
+        rig.UpdatePose();
+        var actor = actors[rig];
+        actor.motion.Tick(delta, actor.optics, actor.gaze);
+    }
+
+    internal void Restore() {
+        foreach (var actor in actors.Values) actor.Restore();
+    }
+
+    internal void Retune() {
+        foreach (var actor in actors.Values) tune?.Invoke(actor.motion);
+    }
+
+    internal void Tick(float dt) {
+        if (disposed) return;
+        delta = dt;
+        RefreshHosts(false);
+        // A renderer can be delivered before its bones or its view. Poll
+        // incomplete groups sparingly. Notifications bypass this interval.
+        if (dirty || (incomplete && --retry <= 0)) {
+            dirty = false;
+            retry = 60;
+            visible.Clear();
+            foreach (var h in hosts) {
+                if (h.active && Hosts >= profile.selectors.Length && allowFull(h.skin)) visible.Add(h.skin);
+            }
+            try {
+                bodies.Reconcile(visible);
+                incomplete = Hosts >= profile.selectors.Length && bodies.Count * profile.selectors.Length != Hosts;
+            }
+            finally { visible.Clear(); }
+        }
+        int count = bodies.Count;
+        bodies.Update(pose);
+        if (bodies.Count != count) dirty = true;
+        Effect.Tick();
+        foreach (var camera in cameras)
+            if (!camera || !Effect.HasView(camera)) stale.Add(camera);
+        foreach (var camera in stale) { cameras.Remove(camera); finished.Remove(camera); }
+        stale.Clear();
+    }
+
+    internal bool Prepare(Camera camera) {
+        if (disposed || !camera) return false;
+        if (!camera.targetTexture || (camera.cameraType != CameraType.Game && camera.cameraType != CameraType.Preview)) {
+            if (Effect.HasView(camera)) Effect.Detach(camera);
+            return false;
+        }
+        RefreshHosts(true);
+        if (Hosts == 0) {
+            if (Effect.HasView(camera)) Effect.Detach(camera);
+            return false;
+        }
+        if (!Effect.PrepareOverview(camera)) return false;
+        foreach (var pair in actors) {
+            var rig = pair.Key;
+            if (rig.Showing && rig.Skin && (camera.cullingMask & (1 << rig.Skin.gameObject.layer)) != 0)
+                pair.Value.gaze.Observed(camera);
+        }
+        if (cameras.Add(camera))
+            log?.Invoke($"Portrait prepared {profile.id} camera={camera.name} path={camera.actualRenderingPath} size={camera.pixelWidth}x{camera.pixelHeight} target={camera.targetTexture.width}x{camera.targetTexture.height} samples={Effect.LastSamples} draws={Effect.LastDraws} hosts={Effect.LastHosts} rigs={actors.Count} mode={Effect.Status}");
+        return true;
+    }
+
+    internal void After(Camera camera) {
+        if (disposed || !camera || finished.Contains(camera) || !cameras.Contains(camera)) return;
+        if (!Effect.ReadWork(camera, out var bytes, out var pixels) || pixels <= 0) return;
+        finished.Add(camera);
+        log?.Invoke($"Portrait post-render {profile.id} camera={camera.name} pixels={pixels} bufferBytes={bytes}");
+    }
+
+    public void Dispose() {
+        if (disposed) return;
+        disposed = true;
+        try { bodies.Dispose(); }
+        finally {
+            Effect.Dispose();
+            cameras.Clear();
+            finished.Clear();
+            hosts.Clear();
+            index.Clear();
+        }
+    }
+}
+}

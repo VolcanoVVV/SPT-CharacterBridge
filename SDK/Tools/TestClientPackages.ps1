@@ -68,7 +68,7 @@ foreach($name in $expected.Keys){
                     }
                     if ($entry.Name -eq 'CharacterBridge.dll') {
                         foreach ($type in 'OverviewRuntime','OverviewRig','OverviewView','OverviewSlot','OverviewPortrait','BodyBindings',
-                                          'OverviewMotion','OverviewOptics','OverviewGaze','OpticsConfiguration','EyeDriver','EyeFilm','LidShade',
+                                          'PreviewStage','OverviewMotion','OverviewOptics','OverviewGaze','OpticsConfiguration','EyeDriver','EyeFilm','LidShade',
                                           'PortraitConfiguration','PortraitResources','PortraitRoleSettings','PortraitStyle') {
                             if ($type -notin $types) { throw "Missing preview type $type" }
                         }

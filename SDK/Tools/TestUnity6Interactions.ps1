@@ -25,6 +25,7 @@ $inputs = @{
     'Author/hand.paths'='hand.paths'
     'Tests/InteractionTests.cs'='Unity/Assets/InteractionTests.cs'
     'Tests/LiveOverviewTests.cs'='Unity/Assets/LiveOverviewTests.cs'
+    'Tests/PreviewStageTests.cs'='Unity/Assets/PreviewStageTests.cs'
     'Tests/OverviewMotionTests.cs'='Unity/Assets/OverviewMotionTests.cs'
     'Tests/NativeRig/BodyExercise.cs'='Unity/Assets/BodyExercise.cs'
     'Tests/NativeRig/LiveOverview.cs'='Unity/Assets/LiveOverview.cs'
@@ -39,6 +40,7 @@ $inputs = @{
     'Client/IL2CPP/OverviewMotion.cs'='Unity/Assets/OverviewMotion.cs'
     'Client/IL2CPP/OverviewOptics.cs'='Unity/Assets/OverviewOptics.cs'
     'Client/IL2CPP/OverviewGaze.cs'='Unity/Assets/OverviewGaze.cs'
+    'Client/IL2CPP/PreviewStage.cs'='Unity/Assets/PreviewStage.cs'
     'Client/IL2CPP/HandBindings.cs'='Unity/Assets/HandBindings.cs'
     'Client/GearVisibility.cs'='Unity/Assets/GearVisibility.cs'
     'Tests/GearVisibilityTests.cs'='Unity/Assets/GearVisibilityTests.cs'
@@ -125,6 +127,7 @@ try {
                     "PORTRAIT OVERVIEW PASS $id"
                     "PORTRAIT layout pixels $id"
                     "PORTRAIT CORE PASS $id"
+                    "PREVIEW SURFACES PASS $id"
                     "PORTRAIT EYES PASS $id"
                     "PORTRAIT GAZE PASS $id"
                     foreach ($rate in 30,60,120) { "OVERVIEW MOTION PASS $id managed=$([bool]$ManagedCloth) hz=$rate " }

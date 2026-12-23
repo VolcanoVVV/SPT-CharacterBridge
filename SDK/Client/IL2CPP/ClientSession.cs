@@ -35,7 +35,7 @@ internal sealed class ClientSession : IDisposable
             config.SaveOnConfigSet = false;
             enabled = config.Bind("General", "Enabled", true, "启用 CharacterBridge 客户端。");
             preview = config.Bind("诊断", "总览绑定", false,
-                "P4 实验功能。仅在角色总览中预览已验证的完整套装。");
+                "P4 实验功能。启用菜单相机中的单件、头像、混搭和完整套装预览。");
             rendering = new PortraitConfiguration(config);
             capture = config.Bind("诊断", "空载采样", false,
                 "开启后预热 120 帧，记录 600 帧的 LateUpdate 间隔。关闭再开启可重新采样。");

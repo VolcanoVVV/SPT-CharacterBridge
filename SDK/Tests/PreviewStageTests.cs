@@ -1,0 +1,169 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UnityEngine;
+using CharacterBridge;
+using Object = UnityEngine.Object;
+
+internal static class PreviewStageTests {
+    static void Require(bool ok, string message) {
+        if (!ok) throw new InvalidDataException(message);
+    }
+
+    internal static void Run(Profile p, AssetBundle pack, RigAssets assets, Shader shader, List<SkinnedMeshRenderer> parts) {
+        var head = parts.Single(x => x.sharedMesh.name == p.id + "_head");
+        var camera = new GameObject("OneShot").AddComponent<Camera>();
+        var target = RenderTexture.GetTemporary(384, 384, 24, RenderTextureFormat.ARGB32);
+        var original = RenderTexture.active;
+        var image = new Texture2D(384, 384, TextureFormat.RGBA32, false);
+        var baked = new Mesh();
+        var oldLayers = parts.Select(s => s.gameObject.layer).ToArray();
+        var oldBounds = parts.Select(s => s.localBounds).ToArray();
+        var materials = parts.Select(s => s.sharedMaterials).ToArray();
+        var errors = new List<string>();
+        bool allow = false;
+        using var resources = new PortraitResources(part => AssetBundle.LoadFromFile(
+            Path.GetFullPath("../Build/ClientResources/characterbridge-" + part.ToLowerInvariant() + ".bundle")));
+        try {
+            resources.LoadEyes(errors.Add);
+            resources.Activate();
+            var style = new PortraitStyle();
+            style.Apply(resources.Contour, 1);
+            using var stage = new PreviewStage(p, pack, assets, assets.Avatar.sharedMaterials, shader, 0,
+                new EyeSettings(), new GazeSettings(), _ => allow, null, message => {
+                    if (!message.StartsWith("Portrait ") && !message.StartsWith("Preview rig ")) errors.Add(message);
+                    Debug.Log(message);
+                });
+            style.Apply(stage.Effect);
+            camera.enabled = false;
+            camera.allowMSAA = camera.allowHDR = false;
+            camera.targetTexture = target;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = new Color(.09f, .12f, .15f);
+            camera.orthographic = true;
+            camera.renderingPath = RenderingPath.DeferredShading;
+            foreach (var part in parts) {
+                part.gameObject.layer = part == head ? 22 : 23;
+                part.localBounds = new Bounds(Vector3.zero, Vector3.one * 8);
+            }
+            camera.cullingMask = 1 << 22;
+            head.BakeMesh(baked);
+            baked.RecalculateBounds();
+            var focus = head.transform.TransformPoint(baked.bounds.center);
+            float extent = baked.bounds.extents.magnitude;
+            Require(extent > .01f && extent < 5f, "Invalid head bounds " + extent);
+            camera.transform.position = focus + Vector3.forward * 4;
+            camera.transform.rotation = Quaternion.LookRotation(Vector3.back);
+            camera.orthographicSize = extent;
+            Color32[] Read(string name) {
+                camera.Render();
+                RenderTexture.active = target;
+                image.ReadPixels(new Rect(0, 0, 384, 384), 0, 0, false);
+                image.Apply(false);
+                if (name != null) File.WriteAllBytes("../" + p.id + "-" + name + ".png", image.EncodeToPNG());
+                return image.GetPixels32();
+            }
+            var originalFrame = Read("HeadHost");
+            int count = 0;
+            void Before(Camera cam) {
+                if (cam == camera && stage.Prepare(cam)) count++;
+            }
+            void After(Camera cam) { if (cam == camera) stage.After(cam); }
+            Camera.onPreCull += Before;
+            Camera.onPostRender += After;
+            try {
+                stage.Observe(head);
+                var portrait = Read("HeadPortrait");
+                int changed = portrait.Zip(originalFrame, (a,b) => Math.Abs(a.r-b.r)+Math.Abs(a.g-b.g)+Math.Abs(a.b-b.b)).Count(x => x > 15);
+                Require(count == 1 && stage.Effect.LastHosts == 1 && stage.Actors == 0 && changed > 200,
+                    $"Missing one-shot head {p.id} count={count} hosts={stage.Effect.LastHosts} pixels={changed} status={stage.Effect.Status} errors={string.Join(",",errors)}");
+                Require(!portrait.Any(c => c.r > 245 && c.b > 245 && c.g < 8), "Head shader error");
+                var alternate = new GameObject("Thumbnail").AddComponent<Camera>();
+                var small = RenderTexture.GetTemporary(128, 128, 24, RenderTextureFormat.ARGB32);
+                try {
+                    alternate.CopyFrom(camera);
+                    alternate.enabled = false;
+                    alternate.targetTexture = small;
+                    alternate.transform.SetPositionAndRotation(camera.transform.position, camera.transform.rotation);
+                    Require(stage.Prepare(alternate), "Missing second preview");
+                    alternate.Render();
+                    stage.After(alternate);
+                    Require(stage.Effect.HasView(camera) && stage.Effect.HasView(alternate) &&
+                            stage.Effect.ReadWork(alternate, out _, out var area) && area == 128 * 128,
+                            "Cameras did not keep independent targets");
+                    alternate.cullingMask = 0;
+                    Require(!stage.Prepare(alternate) && stage.Effect.HasView(camera) &&
+                            alternate.commandBufferCount == 0, "Thumbnail cleanup detached the primary view");
+                } finally {
+                    stage.Effect.Detach(alternate);
+                    alternate.targetTexture = null;
+                    Object.DestroyImmediate(alternate.gameObject);
+                    RenderTexture.ReleaseTemporary(small);
+                }
+                camera.cullingMask = 0;
+                camera.Render();
+                Require(count == 1 && !stage.Effect.HasView(camera), "Layer leak");
+                camera.cullingMask = 1 << 22;
+                head.forceRenderingOff = true;
+                camera.Render();
+                Require(count == 1 && !stage.Effect.HasView(camera), "Hidden head leaked");
+                head.forceRenderingOff = false;
+                head.gameObject.SetActive(false);
+                camera.Render();
+                Require(stage.Hosts == 0 && !stage.Effect.HasView(camera), "Pooled icon still tracked");
+                head.gameObject.SetActive(true);
+                camera.Render();
+                Require(count == 2 && stage.Effect.LastHosts == 1, "Missed reactivated icon");
+                var mesh = head.sharedMesh;
+                head.sharedMesh = baked;
+                camera.Render();
+                Require(count == 2 && stage.Hosts == 0, "A pooled vanilla mesh inherited the old role");
+                head.sharedMesh = mesh;
+                foreach (var part in parts) {
+                    part.gameObject.layer = 22;
+                    stage.Observe(part);
+                }
+                camera.transform.position = parts[0].rootBone.position + Vector3.forward * 4;
+                camera.orthographicSize = 1.65f;
+                stage.Tick(1f / 60);
+                var hosts = Read("AccountPortrait");
+                Require(stage.Effect.LastHosts == 3 && stage.Actors == 0 && hosts.Any(x => !x.Equals(hosts[0])),
+                    "Incomplete account preview " + stage.Effect.LastHosts);
+                allow = true;
+                stage.Observe(head, true);
+                stage.Tick(1f / 60);
+                camera.Render();
+                Require(stage.Actors == 1 && stage.Effect.LastHosts == 0 && stage.Effect.LastDraws == 1,
+                    "Double draw or missing full preview " + string.Join(",", errors));
+                Require(parts.All(s => s.forceRenderingOff), "Host not suppressed");
+                stage.Restore();
+                parts[1].enabled = false;
+                stage.Tick(1f / 60);
+                camera.Render();
+                Require(stage.Actors == 0 && stage.Effect.LastHosts == 2 && parts.All(s => !s.forceRenderingOff), "Failed mixed outfit fallback");
+                parts[1].enabled = true;
+                Require(errors.Count == 0, "Stage errors " + string.Join(",", errors));
+                Debug.Log($"PREVIEW SURFACES PASS {p.id} firstFrame={changed} account=3 rig=1 mixed=2");
+            } finally {
+                Camera.onPreCull -= Before;
+                Camera.onPostRender -= After;
+            }
+            stage.Dispose();
+            Require(camera.commandBufferCount == 0, "Leaked preview buffers");
+            for (int i = 0; i < parts.Count; ++i)
+                Require(parts[i].sharedMaterials.SequenceEqual(materials[i]), "Changed host materials");
+        } finally {
+            for (int i = 0; i < parts.Count; ++i) {
+                parts[i].gameObject.layer = oldLayers[i];
+                parts[i].localBounds = oldBounds[i];
+            }
+            RenderTexture.active = original;
+            camera.targetTexture = null;
+            RenderTexture.ReleaseTemporary(target);
+            Object.DestroyImmediate(camera.gameObject);
+            Object.DestroyImmediate(image);
+            Object.DestroyImmediate(baked);
+        }
+    }
+}
