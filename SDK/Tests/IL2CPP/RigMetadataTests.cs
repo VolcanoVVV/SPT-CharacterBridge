@@ -18,6 +18,49 @@ static class RigMetadataTests
 
     internal static void Run()
     {
+        var tracks = new Dictionary<string, ClipData> { ["idle"] = new ClipData() };
+        void Travel(float norm, float distance)
+        {
+            using var stream = new MemoryStream();
+            using var data = new BinaryWriter(stream);
+            data.Write(0x31424354u); data.Write((byte)1);
+            data.Write("test"); data.Write(.5f); data.Write(2);
+            data.Write((byte)1); data.Write((byte)0); data.Write("root");
+            for (int i = 0; i < 2; ++i)
+            {
+                data.Write(0f); data.Write(0f); data.Write(0f); data.Write(norm);
+            }
+            for (int i = 0; i < 2; ++i)
+            {
+                data.Write(distance); data.Write(0f); data.Write(0f);
+            }
+            var result = new Dictionary<string, ClipData>();
+            ClipData.Decode(stream.ToArray(), result, true);
+            Check(result["test"].rotations[0][1].w == norm && result["test"].travel[1].x == distance,
+                "rotation and travel fields");
+        }
+        Travel(-1, .5f);
+        Reject(() => Travel(0, 0));
+        Reject(() => Travel(float.NaN, 0));
+        Reject(() => Travel(1, .501f));
+        Reject(() => Travel(1, float.NaN));
+        OverviewMotion.Validate(null, tracks);
+        OverviewMotion.Validate(new ClipRule { clip = "idle" }, tracks);
+        Reject(() => OverviewMotion.Validate(new ClipRule { clip = "missing" }, tracks));
+        Reject(() => OverviewMotion.Validate(new ClipRule { clip = "idle", minDelay = 12, maxDelay = 1 }, tracks));
+        Reject(() => OverviewMotion.Validate(new ClipRule { clip = "idle", maxDelay = float.NaN }, tracks));
+        foreach (float badWeight in new[] { float.NegativeInfinity, float.PositiveInfinity, float.NaN })
+        {
+            using var stream = new MemoryStream();
+            using var data = new BinaryWriter(stream);
+            data.Write(0x31424354u);
+            data.Write((byte)1);
+            data.Write("bad"); data.Write(.25f); data.Write(2);
+            data.Write((byte)0); data.Write((byte)1);
+            data.Write("blink"); data.Write(0f); data.Write(badWeight);
+            Reject(() => ClipData.Decode(stream.ToArray(), tracks, false));
+            Check(tracks.Count == 1, "invalid facial clip exposed");
+        }
         const string settings = "assets/settings.json";
         var plain = new RigAddresses([settings, RigAddresses.Portrait, "other/cbperformance.json", "assets/cbperformance.json.meta"]);
         var pmx = new RigAddresses([settings, RigAddresses.Portrait, "Assets/CBPerformance.json"]);
@@ -108,6 +151,11 @@ static class RigMetadataTests
         string role = Load("CharacterProfile"), contract = Load("CharacterBridge"), hands = Load("HandProfile");
         Profile Read(string cache, int vertices) => RigMetadata.Read(id.ToLowerInvariant(), role, contract, cache, vertices);
         var p = Read(hands, count);
+        var tracks = new Dictionary<string, ClipData>(StringComparer.Ordinal);
+        ClipData.Decode(File.ReadAllBytes(Path.Combine(output, "Tracks.bytes")), tracks, false);
+        OverviewMotion.Validate(p.outfit.blink, tracks);
+        OverviewMotion.Validate(p.outfit.ambient, tracks);
+        Console.WriteLine($"PASS {id} overview clips={tracks.Count} skirtRoots={p.outfit.skirtRoots?.Length ?? 0}");
         Check(p.outfit != null && p.art != null && p.secondary != null && p.joints.Length == 52, "full pilot rig metadata");
         p.art.Validate();
         var settings = File.ReadAllText(Path.Combine(workspace, "Unity", RoleSettings.PathFor(id)));

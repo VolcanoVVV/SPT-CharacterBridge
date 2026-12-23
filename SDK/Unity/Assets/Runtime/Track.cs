@@ -78,22 +78,28 @@ public sealed class ClipData {
     for(int i=0;i<nb;i++){
      data.bone[i]=rd.ReadString();var q=data.rotations[i]=new Quaternion[data.frames];
      for(int j=0;j<q.Length;j++){
-      var rot=new Quaternion(rd.ReadSingle(),rd.ReadSingle(),rd.ReadSingle(),rd.ReadSingle());
-      if(!(Mathf.Abs(Quaternion.Dot(rot,rot)-1)<.05f))throw new InvalidDataException("Invalid rotation");
-      q[j]=rot;
+      // Decode plain fields without invoking Unity's native constructors or
+      // static math methods for every key. The same reader runs off-player.
+      float x=rd.ReadSingle(),y=rd.ReadSingle(),z=rd.ReadSingle(),w=rd.ReadSingle();
+      if(!(Math.Abs(x*x+y*y+z*z+w*w-1)<.05f))throw new InvalidDataException("Invalid rotation");
+      q[j]=new Quaternion{x=x,y=y,z=z,w=w};
      }
     }
     for(int i=0;i<ns;i++){
      data.shape[i]=rd.ReadString();var v=data.weights[i]=new float[data.frames];
-     for(int j=0;j<v.Length;j++)v[j]=rd.ReadSingle();
+     for(int j=0;j<v.Length;j++){
+      float weight=rd.ReadSingle();
+      if(float.IsNaN(weight)||float.IsInfinity(weight))throw new InvalidDataException("Invalid shape weight");
+      v[j]=weight;
+     }
     }
     if(allowTravel&&total==1&&rd.BaseStream.Position<rd.BaseStream.Length){
      if(rd.BaseStream.Length-rd.BaseStream.Position!=data.frames*12L)throw new InvalidDataException("Travel samples");
      data.travel=new Vector3[data.frames];
      for(int j=0;j<data.frames;j++){
-      var v=new Vector3(rd.ReadSingle(),rd.ReadSingle(),rd.ReadSingle());
-      if(!(v.sqrMagnitude<=.25f))throw new InvalidDataException("Visual travel range");
-      data.travel[j]=v;
+      float x=rd.ReadSingle(),y=rd.ReadSingle(),z=rd.ReadSingle();
+      if(!(x*x+y*y+z*z<=.25f))throw new InvalidDataException("Visual travel range");
+      data.travel[j]=new Vector3{x=x,y=y,z=z};
      }
     }
     result.Add(data.name,data);

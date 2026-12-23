@@ -175,6 +175,11 @@ static class Tests
         resolver.AddSearchDirectory(core);
         var path = typeof(BridgePlugin).Assembly.Location;
         using var dll = AssemblyDefinition.ReadAssembly(path, new ReaderParameters { AssemblyResolver = resolver });
+        var solver = dll.MainModule.GetType("CharacterBridge.Soft.EZSoftBone");
+        Check(solver?.BaseType?.FullName == "System.Object" &&
+              dll.MainModule.GetType("CharacterBridge.Presentation") != null &&
+              dll.MainModule.GetType("CharacterBridge.Soft.EZSoftBoneMaterial") == null,
+              "managed overview presentation boundary");
         var plugins = dll.MainModule.Types
             .Where(t => t.BaseType?.FullName == typeof(BasePlugin).FullName)
             .Select(t => BaseChainloader<BasePlugin>.ToPluginInfo(t, path)).ToArray();

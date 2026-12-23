@@ -3,6 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using CharacterBridge.Soft;
+#if CB_MANAGED_CLOTH
+using ClothMaterial=CharacterBridge.Soft.EZSoftBone.Fabric;
+#else
+using ClothMaterial=CharacterBridge.Soft.EZSoftBoneMaterial;
+#endif
 namespace CharacterBridge {
 public sealed class Presentation : IDisposable {
  readonly Rig rig;
@@ -21,11 +26,14 @@ public sealed class Presentation : IDisposable {
  IPropRenderer propView;
  PlayerTrack dance;
  readonly Transform motionRoot;
- readonly ActionGrounding grounding;
+ ActionGrounding grounding;
+ // Overview actors never plant feet or bind action clips. Defer shoe mesh
+ // sampling and the native vertex/weight copies until either is requested.
+ ActionGrounding Grounding=>grounding??=new ActionGrounding(rig.Model.transform,rig.Skin,rig.P);
  int playing;
  readonly Zone[] zones;
  readonly EZSoftBone skirt;
- readonly EZSoftBoneMaterial fabric;
+ readonly ClothMaterial fabric;
  readonly Transform[] legs;
  readonly Outfit def;
  Vector3 last;
@@ -37,7 +45,7 @@ public sealed class Presentation : IDisposable {
  public bool BodyAction=>dance!=null&&dance.DrivesBody;
  public bool Supports(int id)=>actions.ContainsKey(id);
  public float Duration=>actions.TryGetValue(1,out var first)?first.length:0;
- public bool ClothReady=>skirt;
+ public bool ClothReady=>skirt!=null;
  sealed class Timed {
   readonly PlayerTrack clip;
   public bool DrivesFace=>clip.DrivesFace;
@@ -131,7 +139,6 @@ public sealed class Presentation : IDisposable {
   rig=r;def=r.P.outfit;
   var map=r.Skin.bones.ToDictionary(b=>b.name);
   motionRoot=map[r.P.root];
-  grounding=new ActionGrounding(r.Model.transform,r.Skin,r.P);
   var rng=new System.Random(seed);
   Timed Rule(ClipRule c)=>c==null||string.IsNullOrEmpty(c.clip)?null:new Timed(c,new PlayerTrack(clips[c.clip],map,r.Skin),rng);
   eyes=Rule(def.blink);idle=Rule(def.ambient);
@@ -151,11 +158,16 @@ public sealed class Presentation : IDisposable {
   if(def.skirtRoots!=null&&def.skirtRoots.Length>2){
    legs=def.contactPairs.Select(n=>map[n]).ToArray();
    var roots=def.skirtRoots.Select(n=>map[n]).ToArray();
+#if CB_MANAGED_CLOTH
+   skirt=new EZSoftBone();
+   fabric=new ClothMaterial();
+#else
    skirt=r.Model.AddComponent<EZSoftBone>();
+   fabric=ScriptableObject.CreateInstance<ClothMaterial>();
+#endif
    skirt.rootBones.AddRange(roots);
    skirt.siblingConstraints=EZSoftBone.UnificationMode.Unified;skirt.closedSiblings=true;
    skirt.siblingRotationConstraints=false;skirt.simulateSpace=null;
-   fabric=ScriptableObject.CreateInstance<EZSoftBoneMaterial>();
    fabric.damping=def.damping;fabric.stiffness=def.stiffness;fabric.slackness=def.slack;
    skirt.sharedMaterial=fabric;skirt.project=Contact;
    skirt.panelSize=r.P.art?.role?.hem?.panelSize??0;
@@ -166,7 +178,7 @@ public sealed class Presentation : IDisposable {
   if(map==null)map=rig.Skin.bones.ToDictionary(b=>b.name);
   foreach(var data in clips.Values){
    int id=data.emoteId>0?data.emoteId:(data.name==def.action?def.actionId:0);
-   if(id>0)actions[id]=new PlayerTrack(data,map,rig.Skin,grounding);
+   if(id>0)actions[id]=new PlayerTrack(data,map,rig.Skin,Grounding);
   }
  }
  Vector3 Contact(Vector3 p,float _){
@@ -180,7 +192,7 @@ public sealed class Presentation : IDisposable {
  }
  public void Animate(float dt,bool blink,bool ambient,int id,float elapsed,float? heading=null,float actorYaw=0){
   detail.Clear();micro?.Clear();
-  grounding.BeginPose();
+  grounding?.BeginPose();
   if(id>0&&elapsed>=0&&actions.TryGetValue(id,out var selected)){
    if(dance!=selected)dance?.ClearFace();
    playing=id;dance=selected;facing=heading;
@@ -211,10 +223,10 @@ public sealed class Presentation : IDisposable {
   detail.Apply(Face,FaceMix.manual);
  }
  public void PlantFeet(float dt,int mask,Transform actor,bool grounded){
-  grounding.Plant(dt,mask,actor,grounded);
+  Grounding.Plant(dt,mask,actor,grounded);
  }
  public void PlantFeet(float dt,int mask,Transform actor,bool grounded,bool sprint){
-  grounding.Plant(dt,mask,actor,grounded,sprint,rig.WalkWeight);
+  Grounding.Plant(dt,mask,actor,grounded,sprint,rig.WalkWeight);
  }
  public float GearDamping {get=>rig.GearDamping;set=>rig.GearDamping=Mathf.Clamp01(value);}
  public void Physics(float dt,float cloth,float soft,bool visible){
@@ -225,7 +237,7 @@ public sealed class Presentation : IDisposable {
   if(!visible&&suspended)return;
   suspended=!visible;
   foreach(var z in zones)z.Tick(dt,reset||suspended,soft*(1-GearDamping*z.chest));
-  if(!skirt)return;
+  if(skirt==null)return;
   if(reset||suspended||cloth<=0){skirt.RevertTransforms();skirt.SetRestState();accumulator=0;return;}
   accumulator=Mathf.Min(.0667f,accumulator+dt);
   if(accumulator<1f/60)return;
@@ -241,10 +253,14 @@ public sealed class Presentation : IDisposable {
   }
   micro?.Clear();
   dance?.ClearFace();
+#if CB_MANAGED_CLOTH
+  if(skirt!=null){skirt.project=null;if(rig.Model&&rig.Skin)skirt.RevertTransforms();}
+#else
   if(skirt){skirt.project=null;skirt.RevertTransforms();
    if(Application.isPlaying)UnityEngine.Object.Destroy(skirt);else UnityEngine.Object.DestroyImmediate(skirt);
   }
   if(fabric){if(Application.isPlaying)UnityEngine.Object.Destroy(fabric);else UnityEngine.Object.DestroyImmediate(fabric);}
+#endif
  }
 }
 }

@@ -126,6 +126,7 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
             ?? throw new IOException("Cannot request " + key);
         private AssetBundle bundle;
         private OverviewRig rig;
+        private OverviewMotion motion;
         private Exception failure;
         public bool IsDone => request.isDone;
 
@@ -143,7 +144,8 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
                 var profile = CharacterAsset.ReadDisplay(bundle, key, out var assets);
                 OverviewDemand.Validate(id, profile);
                 CharacterAsset.ResolveDisplay(profile, bundle, null, assets);
-                rig = new OverviewRig(body.transform, profile, assets.Prefab, runtime.skins, error => failure ??= error);
+                rig = new OverviewRig(body.transform, profile, assets.Prefab, runtime.skins, error => failure ??= error,
+                    candidate => motion = new OverviewMotion(candidate, bundle, assets, Environment.TickCount));
                 if (failure != null) throw new InvalidOperationException("Overview binding " + key, failure);
                 if (rig.Current == null)
                 {
@@ -161,6 +163,7 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
         {
             bool active = rig.Tick();
             if (failure != null) throw new InvalidOperationException("Overview update " + key, failure);
+            if (active) motion.Tick(Time.unscaledDeltaTime);
             return active;
         }
 
@@ -168,8 +171,13 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
         {
             try
             {
-                rig?.Dispose();
-                rig = null;
+                try { motion?.Dispose(); }
+                finally
+                {
+                    motion = null;
+                    rig?.Dispose();
+                    rig = null;
+                }
             }
             finally
             {

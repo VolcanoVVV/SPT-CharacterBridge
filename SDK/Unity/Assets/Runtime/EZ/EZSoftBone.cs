@@ -11,7 +11,13 @@ namespace CharacterBridge.Soft
 {
     public delegate Vector3 CustomForce(float normalizedLength);
 
+#if CB_MANAGED_CLOTH
+    // CharacterBridge steps this solver explicitly. The player needs no
+    // injected MonoBehaviour, ScriptableObject or native AnimationCurve.
+    internal sealed class EZSoftBone
+#else
     public class EZSoftBone : MonoBehaviour
+#endif
     {
         public static readonly float DeltaTime_Min = 1e-6f;
 
@@ -53,10 +59,12 @@ namespace CharacterBridge.Soft
             public float treeLength;
             public float normalizedLength;
 
-            public float radius;
+            public float radius = 0;
             public float damping;
             public float stiffness;
+#if !CB_MANAGED_CLOTH
             public float resistance;
+#endif
             public float slackness;
 
             public Vector3 speed;
@@ -117,6 +125,16 @@ namespace CharacterBridge.Soft
                 rightPosition = transform.InverseTransformPoint(right.worldPosition);
             }
 
+#if CB_MANAGED_CLOTH
+            // The authored default curves are EaseInOut(.5,1), constant 1,
+            // and Linear(1,.8). Only stiffness changes after initialization.
+            public void Configure(Fabric fabric)
+            {
+                damping = Mathf.Clamp01(fabric.damping) * Mathf.SmoothStep(.5f, 1, normalizedLength);
+                slackness = Mathf.Clamp01(fabric.slackness) * Mathf.Lerp(1, .8f, normalizedLength);
+                foreach (var child in childBones) child.Configure(fabric);
+            }
+#else
             public void Inflate(float baseRadius, AnimationCurve radiusCurve)
             {
                 radius = radiusCurve.Evaluate(normalizedLength) * baseRadius;
@@ -137,6 +155,7 @@ namespace CharacterBridge.Soft
                     childBones[i].Inflate(baseRadius, radiusCurve, material);
                 }
             }
+#endif
 
             public void RevertTransforms(int startDepth)
             {
@@ -221,6 +240,21 @@ namespace CharacterBridge.Soft
             }
         }
 
+#if CB_MANAGED_CLOTH
+        internal sealed class Fabric
+        {
+            public float damping, stiffness, slackness;
+        }
+        public readonly List<Transform> rootBones = new List<Transform>();
+        readonly List<Transform> endBones = new List<Transform>();
+        public Fabric sharedMaterial;
+        public UnificationMode siblingConstraints;
+        public bool closedSiblings, siblingRotationConstraints;
+        public Transform simulateSpace;
+        const int startDepth = 0;
+        const float sleepThreshold = .005f;
+        readonly UnificationMode lengthUnification = UnificationMode.None;
+#else
         [SerializeField]
         private List<Transform> m_RootBones = new List<Transform>();
         public List<Transform> rootBones { get { return m_RootBones; } }
@@ -355,13 +389,14 @@ namespace CharacterBridge.Soft
         public Vector3 globalForce { get; private set; }
 
         public CustomForce customForce;
+#endif
 
         private List<Bone> m_Structures = new List<Bone>();
 
         // CharacterBridge owns frame order, rest resets and actor-local contacts.
         public System.Func<Vector3,float,Vector3> project;
         public void Simulate(float dt) { UpdateStructures(dt); UpdateTransforms(); }
-#if UNITY_EDITOR
+#if UNITY_EDITOR && !CB_MANAGED_CLOTH
         private void OnValidate()
         {
             m_StartDepth = Mathf.Max(0, m_StartDepth);
@@ -426,7 +461,11 @@ namespace CharacterBridge.Soft
             CreateBones();
             SetSiblings();
             SetTreeLength();
+#if CB_MANAGED_CLOTH
+            foreach (var root in m_Structures) root.Configure(sharedMaterial);
+#else
             RefreshRadius();
+#endif
         }
         public void SetRestState()
         {
@@ -534,6 +573,7 @@ namespace CharacterBridge.Soft
                 }
             }
         }
+#if !CB_MANAGED_CLOTH
         public void RefreshRadius()
         {
             globalRadius = transform.lossyScale.Abs().Max() * radius;
@@ -542,11 +582,13 @@ namespace CharacterBridge.Soft
                 m_Structures[i].Inflate(globalRadius, radiusCurve);
             }
         }
+#endif
 
         private void UpdateStructures(float deltaTime)
         {
             if (deltaTime <= DeltaTime_Min) return;
 
+#if !CB_MANAGED_CLOTH
             // radius
             globalRadius = transform.lossyScale.Abs().Max() * radius;
 
@@ -567,6 +609,7 @@ namespace CharacterBridge.Soft
                 float attenuation = Mathf.Acos(dot) / Mathf.PI;
                 globalForce *= attenuation;
             }
+#endif
 
                 for (int j = 0; j < m_Structures.Count; j++)
                 {
@@ -580,6 +623,11 @@ namespace CharacterBridge.Soft
                 Vector3 oldWorldPosition, newWorldPosition, expectedPosition;
                 oldWorldPosition = newWorldPosition = bone.worldPosition;
 
+#if CB_MANAGED_CLOTH
+                // Presentation uses zero external force, world space and
+                // its own actor-local contact projection.
+                bone.stiffness = sharedMaterial.stiffness;
+#else
                 // Resistance (force resistance)
                 Vector3 force = globalForce;
                 if (forceModule != null && forceModule.isActiveAndEnabled)
@@ -594,6 +642,7 @@ namespace CharacterBridge.Soft
                 force.y *= transform.localScale.y;
                 force.z *= transform.localScale.z;
                 bone.speed += force * (1 - bone.resistance);
+#endif
 
                 // Damping (inertia attenuation)
                 bone.speed *= 1 - bone.damping;
