@@ -215,7 +215,8 @@ static class Tests
         {
             "Binding.GetBlendShapeFrameVertices", "LidMap.GetBlendShapeFrameVertices", "Cuff.AddBlendShapeFrame",
             "ActionGrounding.RaycastNonAlloc", "View.SetVectorArray", "PmxPlayer.set_uv",
-            "Binding.set_bindposes", "LowerPose.set_bindposes", "ArmSkin.set_vertices"
+            "Binding.set_bindposes", "LowerPose.set_bindposes", "ArmSkin.set_vertices",
+            "PlaneBuffer.CalculateFrustumPlanes", "PlaneBuffer.TestPlanesAABB"
         };
         var seen = new HashSet<string>();
         foreach (var type in module.GetTypes())
@@ -229,6 +230,9 @@ static class Tests
                   !(target.DeclaringType.FullName == "UnityEngine.Material" && target.Name == "HasVector"),
                 "unsupported shader introspection in " + method.FullName);
             var key = type.Name + "." + target.Name;
+            if (type.Name == "PlaneBuffer" && target.DeclaringType.FullName == "UnityEngine.GeometryUtility")
+                Check(target.Parameters.Any(p => p.ParameterType.FullName.Contains("Il2CppStructArray`1<UnityEngine.Plane>")),
+                    "missing native frustum buffer at " + key);
             // The target Unity 6 getter calls AsSpan even on omitted channels.
             // Check all reads, including any new ones outside the original two callers.
             bool frame = target.DeclaringType.FullName == "UnityEngine.Mesh" &&

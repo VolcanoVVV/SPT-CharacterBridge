@@ -1,6 +1,31 @@
 using UnityEngine;
 using UnityEngine.Rendering;
 namespace CharacterBridge {
+ // Interop generates wrappers even for engine calls stripped from the player.
+ // Resolve optional capabilities once, never by throwing from a camera callback.
+ internal static class PortraitPlatform {
+#if CB_IL2CPP
+  static bool Has(string method)=>Il2CppInterop.Runtime.IL2CPP.il2cpp_resolve_icall("UnityEngine."+method)!=System.IntPtr.Zero;
+  internal static readonly bool Scaled=Has("Camera::get_scaledPixelWidth_Injected")&&Has("Camera::get_scaledPixelHeight_Injected");
+  internal static readonly bool Stereo=Has("Camera::get_stereoEnabled_Injected");
+  internal static readonly bool CameraAA=Has("Camera::get_allowMSAA_Injected");
+  internal static readonly bool BufferCount=Has("Camera::get_commandBufferCount_Injected");
+  internal static readonly bool Submesh=Has("Mesh::GetSubMesh_Injected");
+  internal static readonly bool Motion=Has("SkinnedMeshRenderer::get_skinnedMotionVectors_Injected")&&Has("SkinnedMeshRenderer::set_skinnedMotionVectors_Injected");
+  internal static readonly bool CheckSamples=Has("SystemInfo::GetRenderTextureSupportedMSAASampleCount_Injected");
+  internal static readonly bool BlendFormats=Has("SystemInfo::SupportsBlendingOnRenderTextureFormatNative");
+  internal static readonly bool Hdr=Has("Experimental.Rendering.GraphicsFormatUtility::IsHDRFormat");
+#else
+  internal static readonly bool Scaled=true,Stereo=true,CameraAA=true,BufferCount=true,Submesh=true,Motion=true,CheckSamples=true,BlendFormats=true,Hdr=true;
+#endif
+  internal static int Samples(RenderTexture target){
+#if CB_IL2CPP
+   return target.descriptor.msaaSamples;
+#else
+   return target.antiAliasing;
+#endif
+  }
+ }
  // Pure Unity input boundary. External sizes describe a caller-owned resolve.
  internal readonly struct PortraitInput {
   public readonly int width,height,samples,mask;
@@ -10,15 +35,15 @@ namespace CharacterBridge {
   public Rect Full=>new Rect(0,0,width,height);
   public PortraitInput(Camera cam,int w,int h,bool crop){
    external=w>0&&h>0;
-   width=external?w:cam.scaledPixelWidth;
-   height=external?h:cam.scaledPixelHeight;
+   width=external?w:PortraitPlatform.Scaled?cam.scaledPixelWidth:cam.pixelWidth;
+   height=external?h:PortraitPlatform.Scaled?cam.scaledPixelHeight:cam.pixelHeight;
    mask=cam.cullingMask;
    samples=external?1:Samples(cam);
    var rect=cam.rect;
    bool full=rect==new Rect(0,0,1,1);
    bool corner=external&&rect.x==0f&&rect.y==0f&&rect.width>0f&&rect.width<1f&&Mathf.Approximately(rect.width,rect.height);
    bool supported=cam.cameraType==CameraType.Game||(cam.cameraType==CameraType.Preview&&cam.targetTexture);
-   valid=supported&&!cam.stereoEnabled&&(full||corner)&&width>0&&height>0;
+   valid=supported&&(!PortraitPlatform.Stereo||!cam.stereoEnabled)&&(full||corner)&&width>0&&height>0;
    local=valid&&crop&&!external&&full&&samples==1&&!cam.orthographic&&
     SystemInfo.graphicsDeviceType==GraphicsDeviceType.Direct3D11&&
     cam.pixelWidth==width&&cam.pixelHeight==height&&!cam.allowDynamicResolution;
@@ -53,8 +78,8 @@ namespace CharacterBridge {
   var path=cam.actualRenderingPath;
   if(path==RenderingPath.DeferredShading)return 1;
   var output=cam.targetTexture;
-  if(output && (!cam.allowHDR || UnityEngine.Experimental.Rendering.GraphicsFormatUtility.IsHDRFormat(output.graphicsFormat)))return output.antiAliasing;
-  return cam.allowMSAA&&path==RenderingPath.Forward?Mathf.Max(1,QualitySettings.antiAliasing):1;
+  if(output && (!cam.allowHDR || !PortraitPlatform.Hdr || UnityEngine.Experimental.Rendering.GraphicsFormatUtility.IsHDRFormat(output.graphicsFormat)))return PortraitPlatform.Samples(output);
+  return PortraitPlatform.CameraAA&&cam.allowMSAA&&path==RenderingPath.Forward?Mathf.Max(1,QualitySettings.antiAliasing):1;
  }
 
  }

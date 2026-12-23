@@ -257,17 +257,21 @@ internal sealed class MenuCheck : IDisposable
             if (live)
             {
                 using (var trial = new LiveOverview(body.gameObject, profile, assets.Prefab, paths, parts))
+                using (var portrait = new OverviewPortrait(trial.Current, shader, 0, log))
                 {
                     log($"P4 {profile.id} live bones={trial.Matched}/{paths.Length} hidden={trial.Hidden} layer={trial.Current.Skin.gameObject.layer}");
                     long start = Environment.TickCount64;
                     while (Environment.TickCount64 - start < 5000)
                     {
                         trial.Tick();
+                        portrait.Tick();
                         if (Environment.TickCount64 - start > 1000 && trial.VisibleFrames == 0)
                             throw new InvalidOperationException("No camera reported the preview visible");
                         yield return 0;
                     }
-                    log($"P4 {profile.id} live frames={trial.Frames} visible={trial.VisibleFrames} maxRootError={trial.MaxDrift:F7}m");
+                    portrait.Tick();
+                    log($"P4 {profile.id} live frames={trial.Frames} visible={trial.VisibleFrames} maxRootError={trial.MaxDrift:F7}m Portrait candidates={portrait.Candidates} prepared={portrait.Prepared} post={portrait.Completed} status={portrait.Status}");
+                    if (portrait.Completed < 2) throw new InvalidOperationException("Portrait did not reach post-render");
                     if (trial.VisibleFrames < 2) throw new InvalidOperationException("Insufficient visible frames");
                 }
                 log($"P4 {profile.id} live host restored");

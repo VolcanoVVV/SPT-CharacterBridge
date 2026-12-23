@@ -33,6 +33,7 @@ $inputs = @{
     'Tests/PreviewHeldTests.cs'='Unity/Assets/PreviewHeldTests.cs'
     'Client/IL2CPP/BodyBindings.cs'='Unity/Assets/BodyBindings.cs'
     'Client/IL2CPP/OverviewRig.cs'='Unity/Assets/OverviewRig.cs'
+    'Client/IL2CPP/OverviewPortrait.cs'='Unity/Assets/OverviewPortrait.cs'
     'Client/IL2CPP/OverviewMotion.cs'='Unity/Assets/OverviewMotion.cs'
     'Client/IL2CPP/HandBindings.cs'='Unity/Assets/HandBindings.cs'
     'Client/GearVisibility.cs'='Unity/Assets/GearVisibility.cs'
@@ -97,6 +98,7 @@ try {
                     "OVERVIEW PASS $id updates=120 bytes=0"
                     "OVERVIEW OWNERSHIP PASS $id"
                     "LIVE OVERVIEW PASS $id"
+                    "PORTRAIT OVERVIEW PASS $id"
                     foreach ($rate in 30,60,120) { "OVERVIEW MOTION PASS $id managed=$([bool]$ManagedCloth) hz=$rate " }
                     "HAND BINDINGS PASS $id updates=120 bytes=0"
                     "MATERIAL CHANNELS PASS $id controls="

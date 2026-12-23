@@ -11,34 +11,86 @@ internal static class LiveOverviewTests {
         if (!condition) throw new InvalidDataException(message);
     }
 
-    static int Draw(Rig rig) {
-        const int size = 256;
+    static int Draw(Rig rig, Shader shader) {
+        const int width = 512, height = 768;
+        var mesh = rig.Skin.sharedMesh;
+        var measured = Portrait.MeasureSlots(mesh);
+        Require(measured.Length == mesh.subMeshCount && measured.Any(b => b.size.sqrMagnitude > 0), "Missing submesh bounds");
+        for (int slot = 0; slot < measured.Length; ++slot) {
+            if (mesh.GetIndexCount(slot) == 0) continue;
+            var expected = mesh.GetSubMesh(slot).bounds;
+            Require((measured[slot].min - expected.min).magnitude < .001f &&
+                    (measured[slot].max - expected.max).magnitude < .001f, "Submesh bounds mismatch " + slot);
+        }
         var camera = new GameObject("Preview readback").AddComponent<Camera>();
-        var target = RenderTexture.GetTemporary(size, size, 24, RenderTextureFormat.ARGB32);
+        var target = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32);
         var old = RenderTexture.active;
-        var image = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        var image = new Texture2D(width, height, TextureFormat.RGBA32, false);
         try {
             camera.enabled = false;
             camera.renderingPath = RenderingPath.Forward;
             camera.clearFlags = CameraClearFlags.SolidColor;
-            camera.backgroundColor = Color.green;
+            camera.backgroundColor = new Color(.09f, .12f, .15f);
             camera.orthographic = true;
             camera.orthographicSize = 1.2f;
             camera.cullingMask = 1 << rig.Skin.gameObject.layer;
             camera.targetTexture = target;
             camera.transform.position = rig.RootTarget + Vector3.forward * 4;
             camera.transform.rotation = Quaternion.LookRotation(Vector3.back);
-            int Read() {
+            Color32[] Read(string label = null) {
                 camera.Render();
                 RenderTexture.active = target;
-                image.ReadPixels(new Rect(0, 0, size, size), 0, 0);
-                return image.GetPixels32().Count(c => c.g < 245 || c.r > 10 || c.b > 10);
+                image.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
+                image.Apply(false);
+                if (label != null) File.WriteAllBytes("../" + rig.P.id + "-" + label + ".png", image.EncodeToPNG());
+                return image.GetPixels32();
             }
             rig.Skin.forceRenderingOff = true;
-            Require(Read() == 0, "Other geometry in overview readback");
+            var blank = Read();
+            Require(blank.All(c => c.Equals(blank[0])), "Other geometry in overview readback");
             rig.Skin.forceRenderingOff = false;
-            int pixels = Read();
-            Require(pixels > 512 && pixels < size * size * 3 / 4, "Unexpected preview coverage " + pixels);
+            int original = camera.commandBufferCount;
+            var position = camera.transform.position;
+            var first = Read();
+            var toon = Read("Toon");
+            Require(first.SequenceEqual(toon), "Unstable comparison image");
+            int pixels = toon.Count(c => !c.Equals(blank[0]));
+            Require(pixels > 512 && pixels < width * height * 3 / 4, "Unexpected preview coverage " + pixels);
+            using (var portrait = new OverviewPortrait(rig, shader, 0, Debug.Log)) {
+                var painted = Read("Portrait");
+                portrait.Tick();
+                Require(portrait.Completed == 1 && portrait.Prepared == 1, "Missing camera callbacks " + portrait.Status);
+                int attached = camera.commandBufferCount;
+                Require(attached >= original + 2, "Missing capture or composite buffer");
+                int changed = 0, error = 0, brighter = 0;
+                for (int i = 0; i < painted.Length; ++i) {
+                    var a = toon[i];
+                    var b = painted[i];
+                    if (b.r > 245 && b.b > 245 && b.g < 8) error++;
+                    if (a.Equals(blank[0])) continue;
+                    if (Math.Abs(a.r-b.r)+Math.Abs(a.g-b.g)+Math.Abs(a.b-b.b)>12) changed++;
+                    if (b.r + 2*b.g + b.b > a.r + 2*a.g + a.b + 32) brighter++;
+                }
+                Require(changed > pixels / 4 && brighter > pixels / 10 && error < 50,
+                    $"Missing Portrait shading or shader error changed={changed} brighter={brighter} errors={error}");
+                camera.Render();
+                portrait.Tick();
+                Require(camera.commandBufferCount == attached && portrait.Completed == 2, "Duplicate or missing buffer");
+                camera.transform.position += Vector3.right * 8;
+                var outside = Read();
+                portrait.Tick();
+                Require(camera.commandBufferCount == original && outside.SequenceEqual(blank), "Stale offscreen composite");
+                camera.transform.position = position;
+                camera.Render();
+                portrait.Tick();
+                Require(portrait.Completed == 3 && camera.commandBufferCount == attached, "Failed to reacquire camera");
+                Debug.Log($"PORTRAIT OVERVIEW {rig.P.id} changed={changed}/{pixels} brighter={brighter} buffers={attached-original}");
+            }
+            Require(camera.commandBufferCount == original, "Leaked command buffers " + camera.commandBufferCount);
+            var restored = Read("Restored");
+            int residual = toon.Zip(restored, (a,b) => !a.Equals(b)).Count(d => d);
+            Require(residual == 0, "Original camera pixels changed " + residual);
+            Debug.Log($"PORTRAIT OVERVIEW PASS {rig.P.id} residual={residual}");
             return pixels;
         } finally {
             rig.Skin.forceRenderingOff = false;
@@ -50,7 +102,7 @@ internal static class LiveOverviewTests {
         }
     }
 
-    internal static void Run(Profile p, GameObject prefab, string[] paths, Mesh[] parts) {
+    internal static void Run(Profile p, GameObject prefab, string[] paths, Mesh[] parts, Shader shader) {
         var actor = new GameObject("Live actor fixture");
         try {
             var bones = ProbeSkeleton.Create(actor, paths, parts[0]);
@@ -79,7 +131,7 @@ internal static class LiveOverviewTests {
                 var rig = trial.Current;
                 Require(rig.Anchor == bones[0] && rig.Skin.gameObject.layer == actor.layer, "Wrong anchor or layer");
                 trial.Tick();
-                pixels = Draw(rig);
+                pixels = Draw(rig, shader);
                 Vector3 initial = rig.Model.transform.position;
                 Vector3 before = bones[0].position;
                 Quaternion rotation = bones[0].rotation;

@@ -127,6 +127,7 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
         private AssetBundle bundle;
         private OverviewRig rig;
         private OverviewMotion motion;
+        private OverviewPortrait portrait;
         private Exception failure;
         public bool IsDone => request.isDone;
 
@@ -143,7 +144,7 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
                 if (id == null || CharacterAsset.Key(id) != key) return false;
                 var profile = CharacterAsset.ReadDisplay(bundle, key, out var assets);
                 OverviewDemand.Validate(id, profile);
-                CharacterAsset.ResolveDisplay(profile, bundle, null, assets);
+                var shader = CharacterAsset.ResolveDisplay(profile, bundle, null, assets);
                 rig = new OverviewRig(body.transform, profile, assets.Prefab, runtime.skins, error => failure ??= error,
                     candidate => motion = new OverviewMotion(candidate, bundle, assets, Environment.TickCount));
                 if (failure != null) throw new InvalidOperationException("Overview binding " + key, failure);
@@ -152,6 +153,7 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
                     runtime.demand.Incomplete(Environment.TickCount64);
                     return false;
                 }
+                portrait = new OverviewPortrait(rig.Current, shader, file.Crc, runtime.Report);
                 runtime.demand.Clear();
                 runtime.Report("Bound overview " + key);
                 return true;
@@ -163,7 +165,11 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
         {
             bool active = rig.Tick();
             if (failure != null) throw new InvalidOperationException("Overview update " + key, failure);
-            if (active) motion.Tick(Time.unscaledDeltaTime);
+            if (active)
+            {
+                motion.Tick(Time.unscaledDeltaTime);
+                portrait.Tick();
+            }
             return active;
         }
 
@@ -171,12 +177,17 @@ internal sealed class OverviewRuntime(RoleDiscovery discovery, Action<string> lo
         {
             try
             {
-                try { motion?.Dispose(); }
+                try { portrait?.Dispose(); }
                 finally
                 {
-                    motion = null;
-                    rig?.Dispose();
-                    rig = null;
+                    portrait = null;
+                    try { motion?.Dispose(); }
+                    finally
+                    {
+                        motion = null;
+                        rig?.Dispose();
+                        rig = null;
+                    }
                 }
             }
             finally

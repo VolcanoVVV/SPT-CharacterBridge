@@ -47,6 +47,7 @@ public sealed partial class Portrait : IDisposable {
   }
   readonly CommandBuffer composite=new CommandBuffer{name="CharacterBridge Composite"};
   RenderTexture visible;
+  readonly int sampleCount;
   public int lastFrame;
   static int serial;
   int bufferCount;
@@ -58,7 +59,7 @@ public sealed partial class Portrait : IDisposable {
    return true;
   }
   public bool Repair(){
-   if(camera.commandBufferCount==bufferCount&&Time.unscaledTime<verifyAt)return false;
+   if(Time.unscaledTime<verifyAt&&(!PortraitPlatform.BufferCount||camera.commandBufferCount==bufferCount))return false;
    bool changed=Ensure(CameraEvent.AfterForwardAlpha,capture);
    if(hasVeil){
     changed|=Ensure(CameraEvent.BeforeGBuffer,veil);
@@ -66,7 +67,7 @@ public sealed partial class Portrait : IDisposable {
    }
    if(hasGlass)changed|=Ensure(CameraEvent.BeforeForwardAlpha,glass);
    if(!external&&!early)changed|=Ensure(CameraEvent.AfterImageEffects,composite);
-   bufferCount=camera.commandBufferCount;
+   if(PortraitPlatform.BufferCount)bufferCount=camera.commandBufferCount;
    verifyAt=Time.unscaledTime+.5f;
    return changed;
   }
@@ -121,7 +122,7 @@ public sealed partial class Portrait : IDisposable {
   Rect region,recorded;
   bool clipped;
   public int Pixels=>clipped?(int)(recorded.width*recorded.height):visible.width*visible.height*(prefilter?2:1);
-  public long Bytes=>(long)visible.width*visible.height*4*(visible.antiAliasing+(prefilter?1:0));
+  public long Bytes=>(long)visible.width*visible.height*4*(sampleCount+(prefilter?1:0));
   public void Region(Rect area,bool append){
    if(external||early)return;
    region=append?PortraitInput.Union(region,area):area;
@@ -135,6 +136,7 @@ public sealed partial class Portrait : IDisposable {
   }
   public void Full()=>Region(new Rect(0,0,visible.width,visible.height),false);
   public View(Camera cam,int width,int height,int samples,Material screen,bool scaled,int pass,Material filter,bool sensor){
+   sampleCount=samples;
    early=sensor;
    camera=cam;external=scaled;resolvePass=pass;
    edgeSource=filter?filter:pass==0?screen:null;
@@ -150,7 +152,7 @@ public sealed partial class Portrait : IDisposable {
      antiAliasing=samples,name="CharacterBridge visible pixels",filterMode=FilterMode.Bilinear,
      wrapMode=TextureWrapMode.Clamp,hideFlags=HideFlags.HideAndDontSave
     };
-    if(!visible.Create()||visible.antiAliasing!=samples)throw new Exception("Portrait target unavailable");
+    if(!visible.Create()||PortraitPlatform.Samples(visible)!=samples)throw new Exception("Portrait target unavailable");
     // Record while the scene depth is still valid, before the game's
     // BeforeImageEffects stack resolves HDR / post processing.
     camera.AddCommandBuffer(CameraEvent.AfterForwardAlpha,capture);
@@ -158,7 +160,7 @@ public sealed partial class Portrait : IDisposable {
      Blit();
      camera.AddCommandBuffer(CameraEvent.AfterImageEffects,composite);
     }
-    bufferCount=camera.commandBufferCount;
+    if(PortraitPlatform.BufferCount)bufferCount=camera.commandBufferCount;
    }catch{Dispose();throw;}
   }
   void BindVisible(){
@@ -182,9 +184,9 @@ public sealed partial class Portrait : IDisposable {
   static readonly int Options=Shader.PropertyToID("_CBFeatureOptions");
   RenderTextureFormat featureFormat;
   static RenderTextureFormat MaskFormat(int samples){
-   if(SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.R8)&&SystemInfo.SupportsBlendingOnRenderTextureFormat(RenderTextureFormat.R8)){
+   if(PortraitPlatform.BlendFormats&&SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.R8)&&SystemInfo.SupportsBlendingOnRenderTextureFormat(RenderTextureFormat.R8)){
     var desc=new RenderTextureDescriptor(64,64,RenderTextureFormat.R8,0){msaaSamples=samples,sRGB=false};
-    if(samples==1||SystemInfo.GetRenderTextureSupportedMSAASampleCount(desc)==samples)return RenderTextureFormat.R8;
+    if(samples==1||PortraitPlatform.CheckSamples&&SystemInfo.GetRenderTextureSupportedMSAASampleCount(desc)==samples)return RenderTextureFormat.R8;
    }
    return RenderTextureFormat.ARGB32;
   }
@@ -201,7 +203,7 @@ public sealed partial class Portrait : IDisposable {
    float facing=Vector3.Dot(eye,z);
    if(facing<=.025f)return false;
    int w=visible.width,h=visible.height;
-   capture.GetTemporaryRT(Mask,w,h,0,FilterMode.Point,featureFormat,RenderTextureReadWrite.Linear,visible.antiAliasing);
+   capture.GetTemporaryRT(Mask,w,h,0,FilterMode.Point,featureFormat,RenderTextureReadWrite.Linear,sampleCount);
    capture.SetRenderTarget(new RenderTargetIdentifier(Mask),BuiltinRenderTextureType.CameraTarget);
    capture.SetViewport(new Rect(0,0,w,h));
    capture.ClearRenderTarget(false,true,Color.clear);
@@ -231,7 +233,7 @@ public sealed partial class Portrait : IDisposable {
    if(!SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.RGHalf))return false;
    if(samples==1)return true;
    var desc=new RenderTextureDescriptor(64,64,RenderTextureFormat.RGHalf,0){msaaSamples=samples,sRGB=false};
-   return SystemInfo.GetRenderTextureSupportedMSAASampleCount(desc)==samples;
+   return PortraitPlatform.CheckSamples&&SystemInfo.GetRenderTextureSupportedMSAASampleCount(desc)==samples;
   }
   void ArtInk(Surface draw,float gain,Material general){
    if(gain<=0||LineStrength<=0||draw.distance>=28)return;
@@ -246,7 +248,7 @@ public sealed partial class Portrait : IDisposable {
    capture.SetGlobalVector(InkScale,new Vector4(width,mix,inkControl.x,inkControl.y));
    capture.SetGlobalVector(InkFixed,new Vector4(contourTint.x,contourTint.y,contourTint.z,styled?contourParams.z:0));
    // Never clear the shared scene depth. Bind a separate guide for each actor.
-   capture.GetTemporaryRT(InkBuffer,w,h,0,FilterMode.Point,RenderTextureFormat.RGHalf,RenderTextureReadWrite.Linear,visible.antiAliasing);
+   capture.GetTemporaryRT(InkBuffer,w,h,0,FilterMode.Point,RenderTextureFormat.RGHalf,RenderTextureReadWrite.Linear,sampleCount);
    capture.SetRenderTarget(new RenderTargetIdentifier(InkBuffer),BuiltinRenderTextureType.CameraTarget);
    capture.SetViewport(new Rect(0,0,w,h));
    capture.ClearRenderTarget(false,true,Color.clear);
@@ -400,7 +402,7 @@ public sealed partial class Portrait : IDisposable {
     Graphics.Blit(temp?temp:visible,dst,resolveMaterial,resolvePass);
    }finally{RenderTexture.active=prev;if(temp)RenderTexture.ReleaseTemporary(temp);}
   }
-  public bool Fits(int w,int h,int samples)=>visible&&visible.IsCreated()&&visible.width==w&&visible.height==h&&visible.antiAliasing==samples;
+  public bool Fits(int w,int h,int samples)=>visible&&visible.IsCreated()&&visible.width==w&&visible.height==h&&sampleCount==samples;
   public void Dispose(){
    meter?.Dispose();metered=null;
    if(camera){camera.RemoveCommandBuffer(CameraEvent.AfterForwardAlpha,capture);if(!external&&!early)camera.RemoveCommandBuffer(CameraEvent.AfterImageEffects,composite);}
@@ -504,7 +506,7 @@ public sealed partial class Portrait : IDisposable {
    if(parts!=null)for(int i=0;i<sourceSlots.Length;i++){
     int slot=sourceSlots[i];
     if(slot<0||slot>=parts.Length||parts[slot]!=EyePart.White)continue;
-    var b=mesh.GetSubMesh(i).bounds;
+    var b=SlotBounds(i);
     if(b.size.x<=0||b.size.y<=0)continue;
     if(any)whites.Encapsulate(b);else whites=b;
     any=true;
@@ -534,6 +536,12 @@ public sealed partial class Portrait : IDisposable {
   public int[] sourceSlots;
   public bool[] headSlots;
   public float headWidth;
+  Bounds[] slotBounds;
+  Bounds SlotBounds(int slot){
+   if(PortraitPlatform.Submesh)return mesh.GetSubMesh(slot).bounds;
+   if(slotBounds==null)slotBounds=MeasureSlots(mesh);
+   return slotBounds[slot];
+  }
   public void FitHead(Transform[] bones){
    if(host||!anchor||!eyeL||!eyeR||!head)return;
    var bind=mesh.bindposes;
@@ -544,7 +552,7 @@ public sealed partial class Portrait : IDisposable {
    // Only receivers contained in the head volume use it. Combined
    // face/body materials retain the full projection to avoid a neck seam.
    for(int k=0;k<paint.Length;k++){
-    var b=mesh.GetSubMesh(k).bounds;
+    var b=SlotBounds(k);
     var v=b.center-center;
     float radius=(b.extents+new Vector3(Mathf.Abs(v.x),Mathf.Abs(v.y),Mathf.Abs(v.z))).magnitude;
     if(b.size.sqrMagnitude<.00001f||!(radius<.29f))continue;
@@ -571,7 +579,7 @@ public sealed partial class Portrait : IDisposable {
    stableRest=stable&&!host&&mesh&&mesh.HasVertexAttribute(VertexAttribute.Color)
     &&mesh.GetVertexAttributeFormat(VertexAttribute.Color)==VertexAttributeFormat.Float32
     &&mesh.GetVertexAttributeDimension(VertexAttribute.Color)==4;
-   if(stableRest||!mesh||!mesh.HasVertexAttribute(VertexAttribute.TexCoord4)){
+   if(!PortraitPlatform.Motion||stableRest||!mesh||!mesh.HasVertexAttribute(VertexAttribute.TexCoord4)){
     ReleaseMotion();return;
    }
    if(lease==null){
@@ -641,7 +649,31 @@ public sealed partial class Portrait : IDisposable {
  readonly float baseGain;
  readonly Dictionary<Camera,View> views=new Dictionary<Camera,View>();
  readonly List<Camera> stale=new List<Camera>();
- readonly Plane[] planes=new Plane[6];
+ // A managed Plane[] passed to interop would be copied on input and lose
+ // the six output planes. Reuse the same native array for both calls.
+ internal sealed class PlaneBuffer {
+#if CB_IL2CPP
+  readonly Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Plane> data=new(6);
+#else
+  readonly Plane[] data=new Plane[6];
+#endif
+  internal void Calculate(Camera camera)=>GeometryUtility.CalculateFrustumPlanes(camera,data);
+  internal bool Intersects(Bounds bounds)=>GeometryUtility.TestPlanesAABB(data,bounds);
+ }
+ readonly PlaneBuffer planes=new PlaneBuffer();
+ internal static Bounds[] MeasureSlots(Mesh mesh){
+  var result=new Bounds[mesh.subMeshCount];
+  if(!mesh.isReadable)return result;
+  Vector3[] vertices=mesh.vertices;
+  for(int slot=0;slot<result.Length;slot++){
+   int[] indices=mesh.GetTriangles(slot);
+   if(indices.Length==0)continue;
+   var bounds=new Bounds(vertices[indices[0]],Vector3.zero);
+   for(int k=1;k<indices.Length;k++)bounds.Encapsulate(vertices[indices[k]]);
+   result[slot]=bounds;
+  }
+  return result;
+ }
  bool disposed;
 
  float lastGain=1,lastFabric=.85f;
@@ -895,14 +927,14 @@ public sealed partial class Portrait : IDisposable {
  public sealed class Batch {
   internal Portrait leader;
   public bool LocalComposite=true;
-  readonly Plane[] frustum=new Plane[6];
+  readonly PlaneBuffer frustum=new PlaneBuffer();
   internal PortraitInput input;
   Camera camera;
-  internal Plane[] Frustum(Camera cam,int width,int height){
+  internal PlaneBuffer Frustum(Camera cam,int width,int height){
    if(camera!=cam){
     Reset();
     input=new PortraitInput(cam,width,height,LocalComposite);
-    GeometryUtility.CalculateFrustumPlanes(cam,frustum);
+    frustum.Calculate(cam);
     camera=cam;
    }
    return frustum;
@@ -939,11 +971,11 @@ public sealed partial class Portrait : IDisposable {
   if(!input.valid){Detach(cam);return false;}
   int w=input.width,h=input.height,samples=input.samples;
   bool external=input.external;
-  if(batch==null)GeometryUtility.CalculateFrustumPlanes(cam,planes);
+  if(batch==null)planes.Calculate(cam);
   foreach(var item in tracked.Values){
    var s=item.skin;
    if(!s||!s.enabled||!s.gameObject.activeInHierarchy||s.sharedMesh!=item.mesh||s.forceRenderingOff||s.shadowCastingMode==ShadowCastingMode.ShadowsOnly)continue;
-   if((input.mask&(1<<s.gameObject.layer))==0||!GeometryUtility.TestPlanesAABB(boundsPlanes,s.bounds))continue;
+   if((input.mask&(1<<s.gameObject.layer))==0||!boundsPlanes.Intersects(s.bounds))continue;
    item.distance=DistanceLod&&!item.preview&&item.anchor?CharacterDetail.Distance(cam,item.anchor.position):0;
    // Toon remains in the scene, including its depth and shadow-caster passes.
    if(supportsFade&&item.distance>=80)continue;

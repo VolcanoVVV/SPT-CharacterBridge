@@ -67,7 +67,7 @@ foreach($name in $expected.Keys){
                         throw "Archive differs from tested assembly $entry"
                     }
                     if ($entry.Name -eq 'CharacterBridge.dll') {
-                        foreach ($type in 'OverviewRuntime','OverviewRig','OverviewView','OverviewSlot','BodyBindings') {
+                        foreach ($type in 'OverviewRuntime','OverviewRig','OverviewView','OverviewSlot','OverviewPortrait','BodyBindings') {
                             if ($type -notin $types) { throw "Missing preview type $type" }
                         }
                         if ('RigCheck' -in $types -or 'MenuDriver' -in $types) { throw 'Isolated probe in client' }
