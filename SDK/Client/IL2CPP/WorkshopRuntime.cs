@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using BepInEx.Configuration;
 using BepInEx.Unity.IL2CPP.Configuration;
-using BepInEx.Unity.IL2CPP;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
@@ -10,19 +9,6 @@ namespace CharacterBridge;
 
 internal sealed partial class WorkshopRuntime : IDisposable
 {
-    // ConfigurationManager reads these fields by name. Persistent keys stay
-    // separate from translated display names and the current tab.
-    internal sealed class ConfigurationManagerAttributes
-    {
-        public bool? Browsable = false;
-        public bool HideDefaultButton, retired;
-        public Action ClearFace = null;
-        public Action<ConfigEntryBase> CustomDrawer;
-        public string Category, DispName;
-        public int Order;
-        public bool? ShowRangeAsPercent, IsAdvanced = null;
-    }
-
     internal static ConfigurationManagerAttributes Tag(Profile profile, string group, string name,
         int order = 0, bool percent = false) => new()
     {
@@ -44,12 +30,14 @@ internal sealed partial class WorkshopRuntime : IDisposable
     bool observerFailed;
     CursorLockMode oldLock;
     IMECompositionMode oldIME;
-    Func<bool> configShown;
-    Action<bool> showConfig;
+    readonly ExternalWindow externalWindow;
+    internal readonly PreviewAdapters Previews;
 
     internal WorkshopRuntime(ConfigFile cfg, Action<string> log)
     {
         Config = cfg;
+        externalWindow = new ExternalWindow(log);
+        Previews = new PreviewAdapters(log);
         this.log = log;
         StudioPanel.BindStudio(cfg, () => requested = true, out alpha, out scale, out shortcut);
         closet.refresh = RefreshOutfits;
@@ -96,16 +84,6 @@ internal sealed partial class WorkshopRuntime : IDisposable
         return true;
     }
 
-    void FindConfigWindow()
-    {
-        if (configShown != null || !IL2CPPChainloader.Instance.Plugins.TryGetValue(
-            "com.bepis.bepinex.configurationmanager", out var plugin) || plugin.Instance == null) return;
-        var prop = plugin.Instance.GetType().GetProperty("DisplayingWindow");
-        if (prop?.GetGetMethod() == null || prop.GetSetMethod() == null) return;
-        configShown = prop.GetMethod.CreateDelegate<Func<bool>>(plugin.Instance);
-        showConfig = prop.SetMethod.CreateDelegate<Action<bool>>(plugin.Instance);
-    }
-
     static bool TypingInGame()
     {
         var system = EventSystem.current;
@@ -116,8 +94,7 @@ internal sealed partial class WorkshopRuntime : IDisposable
     void Open(string focus)
     {
         Attach();
-        FindConfigWindow();
-        if (configShown?.Invoke() == true) showConfig(false);
+        externalWindow.YieldToWorkshop(OptionalPlugins.ConfigWindow);
         var save = Config.SaveOnConfigSet;
         try
         {
@@ -193,7 +170,7 @@ internal sealed partial class WorkshopRuntime : IDisposable
                 else Open(overview?.FocusRole);
             }
             if (!opened) return;
-            if (configShown?.Invoke() == true) { Close(); return; }
+            if (externalWindow.Visible) { Close(); return; }
             panel.Step(Time.unscaledDeltaTime);
             if (!panel.Visible) { Close(); return; }
             Cursor.lockState = CursorLockMode.None;
@@ -261,7 +238,7 @@ internal sealed partial class WorkshopRuntime : IDisposable
             try { Input.imeCompositionMode = oldIME; }
             catch (Exception error) { log("Workshop IME restore: " + error.Message); }
         }
-        if (configShown?.Invoke() != true)
+        if (!externalWindow.Visible)
         {
             Cursor.lockState = oldLock;
             Cursor.visible = oldVisible;
@@ -275,6 +252,8 @@ internal sealed partial class WorkshopRuntime : IDisposable
         ResetDiagnostics();
         diagnosticsFailed = false;
         Close();
+        externalWindow.Reset();
+        Previews.Dispose();
         blockedClick = inputFault = false;
         observedCapture = false;
         closedFrame = -1;
@@ -290,7 +269,8 @@ internal sealed partial class WorkshopRuntime : IDisposable
 
     public void Dispose()
     {
-        Suspend();
+        try { Suspend(); }
+        finally { Previews.Dispose(); }
         ReleaseControls();
         foreach (var values in tuning.Values) values.Dispose();
         tuning.Clear();

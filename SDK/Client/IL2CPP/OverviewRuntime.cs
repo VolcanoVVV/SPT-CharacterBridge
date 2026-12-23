@@ -257,12 +257,16 @@ internal sealed partial class OverviewRuntime : IDisposable
         }
     }
 
-    private static bool? AllowRig(SkinnedMeshRenderer skin)
+    private EFT.UI.PlayerModelView FindView(Component source) =>
+        rendering.Workshop is { } workshop ? workshop.Previews.FindView(source) :
+            source.GetComponentInParent<EFT.UI.PlayerModelView>(true);
+
+    private bool? AllowRig(SkinnedMeshRenderer skin)
     {
         // PlayerIconCreatorModelView also has MenuPlayerPoser, a PlayerBody
         // and sometimes a complete outfit. Only a loaded PlayerModelView can
         // grant ownership of its drivers. Camera compositing needs no grant.
-        var view = skin.GetComponentInParent<EFT.UI.PlayerModelView>(true);
+        var view = FindView(skin);
         if (!view) return false;
         if (!view.LoadingComplete) return null;
         return view.PlayerBody && skin.transform.IsChildOf(view.PlayerBody.transform);
@@ -465,7 +469,7 @@ internal sealed partial class OverviewRuntime : IDisposable
             settings = owner.rendering.BindRole(profile, templates, assets.Avatar.sharedMesh);
             owner.inspected[key] = file;
             stage = new PreviewStage(profile, bundle, assets, templates, shader, file.Crc, settings.Eyes,
-                owner.rendering.Gaze, AllowRig, settings.ApplyMotion, owner.Report);
+                owner.rendering.Gaze, owner.AllowRig, settings.ApplyMotion, owner.Report);
             if (owner.diagnostic)
             {
                 stage.Trace = owner.Report;

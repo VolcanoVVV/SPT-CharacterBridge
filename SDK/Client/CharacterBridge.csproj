@@ -32,7 +32,7 @@
     <Compile Include="RoleBindings.cs;EyeTiming.cs;FaceControls.cs;ModuleParameters.cs;WorkshopMigration.cs" />
     <Compile Include="EquipmentControls.cs;HandControls.cs" />
     <Reference Include="$(Interop)/BitPacking.dll;$(Interop)/Diz.Binding.dll" Private="false" />
-    <Compile Include="IL2CPP/**/*.cs;Adapters/SptContent.cs;ConfigMigration.cs;LegacyDependency.cs" />
+    <Compile Include="Compatibility/**/*.cs;IL2CPP/**/*.cs;Adapters/SptContent.cs;ConfigMigration.cs;LegacyDependency.cs" />
     <Compile Include="GearPass.cs;GearVisibility.cs;GearRendering.cs;LensPass.cs" />
     <Compile Include="Diagnostics/*.cs" />
     <Compile Include="../Unity/Assets/Runtime/*.cs;../Unity/Assets/Runtime/EZ/EZSoftBone.cs"

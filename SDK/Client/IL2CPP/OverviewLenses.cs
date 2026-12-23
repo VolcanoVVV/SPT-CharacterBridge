@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using BepInEx.Unity.IL2CPP;
 using EFT.InventoryLogic;
 using EFT.UI;
 using UnityEngine;
@@ -81,8 +80,8 @@ internal sealed partial class OverviewRuntime
                 camera.rect != new Rect(0, 0, 1, 1) || camera.targetTexture.antiAliasing > 1 ||
                 camera.cameraType is not (CameraType.Game or CameraType.Preview)) return;
             images.TryGetValue(camera, out var image);
-            var view = image ? image.GetComponentInParent<PlayerModelView>(true) : null;
-            if (!view) view = camera.GetComponentInParent<PlayerModelView>(true);
+            var view = image ? FindView(image) : null;
+            if (!view) view = FindView(camera);
             if (!view || !view.LoadingComplete || !view.PlayerBody) return;
             var body = view.PlayerBody;
             var slots = body.SlotViews;
@@ -99,10 +98,10 @@ internal sealed partial class OverviewRuntime
             if (lensTargets.Count == 0) return;
             if (lenses == null)
             {
-                if (IL2CPPChainloader.Instance.Plugins.ContainsKey("volcano.previewlens"))
+                if (OptionalPlugins.ExternalEyewear)
                 {
                     lensError = true;
-                    log("Standalone Preview Lens owns eyewear");
+                    log("External plugin owns eyewear");
                     return;
                 }
                 lenses = LensPass.FromEmbedded();

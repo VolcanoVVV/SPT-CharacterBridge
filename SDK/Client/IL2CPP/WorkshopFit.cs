@@ -80,7 +80,7 @@ internal sealed partial class WorkshopRuntime
 
     internal PreviewStage.IEquipment Fit(Rig rig, Portrait effect, Material[] templates)
     {
-        var view = rig.Drivers[0].GetComponentInParent<PlayerModelView>(true);
+        var view = Previews.FindView(rig.Drivers[0]);
         if (!view || !view.PlayerBody || !tuning.TryGetValue(rig.P.id, out var values)) return null;
         var result = new Equipment(this, rig, view, values);
         result.effect = effect;

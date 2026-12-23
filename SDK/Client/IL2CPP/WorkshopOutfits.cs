@@ -48,6 +48,7 @@ internal sealed partial class WorkshopRuntime
     internal void ObserveMenus()
     {
         if (bindings != null) return;
+        Previews.Start();
         bindings = new Harmony("com.volcano.characterbridge.workshop.views");
         try
         {
@@ -392,6 +393,7 @@ internal sealed partial class WorkshopRuntime
             count++;
         }
         closet.message = count == 0 ? "外观已确认，请返回总览查看" : "正在刷新当前预览";
+        Previews.AppearanceChanged();
         log("Workshop PMC views refreshed=" + count);
     }
 }

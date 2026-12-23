@@ -102,6 +102,7 @@ static class Tests
         CheckBatch();
         OverviewTests.Run();
         PortraitPassTests.Run();
+        IntegrationTests.Run();
         HandSettings();
         RigMetadataTests.Run();
         Lifecycle(dir.FullName);
