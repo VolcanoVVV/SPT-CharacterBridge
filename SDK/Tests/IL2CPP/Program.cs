@@ -309,6 +309,15 @@ static class Tests
                 rendering.Style.rig.studioGain == .85f, "deferred lighting change");
             settings.Bind("渲染","角色自阴影",.31f).Value = .52f;
             Check(rendering.Refresh() && rendering.Style.shadows == .52f, "shadow refresh");
+            settings.Bind("动作", "身体惯性", 1f).Value = .4f;
+            settings.Bind("动作", "发丝迎风", 1f).Value = .6f;
+            settings.Bind("优化", "角色碰撞精度", "高").Value = "极高";
+            settings.Bind("优化", "Portrait 2.0", true).Value = false;
+            settings.Bind("优化", "局部合成", true).Value = false;
+            settings.Bind("渲染", "平滑眼镜镜片", true).Value = false;
+            Check(rendering.Refresh() && rendering.BodyGain == .4f && rendering.HairDrag == .6f &&
+                rendering.Contacts == MotionContacts.Quality.Ultra && !rendering.Shared &&
+                !rendering.Local && !rendering.SmoothLenses, "workshop motion and render controls");
             Check(rendering.Gaze.enabled && rendering.Gaze.idle && !rendering.Gaze.all &&
                   rendering.Gaze.limit == 48 && rendering.Gaze.threshold == 15, "legacy gaze defaults");
             settings.Bind("动作视线","启用镜头注视",true).Value = false;

@@ -942,10 +942,12 @@ public sealed partial class Portrait : IDisposable {
   readonly PlaneBuffer frustum=new PlaneBuffer();
   internal PortraitInput input;
   Camera camera;
-  internal PlaneBuffer Frustum(Camera cam,int width,int height){
-   if(camera!=cam){
+  bool menu;
+  internal PlaneBuffer Frustum(Camera cam,int width,int height,bool overview){
+   if(camera!=cam||menu!=overview){
     Reset();
-    input=new PortraitInput(cam,width,height,LocalComposite);
+    menu=overview;
+    input=new PortraitInput(cam,width,height,LocalComposite,overview);
     frustum.Calculate(cam);
     camera=cam;
    }
@@ -976,12 +978,12 @@ public sealed partial class Portrait : IDisposable {
  public int LastLocalLights{get;private set;}
  public bool PrepareCamera(Camera cam,int inputWidth,int inputHeight,Batch batch,Vision mode)=>
   PrepareCamera(cam,inputWidth,inputHeight,batch,mode,false);
- internal bool PrepareOverview(Camera cam)=>PrepareCamera(cam,0,0,null,Vision.Visible,true);
+ internal bool PrepareOverview(Camera cam,Batch batch=null)=>PrepareCamera(cam,0,0,batch,Vision.Visible,true);
  bool PrepareCamera(Camera cam,int inputWidth,int inputHeight,Batch batch,Vision mode,bool overview){
   LastLocalLights=0;
   LastShared=false;LastHeadMaps=LastMaps=LastHosts=0;draws.Clear();Status="unsupported camera";
   if(disposed||!cam)return false;
-  var boundsPlanes=batch?.Frustum(cam,inputWidth,inputHeight)??planes;
+  var boundsPlanes=batch?.Frustum(cam,inputWidth,inputHeight,overview)??planes;
   var input=batch==null?new PortraitInput(cam,inputWidth,inputHeight,false,overview):batch.input;
   if(!input.valid){Status=input.rejection;Detach(cam);return false;}
   int w=input.width,h=input.height,samples=input.samples;

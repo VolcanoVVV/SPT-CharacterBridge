@@ -14,9 +14,13 @@ internal sealed class PortraitConfiguration : IDisposable
     internal readonly PortraitStyle Style = new();
     internal readonly GazeSettings Gaze = new();
     internal WorkshopRuntime Workshop;
+    internal MotionContacts.Quality Contacts { get; private set; } = MotionContacts.Quality.High;
+    internal float BodyGain = 1, HairDrag = 1;
+    internal bool Cull = true;
+    internal bool Shared = true, Local = true, SmoothLenses = true;
     internal PortraitRoleSettings BindRole(Profile profile, UnityEngine.Material[] materials, UnityEngine.Mesh mesh)
     {
-        var settings = new PortraitRoleSettings(file, profile, materials, mesh);
+        var settings = new PortraitRoleSettings(this, file, profile, materials, mesh);
         if (Workshop?.Register(profile) == true) settings.Expose(profile);
         return settings;
     }
@@ -25,6 +29,18 @@ internal sealed class PortraitConfiguration : IDisposable
     {
         this.file = file;
         var rig = Style.rig;
+        Bind("优化","Portrait 2.0",true,"允许兼容预览共用颜色缓冲。",v => Shared = v);
+        Bind("优化","局部合成",true,"在支持的 D3D11 相机上限制最终合成区域。需要 Portrait 2.0。",v => Local = v);
+        Bind("渲染","平滑眼镜镜片",true,"为预览眼镜应用连续透明度。",v => SmoothLenses = v);
+        Knob("动作","身体惯性",1,0,1.5f,"调节支持形变的身体区域的惯性回弹。",v => BodyGain = v);
+        Knob("动作","发丝迎风",1,0,1.5f,"调节移动时发束响应的幅度。",v => HairDrag = v);
+        Bind("优化","暂停不可见模型的二次运动",true,"保留主骨架和动作时钟。",v => Cull = v);
+        Bind("优化","角色碰撞精度","高","调节挂件、衣物与手掌的接触精度。", v => Contacts = v switch
+        {
+            "原有" => MotionContacts.Quality.Legacy, "低" => MotionContacts.Quality.Low,
+            "中" => MotionContacts.Quality.Medium, "极高" => MotionContacts.Quality.Ultra,
+            _ => MotionContacts.Quality.High
+        }, new AcceptableValueList<string>("原有","低","中","高","极高"));
         const string gaze = "动作视线";
         Bind(gaze,"启用镜头注视",true,"关闭后还原动作朝向。",v => Gaze.enabled = v);
         Bind(gaze,"主界面待机注视",true,"角色预览待机时看向镜头。",v => Gaze.idle = v);

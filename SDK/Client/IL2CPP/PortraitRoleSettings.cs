@@ -11,6 +11,32 @@ internal sealed partial class WorkshopRuntime
         static bool HasDanceControls => false;
         ConfigEntry<float> bodySize;
         internal float Size => BodySize.Normalize(bodySize.Value);
+        ConfigEntry<float> pressure, pressSpeed, releaseSpeed;
+
+        internal void BindContact(ConfigFile cfg, Profile profile, Mesh mesh)
+        {
+            var contact = profile.upperContact;
+            if (contact == null || !contact.Valid(mesh)) return;
+            if (moduleSlots.Exists(item => item.id == "compression" || item.id == "deflect"))
+            {
+                contact.disabled = true;
+                return;
+            }
+            ConfigEntry<float> Slider(string key, string name, float min, float max, int order) =>
+                cfg.Bind("Physics." + profile.id, key, 1f, new ConfigDescription(name,
+                    new AcceptableValueRange<float>(min, max), Tag(profile, "上身接触", name, order, true)));
+            pressure = Slider("compression", "受压形变", 0, 1.25f, 20);
+            pressSpeed = Slider("pressSpeed", "受压速度", .2f, 3, 18);
+            releaseSpeed = Slider("releaseSpeed", "回弹速度", .2f, 3, 17);
+        }
+
+        internal void ApplyContact(UpperContactProfile contact)
+        {
+            if (pressure == null || contact == null) return;
+            contact.pressure = float.IsFinite(pressure.Value) ? pressure.Value : 1;
+            contact.response = float.IsFinite(pressSpeed.Value) ? pressSpeed.Value : 1;
+            contact.recovery = float.IsFinite(releaseSpeed.Value) ? releaseSpeed.Value : 1;
+        }
         void BindSize(ConfigFile cfg, string id, string label)
         {
             bodySize = cfg.Bind("Body." + id, "Size", 1f, new ConfigDescription(
@@ -32,8 +58,12 @@ internal sealed class PortraitRoleSettings
     internal float Size => bindings.Size;
     internal bool Editing;
 
-    internal PortraitRoleSettings(ConfigFile file, Profile profile, Material[] templates, Mesh mesh)
+    readonly PortraitConfiguration config;
+    readonly UpperContactProfile contact;
+    internal PortraitRoleSettings(PortraitConfiguration config, ConfigFile file, Profile profile, Material[] templates, Mesh mesh)
     {
+        this.config = config;
+        contact = profile.upperContact;
         materials = templates;
         bool save = file.SaveOnConfigSet;
         try
@@ -41,6 +71,7 @@ internal sealed class PortraitRoleSettings
             file.SaveOnConfigSet = false;
             optics = new OpticsConfiguration(file, profile);
             bindings = new WorkshopRuntime.RoleBindings(file, profile.id, profile.art.role, mesh);
+            bindings.BindContact(file, profile, mesh);
         }
         finally { file.SaveOnConfigSet = save; }
     }
@@ -50,11 +81,19 @@ internal sealed class PortraitRoleSettings
     internal void Apply(Portrait fx)
     {
         optics.Refresh();
+        bindings.ApplyContact(contact);
         bindings.Sync(materials, fx, true);
     }
 
     internal void ApplyMotion(OverviewMotion motion)
     {
+        motion.Cull = config.Cull;
+        if (motion.Secondary is { } secondary)
+        {
+            secondary.CollisionQuality = config.Contacts;
+            secondary.BodyGain = config.BodyGain;
+            secondary.HairDrag = config.HairDrag;
+        }
         motion.EyeMotion = bindings.EyeMotion;
         motion.AmbientRotation = bindings.AmbientRotation;
         bindings.ApplyIdle(motion.Presentation);

@@ -84,6 +84,43 @@ internal static class GearPassTests
             surface.sharedMaterial = lens;
             Draw(GearPass.Toon, 0);
             Check(pass.Skipped == 1, "opaque lens");
+            using (var eyewear = LensPass.FromBundle(AssetBundle.LoadFromFile(
+                Path.GetFullPath("../Build/ClientResources/characterbridge-lens.bundle"))))
+            {
+                var group = new System.Collections.Generic.HashSet<Renderer> { surface };
+                // Built-in deferred rendering requires a perspective camera.
+                camera.orthographic = false;
+                camera.fieldOfView = 40;
+                Check(camera.actualRenderingPath == RenderingPath.DeferredShading,
+                    "expected a deferred fixture, got " + camera.actualRenderingPath);
+                eyewear.Begin(camera, group);
+                Check(!eyewear.Attached && surface.sharedMaterial == lens, "unrecognized lens was modified");
+                lens.shader = Shader.Find("Transparent/DepthZwriteDithered");
+                lens.mainTexture = Texture2D.whiteTexture;
+                lens.SetFloat("_OpacityScale", .8f);
+                lens.SetFloat("_Tinted", 1);
+                Check(LensPass.IsLens(lens), "missing lens fixture");
+                var native = Read();
+                eyewear.Begin(camera, group);
+                Check(eyewear.Busy && eyewear.Attached && surface.sharedMaterial != lens,
+                    $"lens pass absent count={eyewear.Count} path={camera.actualRenderingPath}");
+                var continuous = Read();
+                int changed = 0;
+                for (int i = 0; i < native.Length; i++) if (!native[i].Equals(continuous[i])) changed++;
+                Check(changed > 1000, "lens unchanged " + changed);
+                eyewear.End(camera);
+                Check(surface.sharedMaterial == lens && !eyewear.Busy, "lens restoration");
+                eyewear.Detach();
+                Check(camera.commandBufferCount == 0, "lens leaked");
+                eyewear.Begin(camera, group);
+                surface.sharedMaterial = original;
+                eyewear.End();
+                Check(surface.sharedMaterial == original, "lens overwrote a replacement");
+                eyewear.Detach();
+                Debug.Log("WORKSHOP LENS pixels=" + changed);
+                Debug.Log("WORKSHOP LENS PASS");
+                camera.orthographic = true;
+            }
             surface.sharedMaterial = original;
             item.transform.position += Vector3.right * 8;
             Draw(GearPass.Semi, 0);

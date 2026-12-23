@@ -49,6 +49,11 @@ internal sealed partial class WorkshopRuntime
             if (pendingWrites[i].Save(force)) pendingWrites.RemoveAt(i);
     }
     readonly HashSet<Equipment> fitted = new();
+    internal void IncludeProxies(PlayerBody body, HashSet<Renderer> targets)
+    {
+        foreach (var item in fitted) if (item.Body == body) item.IncludeProxies(targets);
+    }
+    internal PortraitConfiguration Rendering;
     ConfigEntry<bool> autoFit, stack, looseWearables;
     ConfigEntry<float> width, height, depth, surface, handHeight, gunScale;
     void SetupFit()
@@ -155,7 +160,7 @@ internal sealed partial class WorkshopRuntime
                     float strength = PreviewGrip.Strength(type, PlayerModelLoader.TWO_HANDED_FIREARM,
                         PlayerModelLoader.ONE_HANDED_FIREARM, rig.ArmRatio, owner.gunScale.Value);
                     rig.UpdateInteraction(held, mode, owner.handHeight.Value, strength, values.hands,
-                        dt, 0, MotionContacts.Quality.High);
+                        dt, 0, owner.Rendering.Contacts);
                 }
                 else
                 {
@@ -331,6 +336,13 @@ internal sealed partial class WorkshopRuntime
                 lastCount = bindings.Count;
                 owner.log($"Workshop fitting {rig.P.id} slots={count} bound={lastCount} held={(bool)held}");
             }
+        }
+
+        internal void IncludeProxies(HashSet<Renderer> targets)
+        {
+            foreach (var binding in bindings.Values)
+                if (binding.Zone == Region.Eyes && binding.Display && binding.Display.enabled)
+                    targets.Add(binding.Display);
         }
 
         public void Before(Camera camera)

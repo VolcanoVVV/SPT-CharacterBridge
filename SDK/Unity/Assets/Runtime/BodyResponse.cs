@@ -33,9 +33,17 @@ internal static class ResponseMesh {
     copy=privateCopy?input:UnityEngine.Object.Instantiate(input);
     copy.name=input.name;
    }
+#if CB_IL2CPP
+   copy.AddBlendShapeFrame(name+"+",100,delta,BlendShapeBuffers.Empty,BlendShapeBuffers.Empty);
+#else
    copy.AddBlendShapeFrame(name+"+",100,delta,null,null);
+#endif
    for(int i=0;i<delta.Length;i++)delta[i]=-delta[i];
+#if CB_IL2CPP
+   copy.AddBlendShapeFrame(name+"-",100,delta,BlendShapeBuffers.Empty,BlendShapeBuffers.Empty);
+#else
    copy.AddBlendShapeFrame(name+"-",100,delta,null,null);
+#endif
    Array.Clear(delta,0,delta.Length);
   }
   int Find(string name)=>Array.FindIndex(bones,t=>t&&t.name==name);

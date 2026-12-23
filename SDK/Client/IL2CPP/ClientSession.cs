@@ -22,6 +22,7 @@ internal sealed class ClientSession : IDisposable
         {
             config.SaveOnConfigSet = false;
             rendering.Workshop = workshop = new WorkshopRuntime(config, log);
+            workshop.Rendering = rendering;
         }
         finally { config.SaveOnConfigSet = save; }
     }

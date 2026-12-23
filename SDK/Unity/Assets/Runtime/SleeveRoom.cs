@@ -52,7 +52,11 @@ public static class SleeveRoom {
     }
     if(count<16)continue;
     if(!result){result=direct?input:UnityEngine.Object.Instantiate(input);result.name=input.name;}
+#if CB_IL2CPP
+    result.AddBlendShapeFrame(Name(h),100,delta,BlendShapeBuffers.Empty,BlendShapeBuffers.Empty);
+#else
     result.AddBlendShapeFrame(Name(h),100,delta,null,null);
+#endif
    }
    return result;
   }catch{if(!direct&&result)OutfitGeometry.Free(result);throw;}

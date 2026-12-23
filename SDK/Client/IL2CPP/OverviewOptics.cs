@@ -14,11 +14,12 @@ internal sealed class OverviewOptics : IDisposable {
     internal float Motion => driver?.Enabled == true ? driver.state.Motion : 1;
     internal bool Lids => driver?.shade.Available == true;
 
-    internal OverviewOptics(Rig rig, Portrait portrait, EyeSettings settings, Action<string> report) {
+    internal OverviewOptics(Rig rig, Portrait portrait, EyeSettings settings, Action<string> report,
+                            PmxPlayer performance = null) {
         this.rig = rig;
         this.portrait = portrait;
         this.report = report;
-        try { driver = new EyeDriver(rig.P, rig.Skin, portrait, null, settings); }
+        try { driver = new EyeDriver(rig.P, rig.Skin, portrait, performance, settings); }
         catch (Exception error) { Disable(error); }
     }
 

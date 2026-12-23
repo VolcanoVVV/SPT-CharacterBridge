@@ -39,6 +39,7 @@ internal sealed class PreviewStage : IDisposable {
             equipment?.Restore();
             gaze.Restore();
             optics.Restore();
+            motion.Restore();
         }
         public void Dispose() {
             try { try { equipment?.Dispose(); } finally { gaze?.Dispose(); } }
@@ -50,6 +51,8 @@ internal sealed class PreviewStage : IDisposable {
     }
 
     readonly Profile profile;
+    Mesh prepared;
+    bool preparedOnce;
     readonly AssetBundle pack;
     readonly RigAssets assets;
     readonly Material[] templates;
@@ -170,18 +173,39 @@ internal sealed class PreviewStage : IDisposable {
         }
     }
 
+    void PrepareMesh(Rig rig) {
+        if (!preparedOnce) {
+            preparedOnce = true;
+            var source = rig.Skin.sharedMesh;
+            void Adopt(Mesh next) {
+                if (!next) return;
+                if (prepared && prepared != next) OutfitGeometry.Free(prepared);
+                prepared = next;
+            }
+            try { Adopt(UpperContactProfile.Prepare(profile, rig.Skin, source)); }
+            catch (Exception e) { log?.Invoke("Upper contact mesh: " + e.Message); }
+            try { Adopt(SleeveRoom.Prepare(profile, rig.Skin, prepared ? prepared : source)); }
+            catch (Exception e) { log?.Invoke("Sleeve mesh: " + e.Message); }
+            try { Adopt(ResponseMesh.Prepare(profile, rig.Skin, prepared ? prepared : source, prepared)); }
+            catch (Exception e) { log?.Invoke("Response mesh: " + e.Message); }
+        }
+        if (prepared) rig.Skin.sharedMesh = prepared;
+    }
+
     void Bind(Rig rig) {
         rig.SetPreview(true);
+        PrepareMesh(rig);
         var actor = new Actor();
         actors.Add(rig, actor);
         actor.motion = new OverviewMotion(rig, pack, assets, Environment.TickCount);
-        tune?.Invoke(actor.motion);
         Effect.Track(rig.Skin, null);
         Effect.SetPreview(rig.Skin, true);
-        actor.optics = new OverviewOptics(rig, Effect, eyes, log);
+        actor.motion.Attach(Effect);
+        tune?.Invoke(actor.motion);
+        actor.optics = new OverviewOptics(rig, Effect, eyes, log, actor.motion.Performance);
         actor.gaze = new OverviewGaze(rig, gaze, log);
         actor.equipment = Fit?.Invoke(rig);
-        log?.Invoke($"Preview rig {profile.id} eyes={actor.optics.Active} film={EyeDriver.Filter != null} lids={actor.optics.Lids}");
+        log?.Invoke($"Preview rig {profile.id} eyes={actor.optics.Active} film={EyeDriver.Filter != null} lids={actor.optics.Lids} pmx={actor.motion.Performance != null} secondary={actor.motion.Secondary?.Count ?? 0}");
     }
 
     void Release(Rig rig) {
@@ -278,7 +302,7 @@ internal sealed class PreviewStage : IDisposable {
         stale.Clear();
     }
 
-    internal bool Prepare(Camera camera) {
+    internal bool Prepare(Camera camera, Portrait.Batch batch = null) {
         if (disposed || !camera) return false;
         if (!camera.targetTexture || (camera.cameraType != CameraType.Game && camera.cameraType != CameraType.Preview)) {
             if (Effect.HasView(camera)) Effect.Detach(camera);
@@ -296,7 +320,7 @@ internal sealed class PreviewStage : IDisposable {
         }
         GuardAssembly(camera);
         TrackVisible();
-        if (!Effect.PrepareOverview(camera)) return false;
+        if (!Effect.PrepareOverview(camera, batch)) return false;
         foreach (var pair in actors) {
             var rig = pair.Key;
             if (rig.Showing && rig.Skin && (camera.cullingMask & (1 << rig.Skin.gameObject.layer)) != 0)
@@ -337,6 +361,8 @@ internal sealed class PreviewStage : IDisposable {
         try { bodies.Dispose(); }
         finally {
             Effect.Dispose();
+            if (prepared) OutfitGeometry.Free(prepared);
+            prepared = null;
             foreach (var host in hosts) host.Release();
             cameras.Clear();
             finished.Clear();

@@ -86,7 +86,11 @@ namespace CharacterBridge {
     var dir=new Vector3(-side*.52f*Ramp(.08f,1.05f,width),Mathf.Clamp(.012f-h*.25f,-.23f,.23f),-1);
     delta[i]=dir*(depth*edge*shell*basis);
    }
+#if CB_IL2CPP
+   mesh.AddBlendShapeFrame(Shape(k),100,delta,BlendShapeBuffers.Empty,BlendShapeBuffers.Empty);
+#else
    mesh.AddBlendShapeFrame(Shape(k),100,delta,null,null);
+#endif
   }
   return true;
  }

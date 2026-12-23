@@ -50,8 +50,9 @@ internal static class PreviewStageTests {
             resources.Activate();
             var style = new PortraitStyle();
             style.Apply(resources.Contour, 1);
+            OverviewMotion bound = null;
             using var stage = new PreviewStage(p, pack, assets, assets.Avatar.sharedMaterials, shader, 0,
-                new EyeSettings(), new GazeSettings(), skin => parts.Contains(skin) ? allow : false, null, message => {
+                new EyeSettings(), new GazeSettings(), skin => parts.Contains(skin) ? allow : false, motion => bound = motion, message => {
                     if (!message.StartsWith("Portrait ") && !message.StartsWith("Preview rig ")) errors.Add(message);
                     Debug.Log(message);
                 });
@@ -92,8 +93,11 @@ internal static class PreviewStageTests {
             }
             var originalFrame = Read("HeadHost");
             int count = 0;
+            var batch = new Portrait.Batch();
+            bool shared = false;
             void Before(Camera cam) {
-                if (cam == camera && stage.Prepare(cam)) count++;
+                batch.Reset();
+                if (cam == camera && stage.Prepare(cam, shared ? batch : null)) count++;
             }
             void After(Camera cam) { if (cam == camera) stage.After(cam); }
             Camera.onPreCull += Before;
@@ -163,6 +167,7 @@ internal static class PreviewStageTests {
                 Require(stage.Effect.LastHosts == 3 && stage.Actors == 0 && hosts.Any(x => !x.Equals(hosts[0])),
                     "Incomplete account preview " + stage.Effect.LastHosts);
                 allow = null;
+                shared = true;
                 stage.Observe(head, true);
                 stage.Tick(1f / 60);
                 parts[1].forceRenderingOff = true;
@@ -178,6 +183,13 @@ internal static class PreviewStageTests {
                 allow = true;
                 camera.Render();
                 Debug.Log("WORKSHOP FIRST CAMERA PASS " + p.id);
+                Require(bound != null && (p.art.role?.performance == null || bound.Performance != null), "Missing PMX player");
+                if (p.secondary?.Length > 0) Require(bound.Secondary != null, "Missing secondary motion");
+                float phase = bound.Performance?.Phase ?? 0;
+                stage.Restore();
+                stage.Tick(1f / 60);
+                if (bound.Performance != null) Require(bound.Performance.Phase != phase, "PMX clock stalled");
+                Debug.Log($"WORKSHOP MOTION PASS {p.id} pmx={bound.Performance != null} secondary={bound.Secondary?.Count ?? 0}");
                 Require(stage.Actors == 1 && stage.Effect.LastHosts == 0 && stage.Effect.LastDraws == 1,
                     "Double draw or missing full preview " + string.Join(",", errors));
                 Require(parts.All(s => s.forceRenderingOff), "Host not suppressed");

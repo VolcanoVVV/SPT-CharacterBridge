@@ -10,8 +10,9 @@ namespace CharacterBridge;
 
 // Listen before the first preview is drawn. A player icon can be rendered
 // once and cached without ever constructing an OverallScreen or PlayerModelView.
-internal sealed class OverviewRuntime : IDisposable
+internal sealed partial class OverviewRuntime : IDisposable
 {
+    readonly Portrait.Batch batch = new();
     private static OverviewRuntime listener;
     private readonly RoleDiscovery discovery;
     internal string FocusRole
@@ -48,6 +49,7 @@ internal sealed class OverviewRuntime : IDisposable
         this.rendering = rendering;
         before = new Action<Camera>(Before);
         after = new Action<Camera>(After);
+        submitLenses = new Action<Camera>(SubmitLenses);
     }
 
     private void Start()
@@ -80,6 +82,9 @@ internal sealed class OverviewRuntime : IDisposable
         }
         catch (Exception error) { log("Preview icon cache unchanged: " + error.Message); }
         HookAssembly(typeof(EFT.UI.PlayerModelView), "OnLoadingCompleted", nameof(ViewReady));
+        HookAssembly(typeof(EFT.UI.CameraImage), "SetupPreCull", nameof(LensCamera));
+        HookAssembly(typeof(EFT.UI.CameraImage), "CleanUp", nameof(ReleaseCamera));
+        Camera.onPreRender += submitLenses;
         HookAssembly(typeof(EFT.PlayerBody), "SetSkin", nameof(BodyChanged));
         HookAssembly(typeof(EFT.PlayerBody), "UpdatePlayerRenders", nameof(BodyChanged));
         log("Portrait preview cameras active, skin notifications=" + notifications);
@@ -235,6 +240,8 @@ internal sealed class OverviewRuntime : IDisposable
             if (camera.targetTexture && (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.Preview))
                 Discover(camera);
             rendering.Workshop?.BeforeCamera(camera);
+            batch.Reset();
+            batch.LocalComposite = rendering.Local;
             foreach (var role in roles.Values)
             {
                 try { role.Before(camera); }
@@ -249,6 +256,7 @@ internal sealed class OverviewRuntime : IDisposable
     private void After(Camera camera)
     {
         if (!subscribed || !camera) return;
+        RestoreLenses(camera);
         rendering.Workshop?.AfterCamera(camera);
         foreach (var role in roles.Values)
         {
@@ -278,6 +286,7 @@ internal sealed class OverviewRuntime : IDisposable
     private void Update()
     {
         if (!subscribed) Start();
+        RestoreLenses();
         Drain();
         if (rendering.Workshop?.Opened == true) DiscoverControls();
         styleDirty = rendering.Refresh();
@@ -341,9 +350,12 @@ internal sealed class OverviewRuntime : IDisposable
             subscribed = false;
             try { Camera.onPreCull -= before; } catch (Exception e) { log(e.Message); }
             try { Camera.onPostRender -= after; } catch (Exception e) { log(e.Message); }
+            try { Camera.onPreRender -= submitLenses; } catch (Exception e) { log(e.Message); }
             try { hooks?.UnpatchSelf(); } catch (Exception e) { log(e.Message); }
             hooks = null;
         }
+        DisposeLenses();
+        batch.Reset();
         foreach (var role in roles.Values)
             try { role.Dispose(); } catch (Exception e) { log("Preview release: " + e); }
         roles.Clear();
@@ -450,7 +462,7 @@ internal sealed class OverviewRuntime : IDisposable
                 if (!candidate) return;
                 Bind();
             }
-            stage.Prepare(camera);
+            stage.Prepare(camera, owner.rendering.Shared ? owner.batch : null);
         }
 
         internal void Fault(Camera camera, Exception error)

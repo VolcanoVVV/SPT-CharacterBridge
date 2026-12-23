@@ -13,10 +13,14 @@ namespace CharacterBridge {
   Camera attached;
   readonly CommandBuffer draw = new CommandBuffer { name="PreviewLens / continuous eyewear" };
   readonly Dictionary<Material,int> bestLod=new Dictionary<Material,int>();
+#if CB_IL2CPP
+  readonly Il2CppSystem.Collections.Generic.List<Material> slots=new(8);
+#else
   readonly List<Material> slots=new List<Material>();
+#endif
   readonly List<(Renderer renderer,int index,Material original,int lod)> swaps=new List<(Renderer,int,Material,int)>();
   readonly Dictionary<Material,Material> cache=new Dictionary<Material,Material>();
-  readonly Plane[] planes=new Plane[6];
+  readonly Portrait.PlaneBuffer planes=new Portrait.PlaneBuffer();
   Camera owner;
   public int Count => swaps.Count;
   public bool Attached => !ReferenceEquals(attached,null);
@@ -24,16 +28,28 @@ namespace CharacterBridge {
   AssetBundle shaders;
   public Shader LensShader=>continuous;
   public static LensPass FromEmbedded(){
+#if CB_IL2CPP
+   return FromBundle(PortraitResources.Embedded("Lens"));
+#else
    const string key="CharacterBridge.Lens.bundle";
    using var stream=typeof(LensPass).Assembly.GetManifestResourceStream(key)
     ??throw new System.IO.FileNotFoundException(key);
    using var bytes=new System.IO.MemoryStream();
    stream.CopyTo(bytes);
    var bundle=AssetBundle.LoadFromMemory(bytes.ToArray());
-   if(!bundle)throw new System.IO.InvalidDataException(key);
+   return FromBundle(bundle);
+#endif
+  }
+  internal static LensPass FromBundle(AssetBundle bundle){
+   if(!bundle)throw new System.IO.InvalidDataException("Lens bundle");
    try{
+#if CB_IL2CPP
+    var lens=RigAssets.Load<Shader>(bundle,"assets/editor/previewlens/lens.shader");
+    var hide=RigAssets.Load<Shader>(bundle,"assets/editor/previewlens/hide.shader");
+#else
     var lens=bundle.LoadAsset<Shader>("Assets/Editor/PreviewLens/Lens.shader");
     var hide=bundle.LoadAsset<Shader>("Assets/Editor/PreviewLens/Hide.shader");
+#endif
     if(!lens||!hide||!lens.isSupported||!hide.isSupported||lens.passCount<2)
      throw new NotSupportedException("Missing preview lens shader passes");
     return new LensPass(lens,hide){shaders=bundle};
@@ -81,19 +97,24 @@ namespace CharacterBridge {
    owner=cam;
    try {
     if(cache.Count>64)ClearCache();
-    GeometryUtility.CalculateFrustumPlanes(cam,planes);
+    planes.Calculate(cam);
     draw.Clear();
     bestLod.Clear();
     foreach(var r in eyewear){
      if(!r||!r.enabled||r.forceRenderingOff||!r.gameObject.activeInHierarchy||
         (cam.cullingMask&(1<<r.gameObject.layer))==0||r.shadowCastingMode==ShadowCastingMode.ShadowsOnly||
-        !GeometryUtility.TestPlanesAABB(planes,r.bounds))continue;
+        !planes.Intersects(r.bounds))continue;
      r.GetSharedMaterials(slots);
      bool dirty=false;
      for(int i=0;i<slots.Count;i++){
       var src=slots[i];
       if(!IsLens(src))continue;
+#if CB_IL2CPP
+      var sk=r.TryCast<SkinnedMeshRenderer>();
+      var mesh=sk?sk.sharedMesh:r.GetComponent<MeshFilter>()?.sharedMesh;
+#else
       var mesh=r is SkinnedMeshRenderer sk?sk.sharedMesh:r.GetComponent<MeshFilter>()?.sharedMesh;
+#endif
       if(!mesh||i>=mesh.subMeshCount)continue;
       int lod=Lod(r);
       if(lod>=0&&(!bestLod.TryGetValue(src,out var best)||lod<best))bestLod[src]=lod;
@@ -138,7 +159,9 @@ namespace CharacterBridge {
     // The deferred scene depth is still valid here, before the MSAA target resolves.
     int w=cam.pixelWidth,h=cam.pixelHeight;
     layer=RenderTexture.GetTemporary(w,h,0,RenderTextureFormat.ARGB32);
-    if(!layer||!layer.IsCreated())throw new InvalidOperationException("Lens layer unavailable");
+    // Unity 6 may defer allocating the backing surface until the first bind.
+    if(!layer||(!layer.IsCreated()&&!layer.Create()))
+     throw new InvalidOperationException($"Lens layer unavailable ({w}x{h})");
     layer.filterMode=FilterMode.Bilinear;
     draw.SetRenderTarget(new RenderTargetIdentifier(layer),BuiltinRenderTextureType.CameraTarget);
     draw.SetViewport(new Rect(0,0,w,h));
