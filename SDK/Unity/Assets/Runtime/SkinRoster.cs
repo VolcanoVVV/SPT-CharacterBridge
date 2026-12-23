@@ -12,6 +12,7 @@ namespace CharacterBridge {
    public Mesh mesh;
    public Transform root;
    public bool needsBones;
+   public int missed,skip;
    public int state=-1;
   }
   readonly HashSet<string> names=new HashSet<string>(StringComparer.Ordinal);
@@ -55,6 +56,16 @@ namespace CharacterBridge {
    foreach(var entry in known)entry.state=-1;
    dirty=true;
   }
+  bool WaitingForBones(SkinnedMeshRenderer skin,Mesh mesh){
+   var bones=skin.bones;
+   if(bones.Length==0)return true;
+   if(bodyNames.Contains(mesh.name))return false;
+   // The hand solver requires a complete array. Host loaders can publish
+   // a sized array before populating the finger entries.
+   if(bones.Length!=mesh.bindposeCount)return true;
+   for(int i=0;i<bones.Length;i++)if(!bones[i])return true;
+   return false;
+  }
   public bool Refresh(Action<List<SkinnedMeshRenderer>> reconcile){
    for(int i=known.Count-1;i>=0;i--){
     var entry=known[i];
@@ -69,10 +80,19 @@ namespace CharacterBridge {
               (go.layer<<3)|((int)skin.shadowCastingMode<<8);
     // The same native Transform can be represented by a different managed wrapper.
     if(state==entry.state&&mesh==entry.mesh&&(ReferenceEquals(root,entry.root)||root==entry.root)){
-     if(!entry.needsBones||(state&3)!=3||skin.bones.Length==0)continue;
+     if(!entry.needsBones||(state&3)!=3)continue;
+     // Retry immediately during assembly. A permanently empty slot must not
+     // allocate a bone snapshot on every camera callback. Rebind bypasses this.
+     if(entry.skip>0){entry.skip--;continue;}
+     if(WaitingForBones(skin,mesh)){
+      entry.missed=Math.Min(entry.missed+1,6);
+      if(entry.missed>=3)entry.skip=(1<<(entry.missed-2))-1;
+      continue;
+     }
      entry.needsBones=false;
     }else{
-     entry.needsBones=mesh&&(state&3)==3&&bodyNames.Contains(mesh.name)&&skin.bones.Length==0;
+     entry.missed=entry.skip=0;
+     entry.needsBones=mesh&&(state&3)==3&&names.Contains(mesh.name)&&WaitingForBones(skin,mesh);
     }
     entry.mesh=mesh;entry.root=root;entry.state=state;dirty=true;
    }

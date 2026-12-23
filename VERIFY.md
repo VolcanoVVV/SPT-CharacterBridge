@@ -127,7 +127,7 @@ $check = & ./SDK/Tests/NativeRig/New-NativeRigCheck.ps1 -Workspaces $p,$d -GameD
 
 ## 0.9.0 P4 · 全身骨架与交互离线回归
 
-执行前准备上面两份通过 Unity 6 回读的角色工作目录。脚本只复制已验证的展示包和头、上衣、下装宿主包，使用副本中的 SPT_Runtime，运行完恢复本进程的环境变量。分别运行四次 Unity 批处理，将结果写入 Run.log、Rifles.log、Props.log、Wrists.log。
+执行前准备上面两份通过 Unity 6 回读的角色工作目录。脚本只复制已验证的展示包和头、上衣、下装及手部宿主包，使用副本中的 SPT_Runtime，运行完恢复本进程的环境变量。分别运行四次 Unity 批处理，将结果写入 Run.log、Rifles.log、Props.log、Wrists.log。
 
 ```powershell
 $interactions = & ./SDK/Tools/TestUnity6Interactions.ps1 -Workspaces $p,$d -Editor $env:CB_UNITY -VerifyInputs
@@ -138,6 +138,8 @@ $interactions = & ./SDK/Tools/TestUnity6Interactions.ps1 -Workspaces $p,$d -Edit
 - 5.0 客户端编译全身求解器和共享运行时依赖，按原始骨长计算约束。原有正常启动路径仍只做资源发现，不接管玩家。渲染管线、角色扩展、动态布料、游戏内玩家装配及实战验收仍需独立验证。
 
 ### 角色绑定与异常恢复
+
+Run.log 每名角色需有 `HAND BINDINGS PASS` 记录。手部检查覆盖空骨架、部分填充、同一根骨下的手指重绑、停用再启用、外部网格替换和释放。骨骼长期不完整时，读取骨骼数组的间隔逐步放宽至最多 16 次刷新。收到重新装配通知时立即复查。稳定状态预热后合计测量 120 次列表刷新和手部更新的编辑器托管分配。
 
 同一条交互测试命令还会把客户端 BodyBindings、GearVisibility 和相应测试复制到隔离工程。Run.log 须分别包含两名角色的 `BINDINGS PASS` 和一次 `GEAR VISIBILITY PASS`。两名角色各用两套独立宿主骨架测试，检查同款角色并存、替换单个部件、重复部件、预隐藏、姿态及扩展异常、单个宿主退出和重复释放。装备检查覆盖当前相机、其他相机、手持瞄具和已销毁组件。
 

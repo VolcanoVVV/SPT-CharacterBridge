@@ -15,12 +15,14 @@ $trial = & "$PSScriptRoot/TestUnity6.ps1" -Editor $Editor -PassThru -VerifyInput
 $receipt = Get-Content -LiteralPath "$sdk/SHA256SUMS.txt"
 $inputs = @{
     'Author/upper.paths'='upper.paths'
+    'Author/hand.paths'='hand.paths'
     'Tests/InteractionTests.cs'='Unity/Assets/InteractionTests.cs'
     'Tests/NativeRig/BodyExercise.cs'='Unity/Assets/BodyExercise.cs'
     'Tests/NativeRig/ProbeSkeleton.cs'='Unity/Assets/ProbeSkeleton.cs'
     'Tests/MeleeGripTests.cs'='Unity/Assets/MeleeGripTests.cs'
     'Tests/PreviewHeldTests.cs'='Unity/Assets/PreviewHeldTests.cs'
     'Client/IL2CPP/BodyBindings.cs'='Unity/Assets/BodyBindings.cs'
+    'Client/IL2CPP/HandBindings.cs'='Unity/Assets/HandBindings.cs'
     'Client/GearVisibility.cs'='Unity/Assets/GearVisibility.cs'
     'Tests/GearVisibilityTests.cs'='Unity/Assets/GearVisibilityTests.cs'
 }
@@ -46,7 +48,7 @@ foreach ($workspace in $Workspaces) {
     $name = $id.ToLowerInvariant()
     Assert-CbPlainPath "$workspace/role-bundles.sha256" -IgnorePins
     $hashes = Get-Content -LiteralPath "$workspace/role-bundles.sha256"
-    foreach ($key in "characterbridge/$name.bundle","volcano_$name/head.bundle","volcano_$name/top.bundle","volcano_$name/bottom.bundle") {
+    foreach ($key in "characterbridge/$name.bundle","volcano_$name/head.bundle","volcano_$name/top.bundle","volcano_$name/bottom.bundle","volcano_$name/hands.bundle") {
         $rel = "SPT_Runtime/user/mods/Volcano-$id/bundles/$key"
         $src = "$workspace/ServerStage/$rel"
         Assert-CbUnity6Bundle $src
@@ -74,6 +76,7 @@ try {
                     "ROSTER PASS $id"
                     "BINDINGS PASS $id"
                     "BODY PROBE PASS $id frames=31"
+                    "HAND BINDINGS PASS $id updates=120 bytes=0"
                     "ALLOC $id 120 updates=0"
                     foreach ($rate in 30,60,120) { "CHECK $id fps=$rate "; "GRIP $id fps=$rate " }
                 }

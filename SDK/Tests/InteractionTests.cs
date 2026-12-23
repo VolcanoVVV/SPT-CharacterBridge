@@ -231,6 +231,67 @@ public static class InteractionTests {
    Debug.Log("BINDINGS PASS "+p.id+" 120 updates="+allocated);
   }finally{Object.DestroyImmediate(alternate.gameObject);}
  }
+ static void CheckHandBindings(Profile p,GameObject prefab,string dir){
+  var file=Path.GetFullPath(Path.Combine(dir,"volcano_"+p.id.ToLowerInvariant(),"hands.bundle"));
+  var bundle=AssetBundle.LoadFromFile(file);
+  var root=new GameObject("Hand binding fixture");
+  try{
+   var mesh=bundle.LoadAllAssets<GameObject>().Single().GetComponentInChildren<SkinnedMeshRenderer>(true).sharedMesh;
+   var paths=File.ReadAllLines("../hand.paths");
+   var bones=CharacterBridge.Tests.ProbeSkeleton.Create(root,paths,mesh);
+   var host=root.AddComponent<SkinnedMeshRenderer>();
+   host.sharedMesh=mesh;host.rootBone=bones[0];
+   int shape=mesh.GetBlendShapeIndex("PMX_Rest");
+   if(shape>=0)host.SetBlendShapeWeight(shape,17);
+   var roster=new SkinRoster();roster.Register(p);
+   var avatar=prefab.GetComponentInChildren<SkinnedMeshRenderer>(true);
+   var errors=new List<Exception>();
+   using var hands=new HandBindings(p,avatar,new HandValues(),errors.Add);
+   Action<List<SkinnedMeshRenderer>> refresh=hands.Reconcile;
+   void Tick(){roster.Refresh(refresh);hands.Update(1,MotionContacts.Quality.High);}
+   Check(roster.Observe(host,true),"unseen hand skin");
+   Tick();Check(hands.Count==0,"premature hand binding");
+   var partial=(Transform[])bones.Clone();partial[10]=null;
+   host.bones=partial;Tick();Check(hands.Count==0,"partial finger array");
+   host.bones=bones;Tick();
+   Check(hands.Count==1&&host.sharedMesh!=mesh,"late hand skeleton");
+   var copy=host.sharedMesh;
+   for(int i=0;i<16;i++)Tick();
+   long before=GC.GetAllocatedBytesForCurrentThread();
+   for(int i=0;i<120;i++)Tick();
+   long bytes=GC.GetAllocatedBytesForCurrentThread()-before;
+   Check(bytes==0&&host.sharedMesh==copy,"unstable hand updates "+bytes);
+   var alternate=CharacterBridge.Tests.ProbeSkeleton.Create(root,paths,mesh);
+   alternate[0]=bones[0];
+   host.bones=alternate;roster.Observe(host,true);Tick();
+   Check(hands.Count==1&&host.sharedMesh!=mesh&&host.sharedMesh!=copy,"pooled finger hierarchy");
+   host.enabled=false;Tick();
+   Check(hands.Count==0&&host.sharedMesh==mesh&&(shape<0||host.GetBlendShapeWeight(shape)==17),"disable hand restoration");
+   host.enabled=true;Tick();Check(hands.Count==1&&host.sharedMesh!=mesh,"hand reactivation");
+   host.bones=partial;roster.Observe(host,true);Tick();
+   for(int i=0;i<100;i++)Tick();
+   Check(hands.Count==0&&host.sharedMesh==mesh,"incomplete pooled skin");
+   host.bones=alternate;
+   for(int i=0;i<16;i++)Tick();
+   Check(hands.Count==1,"bounded retry did not recover");
+   host.bones=partial;roster.Observe(host,true);Tick();
+   for(int i=0;i<100;i++)Tick();
+   host.bones=alternate;roster.Observe(host,true);Tick();
+   Check(hands.Count==1,"rebind must bypass deferred scan");
+   var foreign=Object.Instantiate(mesh);
+   try{
+    foreign.name="unrelated mesh";host.sharedMesh=foreign;Tick();
+    Check(hands.Count==0&&host.sharedMesh==foreign,"replaced foreign mesh");
+    host.sharedMesh=mesh;Tick();Check(hands.Count==1,"hand reacquisition");
+    hands.Dispose();hands.Dispose();roster.Invalidate();Tick();
+    Check(hands.Count==0&&host.sharedMesh==mesh&&host.bones.SequenceEqual(alternate)&&errors.Count==0,"terminal hand release");
+   }finally{Object.DestroyImmediate(foreign);}
+   Debug.Log("HAND BINDINGS PASS "+p.id+" updates=120 bytes="+bytes);
+  }finally{
+   Object.DestroyImmediate(root);
+   if(bundle)bundle.Unload(true);
+  }
+ }
  static void Test(string id,bool rifles,bool props,bool wrists,bool baseline){
   string dir=Path.Combine(Environment.GetEnvironmentVariable("CB_GAME"),"SPT_Runtime/user/mods/Volcano-"+id+"/bundles");
   var pack=AssetBundle.LoadFromFile(Path.Combine(dir,"characterbridge",id.ToLowerInvariant()+".bundle"));
@@ -257,6 +318,7 @@ public static class InteractionTests {
   if(matcher.Groups(parts.Take(2)).Any())throw new Exception("不完整套装被错误识别");
   if(!rifles&&!props&&!wrists){
    CheckRoster(p,matcher,parts);CheckBindings(p,prefab,parts);
+   CheckHandBindings(p,prefab,dir);
    int frames=CharacterBridge.Tests.BodyExercise.Run(p,prefab,paths,parts.Select(part=>part.sharedMesh).ToArray()).Count();
    Check(frames==31,"incomplete body exercise");
    Debug.Log("BODY PROBE PASS "+id+" frames="+frames);
