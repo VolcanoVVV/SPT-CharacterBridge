@@ -133,6 +133,17 @@ $check = & ./SDK/Tests/NativeRig/New-NativeRigCheck.ps1 -Workspaces $p,$d -GameD
 
 读取器按完整地址索引当前包，不再依赖 AssetBundle.Contains 判断可选文件。已列出的文件仍须按类型加载，声明必需却缺文件时拒绝加载。Unity 6 交互测试的 DISPLAY PASS 应分别显示佩丽卡 pmx=False 和达妮娅 pmx=True，并确认各自的 Portrait。游戏端另核对 PMX listed 与 loaded 以及两次卸载，不能用编辑器结果代替。
 
+### P4 游戏复验通过 · 隔离骨架
+
+SPT 5.0.0 / EFT 1.3.5.48982，检查模块 `11c3f0a0-1536-4fa1-a2d4-00327b0314ae`，DLL SHA256 `82698852A07432B4897883F8D9609BB69DC3467E90DD3EE1F1494CD8E3DF7C44`。总览 7/7 个蒙皮具有根骨，独立记录和 BepInEx 日志的 21 条事件逐项同序匹配。记录 SHA256 `8371F9703CB916B4C93CF6D403DC96B35EF17C82539A879C910B3CDE687DCC7F`。
+
+| 角色 | 手部路径与运动 | PMX 列出/加载 | 全身平移 | 材质及卸载 |
+| --- | --- | --- | --- | --- |
+| 佩丽卡 | host，139.651 mm | 否/否 | 60 mm | Portrait 通过，宿主恢复并卸载 |
+| 达妮娅 | rest，118.600 mm | 是/是 | 60 mm | Portrait 通过，宿主恢复并卸载 |
+
+手部与全身各记录 31 帧。佩丽卡按预期采用宿主拓扑。此次仅由原生玩家总览触发，驱动骨架仍由测试生成。真实玩家骨架、着装、可见性和合成仍需另验。
+
 ## 0.9.0 P4 · 全身骨架与交互离线回归
 
 执行前准备上面两份通过 Unity 6 回读的角色工作目录。脚本只复制已验证的展示包和头、上衣、下装及手部宿主包，使用副本中的 SPT_Runtime，运行完恢复本进程的环境变量。分别运行四次 Unity 批处理，将结果写入 Run.log、Rifles.log、Props.log、Wrists.log。
