@@ -117,6 +117,9 @@ internal sealed partial class OverviewRuntime : IDisposable
         notifications = Listen<BridgeSkinAppliedPatch>();
         Listen<BridgeIconVersionPatch>();
         Listen<BridgeModelReadyPatch>();
+        Listen<BridgeWeaponStartPatch>();
+        Listen<BridgeWeaponEndPatch>();
+        Listen<BridgeWeaponIdlePatch>();
         Listen<BridgeCameraSetupPatch>();
         Listen<BridgeCameraReleasePatch>();
         Camera.onPreRender += submitLenses;
@@ -665,6 +668,7 @@ internal sealed partial class OverviewRuntime : IDisposable
                         }
                         catch (Exception error) { owner.log("Hand gear palette unavailable: " + error.Message); }
                     }
+                    next.SamplePreviewAtCull = !player;
                     next.Fit = rig => workshop.Fit(rig, effect, templates, player ? owner.players.Actor(rig.Drivers[0]) : null);
                 }
                 Apply(next);

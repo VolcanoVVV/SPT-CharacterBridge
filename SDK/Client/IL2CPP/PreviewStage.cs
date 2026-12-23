@@ -121,7 +121,9 @@ internal sealed class PreviewStage : IDisposable {
     readonly Dictionary<SkinnedMeshRenderer, Host> index = new Dictionary<SkinnedMeshRenderer, Host>();
     readonly List<Host> hosts = new List<Host>();
     readonly List<SkinnedMeshRenderer> visible = new List<SkinnedMeshRenderer>();
-    readonly Action<Rig> pose;
+    readonly Action<Rig> pose, firstPose;
+    internal bool SamplePreviewAtCull;
+    bool pendingPose;
     readonly HashSet<Camera> cameras = new HashSet<Camera>();
     readonly HashSet<Camera> finished = new HashSet<Camera>();
     readonly List<Camera> stale = new List<Camera>();
@@ -154,6 +156,7 @@ internal sealed class PreviewStage : IDisposable {
         this.tune = tune;
         this.allowFull = allowFull;
         pose = Pose;
+        firstPose = FirstPose;
         bodies = new BodyBindings(profile, assets.Prefab, Bind, e => log?.Invoke("Preview rig " + profile.id + ": " + e), Release);
         bodies.RetainHidden = equipped;
         Effect = new Portrait(profile, shader);
@@ -449,7 +452,10 @@ internal sealed class PreviewStage : IDisposable {
         Reconcile(true);
         UpdateHands(null);
         int count = bodies.Count;
-        bodies.Update(pose);
+        // MenuPlayerPoser finishes its IK in LateUpdate, potentially after
+        // BridgeDriver. Consume that final sample once, before the first draw.
+        pendingPose = !World && SamplePreviewAtCull && count > 0;
+        if (!pendingPose) bodies.Update(pose);
         if (bodies.Count != count) dirty = true;
         if (World && Weather != null && response.Step(Weather, profile.art, Effect.ReceivesWeather, out float rain))
             Effect.Weather(-1, response.Wet, rain);
@@ -483,9 +489,12 @@ internal sealed class PreviewStage : IDisposable {
         }
         RestoreAssembly();
         RefreshHosts();
-        if (Reconcile(false) && bodies.Count != 0) {
+        bool changed = Reconcile(false);
+        if ((pendingPose || changed) && bodies.Count != 0) {
             if (delta <= 0) delta = CharacterDetail.PresentationDelta(!World, Time.unscaledDeltaTime);
-            bodies.Update(FirstPose);
+            bool sample = pendingPose;
+            pendingPose = false;
+            bodies.Update(sample ? pose : firstPose);
         }
         if (Hosts == 0) {
             if (Effect.HasCapture(camera)) Effect.Detach(camera);

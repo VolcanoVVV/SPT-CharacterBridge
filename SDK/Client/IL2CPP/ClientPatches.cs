@@ -74,6 +74,41 @@ internal sealed partial class OverviewRuntime
     }
 
     [IgnoreAutoPatch]
+    sealed class BridgeWeaponStartPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.DeclaredMethod(typeof(MenuPlayerPoser), "OnWeaponOperationStart", Type.EmptyTypes);
+        [PatchPostfix]
+        static void Postfix(MenuPlayerPoser __instance) => Operation(__instance, true);
+    }
+
+    [IgnoreAutoPatch]
+    sealed class BridgeWeaponEndPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.DeclaredMethod(typeof(MenuPlayerPoser), "OnWeaponOperationEnd", Type.EmptyTypes);
+        [PatchPostfix]
+        static void Postfix(MenuPlayerPoser __instance) => Operation(__instance, false);
+    }
+
+    [IgnoreAutoPatch]
+    sealed class BridgeWeaponIdlePatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.DeclaredMethod(typeof(MenuPlayerPoser), "OnWeaponIdleStart", Type.EmptyTypes);
+        [PatchPostfix]
+        static void Postfix(MenuPlayerPoser __instance) => Operation(__instance, false);
+    }
+
+    static void Operation(MenuPlayerPoser poser, bool moving)
+    {
+        var current = listener;
+        if (current == null || current.mainThread != Environment.CurrentManagedThreadId || !poser) return;
+        try { current.rendering.Workshop?.PreviewOperation(poser, moving); }
+        catch (Exception e) { current.log("Preview weapon event skipped: " + e.Message); }
+    }
+
+    [IgnoreAutoPatch]
     sealed class BridgeModelReadyPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod() =>

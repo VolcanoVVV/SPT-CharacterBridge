@@ -180,6 +180,7 @@ try {
                     "PORTRAIT RECOVERY PASS $id differences=0"
                     "SIZE PASS native/view/restore/ownership"
                     if ($id -in 'Daniya','Perlica') { "HAND VOLUME $id " }
+                    "PREVIEW LATE POSE PASS $id"
                     "HAND SCALE PASS $id"
                     "HAND STAGE PASS $id"
                     "PLAYER MONO PASS $id"
@@ -208,7 +209,7 @@ try {
                     "ALLOC $id 120 updates=0"
                     foreach ($rate in 30,60,120) { "CHECK $id fps=$rate "; "GRIP $id fps=$rate " }
                 }
-                Rifles { foreach ($rate in 30,60,120) { "RIFLE $id hz=$rate "; "WORKSHOP SCALE PASS $id hz=$rate " } }
+                Rifles { foreach ($rate in 30,60,120) { "RIFLE $id hz=$rate "; "PREVIEW INSPECT PASS $id hz=$rate "; "WORKSHOP SCALE PASS $id hz=$rate " } }
                 Props { foreach ($rate in 30,60,120) { "PROPS $id hz=$rate " } }
                 Wrists { "WRIST $id seam=" }
             }

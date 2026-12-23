@@ -436,6 +436,29 @@ internal static class PreviewStageTests {
                 Require(parts.All(s => s.forceRenderingOff), "Host not suppressed");
                 Require(fittings.Count == 1 && fittings[0].poses > 0 && fittings[0].begins == 1 &&
                     fittings[0].ends == 1, "Missing actor equipment callbacks");
+                // A menu poser may animate its hands after our LateUpdate.
+                // The first eligible camera must see that final sample, and
+                // another render must not advance the pose or animation clock.
+                stage.SamplePreviewAtCull = true;
+                stage.Restore();
+                int poses = fittings[0].poses;
+                stage.Tick(1f / 60);
+                Require(fittings[0].poses == poses, "Early preview sample");
+                var liveRig = stage.Snapshots().Single().rig;
+                var sourceWrist = parts.SelectMany(part => part.bones).First(b => b && b.name == "Base HumanRPalm");
+                var name = p.joints.Single(j => j.driver == "Base HumanRPalm").source;
+                var displayWrist = liveRig.Skin.bones.First(b => b && b.name == name);
+                var priorWrist = sourceWrist.localRotation;
+                var priorDisplay = displayWrist.rotation;
+                sourceWrist.localRotation *= Quaternion.Euler(24,37,18);
+                camera.Render();
+                var drawn = displayWrist.rotation;
+                camera.Render();
+                Require(fittings[0].poses == poses+1 && Quaternion.Angle(priorDisplay,drawn)>20 &&
+                    Quaternion.Angle(drawn,displayWrist.rotation)<.1f,"Stale or double preview pose");
+                sourceWrist.localRotation = priorWrist;
+                stage.SamplePreviewAtCull = false;
+                Debug.Log("PREVIEW LATE POSE PASS " + p.id);
                 foreach (float scale in new[] { .8f, 1.15f, 1f }) {
                     var last = fittings.Last();
                     var countBefore = fittings.Count;

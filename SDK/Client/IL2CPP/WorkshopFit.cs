@@ -109,6 +109,11 @@ internal sealed partial class WorkshopRuntime
         catch (Exception e) { observer.log("Workshop undress: " + e.Message); }
     }
 
+    internal void PreviewOperation(MenuPlayerPoser poser, bool moving)
+    {
+        foreach (var equipment in fitted) equipment.Operation(poser, moving);
+    }
+
     sealed partial class Equipment : PreviewStage.IEquipment
     {
         readonly WorkshopRuntime owner;
@@ -143,8 +148,37 @@ internal sealed partial class WorkshopRuntime
             Body = actor ? actor.PlayerBody : view.PlayerBody;
         }
 
+        readonly PreviewAnimator previewAnimator = new();
+        Transform operationWeapon;
+        bool animatorFailed;
+
+        internal void Operation(MenuPlayerPoser poser, bool moving)
+        {
+            if (!rig.Preview || !ValidOwner || view.ModelPlayerPoser != poser) return;
+            var next = moving ? FindHeld() : null;
+            if (operationWeapon == next) return;
+            operationWeapon = next;
+            owner.log($"Preview weapon {rig.P.id} operation={(next ? "start" : "end")}");
+        }
+
+        void FollowAnimator()
+        {
+            if (animatorFailed) return;
+            try
+            {
+                var poser = ValidOwner ? view.ModelPlayerPoser : null;
+                previewAnimator.Bind(poser ? poser.PlayerAnimatorController : null);
+            }
+            catch (Exception error)
+            {
+                animatorFailed = true;
+                owner.log("Preview animation culling unavailable: " + error.Message);
+            }
+        }
+
         public void Pose(float dt)
         {
+            if (rig.Preview) FollowAnimator();
             if (!ValidOwner || !External || !rig.Showing)
             {
                 walk = default;
@@ -162,8 +196,10 @@ internal sealed partial class WorkshopRuntime
                     heldParent = held.parent;
                     int type = WeaponType();
                     weaponType = type;
-                    var mode = type == PlayerModelLoader.MELEE_WEAPON ? HoldMotion.Melee :
-                        type == PlayerModelLoader.THROWABLE_WEAPON ? HoldMotion.Throwable : HoldMotion.Shared;
+                    if (operationWeapon != held) operationWeapon = null;
+                    var mode = PreviewGrip.Motion(type, PlayerModelLoader.TWO_HANDED_FIREARM,
+                        PlayerModelLoader.ONE_HANDED_FIREARM, PlayerModelLoader.MELEE_WEAPON,
+                        PlayerModelLoader.THROWABLE_WEAPON, operationWeapon);
                     float strength = PreviewGrip.Strength(type, PlayerModelLoader.TWO_HANDED_FIREARM,
                         PlayerModelLoader.ONE_HANDED_FIREARM, rig.ArmRatio, owner.gunScale.Value);
                     rig.UpdateInteraction(held, mode, owner.handHeight.Value, strength, values.hands,
@@ -171,6 +207,7 @@ internal sealed partial class WorkshopRuntime
                 }
                 else
                 {
+                    operationWeapon = null;
                     bool enabled = owner.autoFit.Value;
                     rig.UpdateRelaxedPose(owner.handHeight.Value, enabled ? values.equipment["arms"] : 0,
                         enabled ? values.equipment["clearance"] * .001f + armRoom : 0);
@@ -465,6 +502,8 @@ internal sealed partial class WorkshopRuntime
         public void Dispose()
         {
             owner.fitted.Remove(this);
+            try { previewAnimator.Dispose(); }
+            catch (Exception e) { owner.log("Preview animator restore: " + e.Message); }
             try { Reset(); }
             finally { rig.GearPortrait = null; }
         }

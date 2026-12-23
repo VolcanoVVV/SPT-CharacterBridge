@@ -706,6 +706,18 @@ public static class InteractionTests {
      continue;
     }
     if(rifles){
+     var animatorRoot=new GameObject("Host animator");
+     var animator=animatorRoot.AddComponent<Animator>();
+     animator.cullingMode=AnimatorCullingMode.CullCompletely;
+     using(var a=new PreviewAnimator())using(var b=new PreviewAnimator()){
+      a.Bind(animator);a.Bind(animator);b.Bind(animator);a.Dispose();
+      Check(animator.cullingMode==AnimatorCullingMode.AlwaysAnimate,"lost shared preview animator");
+      b.Dispose();
+      Check(animator.cullingMode==AnimatorCullingMode.CullCompletely,"preview culling leak");
+      b.Bind(animator);animator.cullingMode=AnimatorCullingMode.CullUpdateTransforms;b.Dispose();
+      Check(animator.cullingMode==AnimatorCullingMode.CullUpdateTransforms,"external animator owner");
+     }
+     Object.DestroyImmediate(animatorRoot);
      // Stress a shared firearm grip, including an unreachable low carry and
      // a post-pose weapon/character adjustment before the camera renders.
      float maxGrip=0,maxLate=0,maxSupport=0;
@@ -735,11 +747,48 @@ public static class InteractionTests {
      }
      Debug.Log($"RIFLE {id} hz={hz} pose={maxGrip*1000:F3} late={maxLate*1000:F3} support={maxSupport*1000:F3} mm");
      Check(maxGrip<.0001f&&maxLate<.0001f&&maxSupport<.001f,"shared grip "+id);
+     // Simulate MenuPlayerPoser switching from patrol to an inspection,
+     // raising the trigger hand, dropping the support and returning to grip.
+     rig.SetPreview(true);
      var gunStartScale=item.localScale;
+     float inspection=0, swing=0, supportSpan=0;
+     var startHand=dst.position;
+     for(int frame=0;frame<=hz;frame++){
+      float t=(float)frame/hz;
+      bool operation=t>=.1f&&t<.9f;
+      float amount=Mathf.Sin(Mathf.PI*Mathf.InverseLerp(.1f,.9f,t));
+      var mode=PreviewGrip.Motion(7,7,8,9,10,operation);
+      var goal=chest.position+new Vector3(.08f,.02f+.24f*amount,.29f);
+      SetArm(true,goal);
+      SetArm(false,goal+new Vector3(-.16f-.14f*amount,.02f-.55f*amount,.15f));
+      item.SetPositionAndRotation(wrist.position+wrist.forward*.07f,wrist.rotation);
+      rig.UpdateInteraction(item,mode,1,1.54f,settings,dt,0,q);
+      Check(rig.CurrentHold==(operation?HoldMotion.Inspect:HoldMotion.Firearm),"wrong operation");
+      var grip=rig.RightContact;
+      float factor=Mathf.Lerp(1,rig.ItemScale,p.ik);
+      var localGrip=item.InverseTransformPoint(rig.ItemPivot+(grip.target-rig.ItemOffset-rig.ItemPivot)/factor);
+      if(frame==0)startHand=dst.position;
+      if(operation){
+       swing=Mathf.Max(swing,Vector3.Distance(startHand,dst.position));
+       supportSpan=Mathf.Max(supportSpan,Vector3.Distance(dst.position,leftDst.position));
+      }
+      item.position+=new Vector3(.04f,-.01f,.018f);
+      item.rotation=Quaternion.AngleAxis(20,Vector3.up)*item.rotation;
+      var native=item.localPosition;
+      Check(PreviewGrip.Apply(view,cam,rig,item,item.parent,item),"inspection rejected");
+      inspection=Mathf.Max(inspection,Vector3.Distance(item.TransformPoint(localGrip),grip.actual));
+      view.After(cam);
+      Check(native.Equals(item.localPosition)&&item.localScale.Equals(gunStartScale),"inspection restore");
+     }
+     Check(inspection<.0001f&&swing>.08f&&supportSpan>.32f,"preview inspection "+id+" "+inspection+" "+swing+" "+supportSpan);
+     Check(PreviewGrip.Motion(9,7,8,9,10,true)==HoldMotion.Melee&&PreviewGrip.Motion(10,7,8,9,10,true)==HoldMotion.Throwable&&
+       PreviewGrip.Motion(-1,7,8,9,10,true)==HoldMotion.Shared&&PreviewGrip.Motion(8,7,8,9,10,false)==HoldMotion.Firearm,"preview types");
+     Debug.Log($"PREVIEW INSPECT PASS {id} hz={hz} late={inspection*1000:F4}mm swing={swing:F3} free={supportSpan:F3}");
+     rig.SetPreview(false);
      var startPos=item.localPosition;
      foreach(float slider in new[]{0f,1f,2.5f,1f,0f}){
       float strength=PreviewGrip.Strength(7,7,8,rig.ArmRatio,slider);
-      rig.UpdateInteraction(item,HoldMotion.Shared,1,strength,settings,dt,0,q);
+      rig.UpdateInteraction(item,PreviewGrip.Motion(7,7,8,9,10,false),1,strength,settings,dt,0,q);
       Check(!PreviewGrip.Apply(view,cam,rig,item,item.parent,chest),"changed preview target");
       Check(!PreviewGrip.Apply(view,cam,rig,item,item,item),"changed preview parent");
       Check(PreviewGrip.Apply(view,cam,rig,item,item.parent,item),"preview grip rejected");

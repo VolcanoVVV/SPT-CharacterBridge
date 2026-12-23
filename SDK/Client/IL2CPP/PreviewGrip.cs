@@ -1,9 +1,46 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace CharacterBridge {
+// Hidden host clothing must not suspend the animator that supplies our bone
+// transforms. A pooled view may briefly serve two rigs during a wardrobe swap.
+internal sealed class PreviewAnimator : System.IDisposable {
+    sealed class Lease {
+        internal AnimatorCullingMode original;
+        internal int users;
+    }
+    static readonly Dictionary<Animator, Lease> active = new();
+    Animator current;
+    internal void Bind(Animator animator) {
+        if (current && current == animator) return;
+        Dispose();
+        if (!animator) return;
+        if (!active.TryGetValue(animator, out var lease)) {
+            lease = new Lease { original = animator.cullingMode };
+            if (lease.original != AnimatorCullingMode.AlwaysAnimate)
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            active.Add(animator, lease);
+        }
+        current = animator;
+        lease.users++;
+    }
+    public void Dispose() {
+        var animator = current;
+        current = null;
+        if (ReferenceEquals(animator, null) || !active.TryGetValue(animator, out var lease) || --lease.users != 0) return;
+        active.Remove(animator);
+        if (animator && lease.original != AnimatorCullingMode.AlwaysAnimate && animator.cullingMode == AnimatorCullingMode.AlwaysAnimate)
+            animator.cullingMode = lease.original;
+    }
+}
+
 // Both the hand targets and the visual must use the same factor. Never
 // accumulate scale on a pooled transform or move a newly substituted item.
 internal static class PreviewGrip {
+    internal static HoldMotion Motion(int type, int two, int one, int melee, int throwable, bool operation) =>
+        type == melee ? HoldMotion.Melee : type == throwable ? HoldMotion.Throwable :
+        type == two || type == one ? operation ? HoldMotion.Inspect : HoldMotion.Firearm : HoldMotion.Shared;
+
     internal static float Strength(int type, int twoHanded, int oneHanded, float ratio, float setting) =>
         ratio < 1 && (type == twoHanded || type == oneHanded) ? setting : 0;
 
