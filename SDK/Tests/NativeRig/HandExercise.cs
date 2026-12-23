@@ -38,7 +38,7 @@ internal sealed class HandExercise : IDisposable
         try
         {
             if (route != expected || !fit.Valid) throw new InvalidDataException($"Expected {expected}, got {route}");
-            if ((fit.Driver is FirstPersonHands.Binding) != (expected == "rest"))
+            if ((fit.Driver is FirstPersonHands.Binding) != (expected == "rest" || expected == "recovered"))
                 throw new InvalidDataException("Unexpected hand driver");
             fit.ContactQuality = MotionContacts.Quality.High;
             baked = new Mesh();

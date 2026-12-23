@@ -146,8 +146,8 @@ internal sealed class MenuCheck : IDisposable
         var paths = File.ReadAllLines(Path.Combine(root, "hand.paths"));
         if (pilots.Length != 2 || paths.Length == 0) throw new InvalidDataException("Missing pilot input");
         var routes = new HashSet<string>(pilots, StringComparer.Ordinal);
-        if (!routes.Contains("daniya rest") || !routes.Contains("perlica host"))
-            throw new InvalidDataException("Expected distinct Daniya/rest and Perlica/host inputs");
+        if (!routes.Contains("daniya rest") || !routes.Contains("perlica recovered"))
+            throw new InvalidDataException("Expected distinct Daniya/rest and Perlica/recovered inputs");
         var upper = File.ReadAllLines(Path.Combine(root, "upper.paths"));
         if (live)
         {

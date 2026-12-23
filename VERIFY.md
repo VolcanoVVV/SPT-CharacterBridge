@@ -23,7 +23,7 @@ Unity 6000.5.7f1 的单帧头像测试在已提交绘制命令后注入异常。
 
 检查 126 个通用配置和 424 项索引，分别记录键名、代码入口和行为。按下文使用与服务端一致的两个角色，完整运行带扩展、输入校验和托管布料的交互回归。
 
-- HAND SCALE PASS 是将第一人称手臂强度从零调至最大再复原后的实际蒙皮顶点变化。达妮娅最大位移 0.285741，佩丽卡 0.009581，两者复原误差均为 0.000000（模型空间）。HAND STAGE PASS 要求在手指骨骼后到时恢复、相机实际提交单次宿主绘制并在视角变化时解除，最后归还原网格。稳定姿态 120 次更新的托管分配为 0 B。
+- HAND SCALE PASS 是将第一人称手臂强度从零调至最大再复原后的实际蒙皮顶点变化。P5.8 手型修正后，达妮娅最大位移 0.285741，佩丽卡 0.056988，两者复原误差均为 0.000001（模型空间，保留六位小数）。HAND STAGE PASS 要求在手指骨骼后到时恢复、相机实际提交单次宿主绘制并在视角变化时解除，最后归还原网格。稳定姿态 120 次更新的托管分配为 0 B。
 - LOWER POV 检查下装的静止姿态是否可精确复原。达妮娅顺序 UV 对应 6864/6864，可映射。佩丽卡扩展宿主只对应 2/2112，沿用 4.1 下装回退，禁止按不确定的索引替换顶点。手部 host 路径仍支持倍率和袖口校正。掌心误差标记要求可提供采样点的驱动。
 - SIZE PASS 检查父子锚点去重、反复应用、外部接管及回滚。纯外观为默认，视角跟随在开镜或背包打开时不平移。完整身体只在骨架、碰撞区、净空和控制器检查通过时启用。需要同步的环境保持原生判定。切换模式、受限空间调整身高、死亡和换装需要实机另验。
 - 首轮实机达妮娅 FirstPerson，rest 40 骨，hosts=4 rigs=1 hands=1，Ctrl+F11 打开和关闭成功。FPS Camera RS 被立体标记拒绝。修复后检查 PLAYER MONO PASS，覆盖单眼纹理与屏幕、活动 XR、左右眼。只有已识别的游戏相机采用此判断。实机应确认 FPS Camera RS 记录 world=True、有效绘制数及 post-render，不能仅凭手部已经绑定或装备页成功判定。
@@ -175,7 +175,7 @@ $daniya = & $tool -Id Daniya -RoleRoot ../Characters/Daniya -LegacyRest -VerifyI
 
 ```powershell
 $tool = './SDK/Tools/New-Unity6RoleCheck.ps1'
-$p = & $tool -Id Perlica -RoleRoot ../CharacterBridge -ExtendedHost ../Characters/Perlica/Skin/OriginalLook -VerifyInputs -BuildBundles -WithActions -HandRoute host
+$p = & $tool -Id Perlica -RoleRoot ../CharacterBridge -ExtendedHost ../Characters/Perlica/Skin/OriginalLook -VerifyInputs -BuildBundles -WithActions -HandRoute recovered
 $d = & $tool -Id Daniya -RoleRoot ../Characters/Daniya -LegacyRest -VerifyInputs -BuildBundles -HandRoute rest
 $fixtures = & ./SDK/Tools/New-Unity6Fixtures.ps1 -Workspaces $p,$d
 ./SDK/TestRegistration.ps1 -GameDir $env:CB_GAME -Archives $fixtures -KeepTest
@@ -251,7 +251,7 @@ $check = & ./SDK/Tests/NativeRig/New-NativeRigCheck.ps1 -Workspaces $p,$d -GameD
 
 离线复现使用 DeferredShading 透视相机和带偏移的局部视口。Unity 6000.5.7f1 的相机像素尺寸为 266×607，深度附件为 512×768。按相机像素尺寸分配颜色附件会报尺寸不匹配。仅总览纹理路径允许此类视口，按完整纹理分配，按相机视口绘制。`PORTRAIT layout pixels` 要求视口外变化为零，移动视口再移回时画面一致，释放后恢复原图。检查 LayoutToon 和 LayoutPortrait 的眼睛、描线及衣物位置。该复现不能单独确定实机相机参数。
 
-同一预览稳定 500 毫秒才开始或继续采样，隐藏或更换模型时暂停，丢失总览时每秒最多重查一次。五分钟总时限覆盖首次等待和中途暂停。探针只读总览宿主的渲染器数量，动作与材质测试使用独立隐藏骨架。各角色分开报告，单个失败后继续检查下一个，整组全部通过才记录 PASS。实际玩家模型替换和可见效果另行验收。佩丽卡的 host 路径不测掌心误差，日志标注 `palm=n/a`。达妮娅的 rest 路径逐帧检查双侧掌心误差不超过 0.1 毫米和每侧五指。
+同一预览稳定 500 毫秒才开始或继续采样，隐藏或更换模型时暂停，丢失总览时每秒最多重查一次。五分钟总时限覆盖首次等待和中途暂停。探针只读总览宿主的渲染器数量，动作与材质测试使用独立隐藏骨架。各角色分开报告，单个失败后继续检查下一个，整组全部通过才记录 PASS。实际玩家模型替换和可见效果另行验收。佩丽卡的 recovered 路径和达妮娅的 rest 路径均逐帧检查双侧掌心误差不超过 0.1 毫米和每侧五指。旧版试验日志中佩丽卡的 host 路径标注 `palm=n/a`，只作为历史基线。
 
 旧探针在游戏中已通过两名角色的手部检查和达妮娅的全身平移与恢复。随后因缺少 `Shader.GetPropertyType_Injected` 中止，佩丽卡全身未执行。打包时仍严格检查 ShaderLab 类型。游戏端用临时材质检查属性存在、浮点和纹理类别、四通道向量读写。此检查验证可用性，不区分底层同样按四个分量存储的 Color 和 Vector。
 
@@ -527,3 +527,18 @@ dotnet run --project SDK/Tests/Split -c Release "-p:FikaDll=$env:CB_TEST_FIKA"
 离线使用 Unity 6000.5.7f1 的 OrbitTests 复现原视锥漏掉身后目标，核对反向视锥的六个平面、相机隔离、跨一帧有效期和释放。PreviewStageTests 使用两名角色验证 Performance 灯光进入与退出，角色仍是世界对象。只在藏身处本地舞者使用主相机普通视觉时启用。附加视锥由可选 Dance 扩展在 ObjectCulling.Culling.CollectViews 收集后提供，保留原视野，不改全局开关。
 
 待合并实机验证时，在藏身处对着明显的家具从第一人称开舞，环绕 180 度、缩放、停舞，再转为自由镜头。核对家具及其灯光、眼睛和面部、停舞后的双手。记录 Hideout orbit visibility 和 Hideout Portrait studio 切换。缺少前者时需确认本机 CollectViews 是否被调用。若仍缺物件，需继续区分 PerfectCulling 和 RenderStack 等其他可见性路径。
+
+## P5.8 第一人称持枪与手型回归
+
+两名角色分别使用 40 根原生输入骨骼。独立的模型关节按源模型掌宽和各段指骨长度求解，再将结果写到私有手部网格。工坊“第一人称手臂放大”仍控制等比放大，零强度为模型原尺寸。旧包的完整手型恢复按有向三角形、UV 和两手的解剖侧别核验。遇到矛盾位置、明显不同的法线或缺失顶点时保留安全回退。不同于手部，旧下装的还原规则未变。
+
+Unity 6000.5.7f1 在四个屈指、转腕姿势中对两骨混合且位于指关节附近的顶点采样。基线由相同姿势和权重的线性蒙皮计算，修正值取自 BakeMesh。误差是顶点至关节距离相对等比静止手型的绝对差均值。该指标不测枪械穿插，也不代表所有顶点或游戏帧率。
+
+| 角色 | 驱动 | 采样数 | 原线性混合 | 修正后 | 掌宽及指节最大误差（除去倍率） |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 达妮娅 | rest | 4008 | 0.2281 mm | 0.0001 mm | 0.00015 mm |
+| 佩丽卡 | recovered | 1960 | 0.3050 mm | 0.0038 mm | 0.00019 mm |
+
+两人各 120 次动态弯指测得 0 B 托管分配。关节修正复用顶点缓冲，形变变化时仍需向 Unity 提交私有网格。另测同帧静止权重被覆盖、倍率最大再归零、错误 UV 拒绝、复用骨架和停用恢复。旧角色导出日志可以记录 host，当前原生探针仍严格要求佩丽卡绑定为 recovered。
+
+合并实机验证时，由测试者依次持枪、开镜、换弹及切换武器，检查虎口、扳机指、托枪手和袖口。对照 First person hands 的 route 和 Hand pose 的 camera、scale、knuckles、rest。打开 Ctrl+F11 将第一人称手臂放大调到零对照原比例，再恢复原设置。切换视角和停舞后核对重新绑定及日志。

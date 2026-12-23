@@ -233,7 +233,7 @@ static class Tests
         {
             "Binding.GetBlendShapeFrameVertices", "LidMap.GetBlendShapeFrameVertices", "Cuff.AddBlendShapeFrame",
             "ActionGrounding.RaycastNonAlloc", "View.SetVectorArray", "PmxPlayer.set_uv",
-            "Binding.set_bindposes", "LowerPose.set_bindposes", "ArmSkin.set_vertices",
+            "Binding.set_bindposes", "Binding.set_vertices", "LowerPose.set_bindposes", "ArmSkin.set_vertices",
             "PlaneBuffer.CalculateFrustumPlanes", "PlaneBuffer.TestPlanesAABB",
             "LightSet.SetGlobalVectorArray", "EF30Frame.SetGlobalVectorArray"
         };

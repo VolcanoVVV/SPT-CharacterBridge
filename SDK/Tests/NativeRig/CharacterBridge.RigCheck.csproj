@@ -9,7 +9,7 @@
   <Import Project="../../Il2Cpp.props" />
   <Import Project="../../RuntimeItems.props" />
   <ItemGroup>
-    <Reference Include="$(Interop)/Sirenix.Serialization.dll" Private="false" />
+    <Reference Include="$(Interop)/Sirenix.Serialization.dll;$(Interop)/UnityEngine.XRModule.dll" Private="false" />
     <Compile Include="../../Client/IL2CPP/OverviewRig.cs" Link="Client/OverviewRig.cs" />
     <Compile Include="../../Client/IL2CPP/OverviewPortrait.cs" Link="Client/OverviewPortrait.cs" />
     <Compile Include="../../Client/IL2CPP/OverviewView.cs" Link="Client/OverviewView.cs" />

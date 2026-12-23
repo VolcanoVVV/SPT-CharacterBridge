@@ -142,6 +142,7 @@ public static class FirstPersonHands {
    for(int i=0;i<v.Length;i++)v[i]+=d[i];
    var weights=renderMesh.boneWeights;
    if(weights.Length!=v.Length)return;
+   PrepareKnuckles(v,weights);
    var fabric=new List<int>();
    for(int h=0;h<2;h++){
     var suffix=h==0?"_l":"_r";
@@ -158,6 +159,68 @@ public static class FirstPersonHands {
     }
     if(fabric.Count>=8)cuffs.Add(new Cuff(this,suffix,v,fabric.ToArray(),d));
    }
+  }
+
+  // A linear blend of two rotations about a shared joint shortens every
+  // radius perpendicular to the relative rotation axis by
+  // sqrt(1 - 4*w*(1-w)*sin²(angle/2)). Undo that loss in the private rest
+  // stream. Do not change the animation, digit lengths or contact targets.
+  struct KnuckleVertex {
+   internal int index;
+   internal Node digit;
+   internal Vector3 original,offset;
+   internal float blend;
+  }
+  KnuckleVertex[] knuckles;
+  internal int CorrectedVertices=>knuckles?.Length??0;
+  internal float RestWeight=>skin.GetBlendShapeWeight(shape);
+#if CB_IL2CPP
+  Il2CppStructArray<Vector3> corrected;
+#else
+  Vector3[] corrected;
+#endif
+  void PrepareKnuckles(Vector3[] rest,BoneWeight[] weights){
+   var byIndex=new Node[host.Length];
+   foreach(var joint in order)byIndex[joint.index]=joint;
+   var points=new List<KnuckleVertex>();
+   Vector3[] original=mesh.vertices;
+   for(int i=0;i<weights.Length;i++){
+    var w=weights[i];
+    if(w.weight1<.01f||w.weight2>0)continue;
+    var a=byIndex[w.boneIndex0];var b=byIndex[w.boneIndex1];
+    if(a==null||b==null||a.reverse||b.reverse)continue;
+    var digit=a.parent==b?a:b.parent==a?b:null;
+    if(digit==null)continue;
+    var offset=rest[i]-digit.origin;
+    // Exclude jewellery and fabric on finger bones.
+    if(offset.sqrMagnitude*baseScale*baseScale>.025f*.025f)continue;
+    points.Add(new KnuckleVertex{index=i,digit=digit,original=original[i],offset=offset,blend=4*w.weight0*w.weight1});
+   }
+   if(points.Count==0)return;
+   knuckles=points.ToArray();
+   corrected=original;
+  }
+  void PreserveKnuckles(){
+   if(knuckles==null)return;
+   foreach(var joint in order){
+    if(joint.reverse||joint.parent==null)continue;
+    var q=Quaternion.Inverse(joint.parent.rotation)*joint.rotation;
+    var axis=new Vector3(q.x,q.y,q.z);
+    joint.sin2=Mathf.Clamp01(axis.sqrMagnitude);
+    joint.axis=joint.sin2>1e-8f?axis/Mathf.Sqrt(joint.sin2):Vector3.zero;
+   }
+   var buffer=corrected.AsSpan();
+   bool dirty=false;
+   foreach(ref readonly var v in knuckles.AsSpan()){
+    var axis=v.digit.axis;
+    var radial=v.offset-axis*Vector3.Dot(v.offset,axis);
+    // Bound very tight folds. Never invert the near-singular 180° case.
+    float gain=1/Mathf.Sqrt(Mathf.Max(.36f,1-v.blend*v.digit.sin2))-1;
+    var point=v.original+Vector3.ClampMagnitude(radial*gain,.006f/baseScale);
+    if((point-buffer[v.index]).sqrMagnitude<=1e-12f)continue;
+    buffer[v.index]=point;dirty=true;
+   }
+   if(dirty)renderMesh.vertices=corrected;
   }
 
   public float Scale {get;private set;}=1;
@@ -189,6 +252,7 @@ public static class FirstPersonHands {
    // Exact recovered rest meshes use the same palm-centred uniform fit as
    // authored PMX_Rest. Never stack ArmSkin's radial correction on this pose.
    if(Changed())Pose();
+   else if(skin.GetBlendShapeWeight(shape)!=100)skin.SetBlendShapeWeight(shape,100);
   }
   internal readonly SkinnedMeshRenderer skin;
   readonly Mesh mesh;
@@ -227,7 +291,8 @@ public static class FirstPersonHands {
    public int index;
    public Node parent;
    public bool reverse;
-   public Vector3 origin,point,sourcePosition;
+   public Vector3 origin,point,sourcePosition,axis;
+   public float sin2;
    public Quaternion sourceRotation;
    public Quaternion align,rotation;
   }
@@ -287,6 +352,13 @@ public static class FirstPersonHands {
     var wrist=Add("hand",null,palm);
     var fore=Add("lowerarm",wrist,Along("lowerarm","hand"),true);
     Add("upperarm",fore,Along("upperarm","lowerarm"),true);
+    // Legacy sleeves can distribute wrist vertices across all three twist
+    // joints. A host-space bindpose here would tear the recovered PMX cuff.
+    for(int t=2;t<=3;t++){
+     var key=HandProfile.Prefix(side=="_l"?0:1)+"Forearm"+t;
+     if(!index.TryGetValue(key,out int slot))continue;
+     order.Add(new Node{index=slot,parent=wrist,origin=fore.origin,align=fore.align,reverse=true});
+    }
     foreach(var digit in new[]{"thumb","index","middle","ring","pinky"}){
      string a=digit+"_01",b=digit+"_02",c=digit+"_03";
      var p=Add(a,wrist,Along(a,b));var q=Along(b,c);
@@ -316,13 +388,16 @@ public static class FirstPersonHands {
       Mathf.Max(.001f,baseScale*Vector3.Distance(a.origin,w.origin));
    }
    automatic=Mathf.Clamp(Mathf.Lerp(sleeve,sum/count,.54f),1f,1.48f);
+   // A restored glove may already fill the palm while the model has shorter
+   // arms. Keep the old reach adjustment, now as a uniform rest-space fit.
+   if(recover&&automatic==1)automatic=ArmSize.ArmFactor(ArmSize.Measure(profile,avatar,sm),1);
    renderMesh=Object.Instantiate(mesh);
    try{
     renderMesh.name=mesh.name;
     renderMesh.hideFlags=HideFlags.HideAndDontSave;
     renderMesh.MarkDynamic();
     if(recover){
-     if(!PartRest.Recover(renderMesh,avatar.sharedMesh,true))throw new InvalidOperationException("No exact rest correspondence");
+     if(!PartRest.RecoverHands(renderMesh,avatar.sharedMesh,host,palms[0].wrist.origin,palms[1].wrist.origin))throw new InvalidOperationException("No exact rest correspondence");
      shape=renderMesh.GetBlendShapeIndex("PMX_Rest");
     }
     CreateCuffs();
@@ -404,6 +479,7 @@ public static class FirstPersonHands {
     var pivot=Matrix4x4.TRS(j.point-j.rotation*(j.origin*size),j.rotation,Vector3.one*size);
     matrices[i]=host[i].worldToLocalMatrix*pivot;
    }
+   PreserveKnuckles();
    renderMesh.bindposes=matrices;
    foreach(var c in cuffs)c.Apply(skin,size,ContactQuality,values["cuff"]);
    if(skin.GetBlendShapeWeight(shape)!=100)skin.SetBlendShapeWeight(shape,100);

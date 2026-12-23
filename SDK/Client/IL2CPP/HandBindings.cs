@@ -9,6 +9,7 @@ internal sealed class HandBindings : IDisposable {
     sealed class Entry {
         internal ArmSkin Fit;
         internal Transform Root;
+        internal bool Reported;
         internal Transform[] Bones;
 
         internal bool Matches(SkinnedMeshRenderer skin) {
@@ -87,6 +88,11 @@ internal sealed class HandBindings : IDisposable {
                     if (camera && (!fit.Custom || (camera.cullingMask & (1 << fit.Skin.gameObject.layer)) == 0)) continue;
                     fit.ContactQuality = quality;
                     if (fit.Set(strength)) MeshChanged?.Invoke(fit.Skin);
+                    if (!entry.Reported && camera && fit.Driver is FirstPersonHands.Binding binding) {
+                        entry.Reported = true;
+                        Log?.Invoke($"Hand pose {profile.id} camera={camera.name} scale={fit.Scale:F3} " +
+                            $"knuckles={binding.CorrectedVertices} rest={binding.RestWeight:F0}");
+                    }
                     continue;
                 }
             } catch (Exception error) {

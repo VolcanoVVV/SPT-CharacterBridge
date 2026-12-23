@@ -292,6 +292,86 @@ public static class InteractionTests {
    Object.DestroyImmediate(root);
   }
  }
+ static void CheckFingerSurface(Profile p,SkinnedMeshRenderer skin,Transform[] bones,Mesh original,ArmSkin fit){
+  Check(fit.Driver is FirstPersonHands.Binding,p.id+" missing dual hand pose");
+  var pose=(FirstPersonHands.Binding)fit.Driver;
+  var mesh=skin.sharedMesh;
+  int shape=mesh.GetBlendShapeIndex("PMX_Rest");
+  var delta=new Vector3[mesh.vertexCount];
+  mesh.GetBlendShapeFrameVertices(shape,0,delta,null,null);
+  var rest=original.vertices;
+  for(int i=0;i<rest.Length;i++)rest[i]+=delta[i];
+  var weights=original.boneWeights;
+  var initial=bones.Select(b=>b.localRotation).ToArray();
+  var nodes=new FirstPersonHands.Binding.Node[bones.Length];
+  foreach(var joint in pose.joints.Values)nodes[joint.index]=joint;
+  var baked=new Mesh();
+  try{
+   float worst=0;
+   double before=0,after=0;
+   int samples=0;
+   var data=p.hands;
+   for(int step=0;step<4;step++){
+    for(int i=0;i<bones.Length;i++){
+     var name=bones[i].name;
+     if(name.Contains("Digit"))bones[i].localRotation=initial[i]*Quaternion.Euler(0,step*4,step*21);
+     else if(name.EndsWith("Palm"))bones[i].localRotation=initial[i]*Quaternion.Euler(step*11,step*17,step*7);
+    }
+    fit.Set(1);
+    skin.SetBlendShapeWeight(shape,0);
+    fit.Set(1);
+    Check(pose.RestWeight==100,"same-frame rest weight lost");
+    float scale=p.scale*fit.Scale;
+    for(int h=0;h<2;h++){
+     var side=data.sides[h];
+     string suffix=h==0?"_l":"_r";
+     var roots=pose.palms[h].fingers;
+     void Span(float dist,float expected){worst=Mathf.Max(worst,Mathf.Abs(dist/fit.Scale-expected));}
+     Span(Vector3.Distance(roots[0].point,roots[3].point),side.width);
+     int index=0;
+     foreach(var digit in new[]{"thumb","index","middle","ring","pinky"}){
+      var tip=pose.joints[digit+"_03"+suffix];
+      Span(Vector3.Distance(tip.parent.point,tip.parent.parent.point),side.lengths[index++]);
+      Span(Vector3.Distance(tip.point,tip.parent.point),side.lengths[index++]);
+     }
+    }
+    skin.BakeMesh(baked);
+    var drawn=baked.vertices;
+    for(int i=0;i<weights.Length;i++){
+     var weight=weights[i];
+     if(weight.weight1<.01f||weight.weight2>0)continue;
+     var a=nodes[weight.boneIndex0];var b=nodes[weight.boneIndex1];
+     if(a==null||b==null||a.reverse||b.reverse)continue;
+     var joint=a.parent==b?a:b.parent==a?b:null;
+     if(joint==null)continue;
+     var v=rest[i]-joint.origin;
+     if(v.magnitude*p.scale>.025f)continue;
+     var raw=(a.rotation*v)*weight.weight0+(b.rotation*v)*weight.weight1;
+     float expected=v.magnitude*scale;
+     var actual=skin.transform.TransformPoint(drawn[i])-joint.point;
+     before+=Math.Abs(expected-raw.magnitude*scale);
+     after+=Math.Abs(expected-actual.magnitude);
+     samples++;
+    }
+   }
+   int curlIndex=Array.FindIndex(bones,t=>t.name.EndsWith("LDigit21",StringComparison.Ordinal));
+   void Curl(int j){
+    bones[curlIndex].localRotation=initial[curlIndex]*Quaternion.Euler(0,0,10+j%47);
+    fit.Set(1);
+   }
+   for(int j=0;j<12;j++)Curl(j);
+   long prior=GC.GetAllocatedBytesForCurrentThread();
+   for(int j=0;j<120;j++)Curl(j);
+   long bytes=GC.GetAllocatedBytesForCurrentThread()-prior;
+   Check(bytes==0,"Moving finger allocations "+bytes);
+   Debug.Log($"HAND VOLUME {p.id} count={samples} bytes={bytes} scale={fit.Scale:F3} boneError={worst*1000:F5}mm raw={1000*before/samples:F4}mm fitted={1000*after/samples:F4}mm");
+   Check(worst<.00001f&&samples>100&&after<before*.55,"Finger proportions "+p.id);
+  }finally{
+   for(int i=0;i<bones.Length;i++)bones[i].localRotation=initial[i];
+   fit.Set(1);
+   Object.DestroyImmediate(baked);
+  }
+ }
  static void CheckHandBindings(Profile p,GameObject prefab,string dir,AssetBundle pack,RigAssets assets,Shader shader){
   var file=Path.GetFullPath(Path.Combine(dir,"volcano_"+p.id.ToLowerInvariant(),"hands.bundle"));
   var bundle=AssetBundle.LoadFromFile(file);
@@ -317,6 +397,16 @@ public static class InteractionTests {
    host.bones=bones;Tick();
    Check(hands.Count==1&&host.sharedMesh!=mesh,"late hand skeleton");
    var copy=host.sharedMesh;
+   if(p.id=="Perlica"&&shape<0){
+    var changed=Object.Instantiate(mesh);
+    try{
+     var uv=changed.uv;
+     uv[changed.triangles[0]]=new Vector2(1111,-3333);
+     changed.uv=uv;
+     Check(!PartRest.RecoverHands(changed,avatar.sharedMesh,bones,Vector3.left,Vector3.right)&&
+       changed.blendShapeCount==0&&changed.vertices.SequenceEqual(mesh.vertices),"unmatched hand topology accepted");
+    }finally{Object.DestroyImmediate(changed);}
+   }
    for(int i=0;i<16;i++)Tick();
    long before=GC.GetAllocatedBytesForCurrentThread();
    for(int i=0;i<120;i++)Tick();
@@ -379,12 +469,14 @@ public static class InteractionTests {
      camera.renderingPath=RenderingPath.DeferredShading;
      host.localBounds=new Bounds(Vector3.zero,Vector3.one*8);
      int submitted=0;
-     scene.HandGear=(cam,fit)=>{Check(cam==camera&&fit.Skin==host,"FP gear ownership");submitted++;};
+     ArmSkin sceneArm=null;
+     scene.HandGear=(cam,fit)=>{sceneArm=fit;Check(cam==camera&&fit.Skin==host,"FP gear ownership");submitted++;};
      Check(scene.Prepare(camera)&&scene.Effect.InstancePaint(host)?.Length==host.sharedMaterials.Length,"FP portrait "+scene.Effect.Status);
      camera.Render();
      scene.After(camera);
      Check(submitted==1&&scene.Effect.LastDraws==1&&scene.Effect.LastHosts==1,"FP draw count");
      Check(scene.Effect.ReadWork(camera,out var bytesUsed,out var pixels)&&bytesUsed>0&&pixels>0,"FP empty commands");
+     if(p.id=="Daniya"||p.id=="Perlica")CheckFingerSurface(p,host,bones,mesh,sceneArm);
      scene.ArmStrength=0;scene.Tick(1f/60);
      var baked=new Mesh();
      try{

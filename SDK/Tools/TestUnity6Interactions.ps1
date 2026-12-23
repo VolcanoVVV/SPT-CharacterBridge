@@ -179,6 +179,7 @@ try {
                     "PREVIEW SURFACES PASS $id"
                     "PORTRAIT RECOVERY PASS $id differences=0"
                     "SIZE PASS native/view/restore/ownership"
+                    if ($id -in 'Daniya','Perlica') { "HAND VOLUME $id " }
                     "HAND SCALE PASS $id"
                     "HAND STAGE PASS $id"
                     "PLAYER MONO PASS $id"

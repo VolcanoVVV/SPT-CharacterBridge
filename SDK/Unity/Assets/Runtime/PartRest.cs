@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace CharacterBridge {
@@ -54,9 +55,70 @@ internal static class PartRest {
   }
   var vtx=source.vertices;var normals=source.normals;
   if(normals.Length!=vtx.Length)return false;
+  for(int i=0;i<count;i++)
+   if(first[i]!=last[i]||(i>0&&first[i]<=first[i-1]))return false;
+  return Apply(target,hand,first,vtx,normals);
+ }
+
+ // Older exporters split seams and reorder the arm partition. Both hands
+ // may share every UV. Require the same winding and a unique rest point
+ // for every incident triangle on the anatomical side of each vertex.
+ internal static bool RecoverHands(Mesh target,Mesh source,Transform[] bones,Vector3 left,Vector3 right){
+  if(Recover(target,source,true))return true;
+  if(!source||!source.isReadable||!target.isReadable||target.blendShapeCount!=0)return false;
+  Vector2[] small=target.uv,all=source.uv;
+  Vector3[] vtx=source.vertices,normals=source.normals;
+  BoneWeight[] weights=target.boneWeights;
+  if(small.Length==0||small.Length!=target.vertexCount||all.Length!=vtx.Length||
+     normals.Length!=vtx.Length||weights.Length!=small.Length||(left-right).sqrMagnitude<.01f)return false;
+  var sides=new int[bones.Length];
+  for(int i=0;i<bones.Length;i++){
+   var name=bones[i].name;
+   sides[i]=name.StartsWith(HandProfile.Prefix(0),StringComparison.Ordinal)?1:
+    name.StartsWith(HandProfile.Prefix(1),StringComparison.Ordinal)?-1:0;
+  }
+  var used=new HashSet<Vector2>(small);
+  int[] triangles=source.triangles,tris=target.triangles;
+  var heads=new Dictionary<Vector2,int>();
+  var next=new int[triangles.Length];
+  for(int k=0;k<triangles.Length;k++){
+   var uv=all[triangles[k]];
+   if(!used.Contains(uv))continue;
+   heads.TryGetValue(uv,out next[k]);heads[uv]=k+1;
+  }
+  var axis=(left-right).normalized;
+  var center=(left+right)*.5f;
+  var match=new int[small.Length];
+  bool Same(int a,int b)=>vtx[a].Equals(vtx[b])&&(normals[a]-normals[b]).sqrMagnitude<1e-6f;
+  bool Side(int x,int p)=>Vector3.Dot(vtx[p]-center,axis)*sides[weights[x].boneIndex0]>.001f;
+  bool Map(int x,int p){
+   if(match[x]!=0)return Same(match[x]-1,p);
+   match[x]=p+1;
+   return true;
+  }
+  for(int i=0;i<tris.Length;i+=3){
+   int a=tris[i],b=tris[i+1],c=tris[i+2],steps=0;
+   if(!heads.TryGetValue(small[a],out int j))return false;
+   bool found=false;
+   while(j!=0){
+    if(++steps>512)return false;
+    int k=j-1,offset=k%3,start=k-offset;
+    j=next[k];
+    int x=triangles[k],y=triangles[start+(offset+1)%3],z=triangles[start+(offset+2)%3];
+    if(!all[y].Equals(small[b])||!all[z].Equals(small[c])||!Side(a,x)||!Side(b,y)||!Side(c,z))continue;
+    if(!Map(a,x)||!Map(b,y)||!Map(c,z))return false;
+    found=true;
+   }
+   if(!found)return false;
+  }
+  for(int i=0;i<match.Length;i++)if(--match[i]<0)return false;
+  return Apply(target,true,match,vtx,normals);
+ }
+
+ static bool Apply(Mesh target,bool hand,int[] first,Vector3[] vtx,Vector3[] normals){
+  int count=first.Length;
   var pos=new Vector3[count];var nor=new Vector3[count];var uv=new Vector4[count];
   for(int i=0;i<count;i++){
-   if(first[i]!=last[i]||(i>0&&first[i]<=first[i-1]))return false;
    pos[i]=vtx[first[i]];nor[i]=normals[first[i]];
    uv[i]=new Vector4(pos[i].x,pos[i].y,pos[i].z,1);
   }

@@ -13,7 +13,9 @@ $sdk = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if ($Workspaces.Count -ne 2) { throw 'Supply the two verified pilot workspaces.' }
 $inputs = [ordered]@{}
 $pilots = [Collections.Generic.List[string]]::new()
-$routes = @{ Perlica='host'; Daniya='rest' }
+$routes = @{ Perlica='recovered'; Daniya='rest' }
+# The input build log describes the exporter-time route. The current runtime
+# can also recover the exact rest surface from an older host-only export.
 foreach ($workspace in $Workspaces) {
     Assert-CbPlainPath $workspace -IgnorePins
     $roles = @(Get-ChildItem -LiteralPath "$workspace/Profiles" -File -Filter '*.json')
@@ -27,7 +29,7 @@ foreach ($workspace in $Workspaces) {
         Assert-CbPlainPath "$workspace/$file" -IgnorePins
     }
     $log = Get-Content -LiteralPath "$workspace/grip.log"
-    if ($log -cnotcontains "GRIP PASS $id $route" -or !($log -cmatch "^RIG METADATA PASS $id vertices=[1-9][0-9]*$")) {
+    if (($log -cnotcontains "GRIP PASS $id $route" -and !($route -eq 'recovered' -and $log -ccontains "GRIP PASS $id host")) -or !($log -cmatch "^RIG METADATA PASS $id vertices=[1-9][0-9]*$")) {
         throw "Missing rig checks for $id"
     }
     $receipt = Get-Content -LiteralPath "$workspace/role-bundles.sha256"
