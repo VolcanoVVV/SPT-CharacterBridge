@@ -464,6 +464,7 @@ internal sealed partial class OverviewRuntime : IDisposable
     {
         if (!subscribed) Start();
         inspection.Tick();
+        inspection.Prepare();
         RestoreLenses();
         RestoreLift();
         players.Tick();

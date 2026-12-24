@@ -1,10 +1,15 @@
 using System;
+using System.Reflection;
 using BepInEx.Configuration;
 using Comfort.Common;
 using EFT;
 using EFT.CameraControl;
+using HarmonyLib;
 using UnityEngine;
 using KeyboardShortcut = BepInEx.Unity.IL2CPP.Configuration.KeyboardShortcut;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using ObjectCulling;
+using SPTushonka.Reflection.Patching;
 
 namespace CharacterBridge {
 
@@ -26,9 +31,36 @@ internal sealed class ThirdPersonInspection
     bool active;
     bool staged;
     bool moved;
+    bool shortcutHeld;
+    int lookFrame = -1;
+    int stagedFrame = -1;
+    Camera stagedCamera;
+    CollectViewsPatch culling;
+    readonly Plane[] managedPlanes = new Plane[6];
+    Il2CppStructArray<Plane> cullPlanes;
+    CullingView cullView;
     float nextLog;
 
     internal static bool Active => current?.active == true;
+
+    [IgnoreAutoPatch]
+    sealed class CollectViewsPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.DeclaredMethod(typeof(Culling), "CollectViews", Type.EmptyTypes);
+        [PatchPostfix]
+        static void Postfix() => current?.ApplyCulling();
+    }
+
+    [IgnoreAutoPatch]
+    sealed class CullPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.DeclaredMethod(typeof(CullingObjects), "Cull",
+                new[] { typeof(Il2CppSystem.Collections.Generic.IReadOnlyList<CullingView>), typeof(int) });
+        [PatchPrefix]
+        static void Prefix() => current?.ApplyCulling();
+    }
 
     internal ThirdPersonInspection(ConfigEntry<KeyboardShortcut> shortcut, Func<int> mask, Action<string> log)
     {
@@ -39,8 +71,15 @@ internal sealed class ThirdPersonInspection
 
     internal void Tick()
     {
-        if (!Application.isFocused || shortcut == null) return;
-        bool pressed = Input.GetKeyDown(shortcut.Value.MainKey) && shortcut.Value.IsDown();
+        if (!Application.isFocused || shortcut == null)
+        {
+            shortcutHeld = false;
+            return;
+        }
+        var key = shortcut.Value.MainKey;
+        bool held = key != KeyCode.None && Input.GetKey(key) && shortcut.Value.IsDown();
+        bool pressed = held && !shortcutHeld;
+        shortcutHeld = held;
         if (pressed && !TypingInGame()) Toggle();
         if (!active) return;
 
@@ -82,6 +121,10 @@ internal sealed class ThirdPersonInspection
         current = this;
         try
         {
+            var workshop = BridgePlugin.Workshop;
+            if (workshop != null && !workshop.EnsureInspectionInput())
+                throw new InvalidOperationException("检查相机输入补丁未就绪");
+            EnableCulling();
             // This is the same native render transition used by EFT's own
             // third-person switch. It only changes the local presentation.
             body.UpdatePlayerRenders(EPointOfView.ThirdPerson, local.Side);
@@ -109,17 +152,90 @@ internal sealed class ThirdPersonInspection
     internal void Stage(Camera camera)
     {
         if (!active || camera != CameraManager.Instance?.Camera || !camera.isActiveAndEnabled) return;
-        if (Input.GetMouseButton(1))
+        if (lookFrame != Time.frameCount)
+        {
             orbit.Look(Input.GetAxis("Mouse X") * 3.2f, Input.GetAxis("Mouse Y") * 2.4f);
-        if (Mathf.Abs(Input.mouseScrollDelta.y) > .001f) orbit.Zoom(Input.mouseScrollDelta.y);
+            if (Mathf.Abs(Input.mouseScrollDelta.y) > .001f) orbit.Zoom(Input.mouseScrollDelta.y);
+            lookFrame = Time.frameCount;
+        }
+        if (staged && stagedFrame == Time.frameCount && stagedCamera == camera) return;
         var pivot = player ? player.Position + Vector3.up * .93f : camera.transform.position;
-        orbit.Stage(camera, pivot, mask?.Invoke() ?? 0, Time.unscaledDeltaTime); staged = true;
+        orbit.Stage(camera, pivot, mask?.Invoke() ?? 0, Time.unscaledDeltaTime);
+        staged = true;
+        stagedFrame = Time.frameCount;
+        stagedCamera = camera;
+        ApplyCulling();
+    }
+
+    // Prepare the final camera before EFT's late culling work. The onPreCull
+    // callback remains a safety correction for same-frame camera changes.
+    internal void Prepare() => Stage(CameraManager.Instance?.Camera);
+
+    void EnableCulling()
+    {
+        if (culling != null) return;
+        try
+        {
+            var views = new CollectViewsPatch();
+            views.Enable();
+            if (!views.IsActive) throw new InvalidOperationException("CollectViews patch inactive");
+            var cull = new CullPatch();
+            cull.Enable();
+            if (!cull.IsActive) throw new InvalidOperationException("Cull patch inactive");
+            culling = views;
+            cullingSecondary = cull;
+            log?.Invoke("Third-person inspection culling synchronized");
+        }
+        catch (Exception error)
+        {
+            try { culling?.Disable(); } catch { }
+            try { cullingSecondary?.Disable(); } catch { }
+            culling = null;
+            cullingSecondary = null;
+            log?.Invoke("Third-person inspection culling fallback: " + error.Message);
+        }
+    }
+
+    CullPatch cullingSecondary;
+
+    void DisableCulling()
+    {
+        try { culling?.Disable(); } catch (Exception error) { log?.Invoke("Inspection culling cleanup: " + error.Message); }
+        try { cullingSecondary?.Disable(); } catch (Exception error) { log?.Invoke("Inspection Cull cleanup: " + error.Message); }
+        culling = null;
+        cullingSecondary = null;
+        cullView = null;
+        cullPlanes = null;
+    }
+
+    void ApplyCulling()
+    {
+        if (!active || !staged || !stagedCamera) return;
+        try
+        {
+            var camera = stagedCamera;
+            GeometryUtility.CalculateFrustumPlanes(camera, managedPlanes);
+            cullPlanes ??= new Il2CppStructArray<Plane>(6);
+            for (int i = 0; i < cullPlanes.Length && i < managedPlanes.Length; ++i) cullPlanes[i] = managedPlanes[i];
+            cullView ??= new CullingView(cullPlanes, camera.transform.position, true);
+            cullView.Position = camera.transform.position;
+            var views = Culling._views;
+            if (views == null) return;
+            views.Clear();
+            views.Add(cullView);
+        }
+        catch (Exception error)
+        {
+            log?.Invoke("Third-person inspection culling update failed: " + error.Message);
+            DisableCulling();
+        }
     }
 
     internal void After(Camera camera)
     {
         if (staged && camera == CameraManager.Instance?.Camera) orbit.After(camera);
         staged = false;
+        stagedCamera = null;
     }
 
     internal void Restore()
@@ -129,9 +245,14 @@ internal sealed class ThirdPersonInspection
         var oldBody = body;
         var oldPlayer = player;
         active = staged = moved = false;
+        shortcutHeld = false;
+        lookFrame = stagedFrame = -1;
+        stagedCamera = null;
+        DisableCulling();
         player = null;
         body = null;
         if (current == this) current = null;
+        BridgePlugin.Workshop?.ReleaseInspectionInput();
         if (oldBody && oldPlayer)
         {
             try { oldBody.UpdatePlayerRenders(previous, oldPlayer.Side); }

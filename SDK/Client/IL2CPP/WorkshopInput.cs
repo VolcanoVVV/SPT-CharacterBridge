@@ -40,6 +40,27 @@ internal sealed partial class WorkshopRuntime
         hooks?.Dispose();
     }
 
+    internal bool EnsureInspectionInput()
+    {
+        if (input != null) return true;
+        if (inputFault) return false;
+        try
+        {
+            Attach();
+            return true;
+        }
+        catch (Exception error)
+        {
+            log("Inspection input unavailable: " + error.Message);
+            return false;
+        }
+    }
+
+    internal void ReleaseInspectionInput()
+    {
+        if (stage == null && input != null) Detach();
+    }
+
     bool OwnsPointer()
     {
         if (!opened || !Application.isFocused) return true;
@@ -112,7 +133,10 @@ internal sealed partial class WorkshopRuntime
         if (studio == null) return;
         try
         {
-            if (!studio.Blocks && !studio.CapturePerformance(__0, __1)) return;
+            bool inspection = ThirdPersonInspection.Active;
+            if (inspection) SuppressInspectionLook(__1);
+            if (!inspection && !studio.Blocks && !studio.CapturePerformance(__0, __1)) return;
+            if (!inspection && studio.Blocks) return;
             if (__0 != null)
                 for (int i = __0.Count - 1; i >= 0; --i)
                     if (!ReleaseEdge(__0[i])) __0.RemoveAt(i);
@@ -124,6 +148,17 @@ internal sealed partial class WorkshopRuntime
             }
         }
         catch (Exception e) { studio.Fault(e); }
+    }
+
+    static void SuppressInspectionLook(Il2CppStructArray<float> axes)
+    {
+        if (axes == null) return;
+        int turnX = (int)EAxis.TurnX, turnY = (int)EAxis.TurnY;
+        int lookX = (int)EAxis.LookX, lookY = (int)EAxis.LookY;
+        if (turnX >= 0 && turnX < axes.Length) axes[turnX] = 0;
+        if (turnY >= 0 && turnY < axes.Length) axes[turnY] = 0;
+        if (lookX >= 0 && lookX < axes.Length) axes[lookX] = 0;
+        if (lookY >= 0 && lookY < axes.Length) axes[lookY] = 0;
     }
 
     internal static bool ReleaseEdge(ECommand command) =>
