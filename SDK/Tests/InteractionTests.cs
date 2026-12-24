@@ -877,7 +877,9 @@ public static class InteractionTests {
      }
      Check(inspection<.0001f&&swing>.08f&&supportSpan>.32f,"preview inspection "+id+" "+inspection+" "+swing+" "+supportSpan);
      Check(PreviewGrip.Motion(9,7,8,9,10,true)==HoldMotion.Melee&&PreviewGrip.Motion(10,7,8,9,10,true)==HoldMotion.Throwable&&
-       PreviewGrip.Motion(-1,7,8,9,10,true)==HoldMotion.Shared&&PreviewGrip.Motion(8,7,8,9,10,false)==HoldMotion.Firearm,"preview types");
+       PreviewGrip.Motion(-1,7,8,9,10,true)==HoldMotion.Shared&&PreviewGrip.Motion(8,7,8,9,10,false)==HoldMotion.Firearm&&
+       PreviewGrip.NativeMotion(7,7,8,9,10,true)==HoldMotion.Firearm&&
+       PreviewGrip.NativeMotion(8,7,8,9,10,true)==HoldMotion.Inspect,"native inspect route");
      Debug.Log($"PREVIEW INSPECT PASS {id} hz={hz} late={inspection*1000:F4}mm swing={swing:F3} free={supportSpan:F3}");
      rig.SetPreview(false);
      var startPos=item.localPosition;

@@ -123,7 +123,11 @@ namespace CharacterBridge
                         previousOperation = op;
                         operationMotion = Classify(op);
                     }
-                    if (operationMotion == HoldMotion.Reload || operationMotion == HoldMotion.Inspect) return operationMotion;
+                    if (operationMotion == HoldMotion.Reload) return operationMotion;
+                    // The native firearm animator already moves both wrists
+                    // during inspection. Preserve those source transforms so
+                    // the custom body and held visual stay phase-locked.
+                    if (operationMotion == HoldMotion.Inspect) return HoldMotion.Firearm;
                     if (Reaching(actor) || actor.LeftHandController?.InAction == true || gun.CompassState?.Value == true || gun.FirearmsAnimator?.Animator != null && gun.IsInInteraction())
                         return HoldMotion.Interact;
                     return HoldMotion.Firearm;

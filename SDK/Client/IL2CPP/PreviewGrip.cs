@@ -55,6 +55,15 @@ internal static class PreviewGrip {
         type == melee ? HoldMotion.Melee : type == throwable ? HoldMotion.Throwable :
         type == two || type == one ? operation ? HoldMotion.Inspect : HoldMotion.Firearm : HoldMotion.Shared;
 
+    // MenuPlayerPoser already animates the native body and weapon during an
+    // inspect operation. Keep the operation flag for diagnostics, while the
+    // custom rig follows the native wrists as a firearm hold. Treating this as
+    // a split custom pose moves the support wrist away from the native check
+    // animation and leaves the weapon floating for one or more camera passes.
+    internal static HoldMotion NativeMotion(int type, int two, int one, int melee, int throwable, bool operation) =>
+        operation && (type == two || type == one) ? HoldMotion.Firearm :
+        Motion(type, two, one, melee, throwable, operation);
+
     internal static float Strength(int type, int twoHanded, int oneHanded, float ratio, float setting) =>
         ratio < 1 && (type == twoHanded || type == oneHanded) ? setting : 0;
 

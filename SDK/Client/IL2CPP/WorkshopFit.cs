@@ -189,7 +189,7 @@ internal sealed partial class WorkshopRuntime
                     heldParent = held.parent;
                     int type = WeaponType(out bool operation);
                     weaponType = type;
-                    var mode = PreviewGrip.Motion(type, PlayerModelLoader.TWO_HANDED_FIREARM,
+                    var mode = PreviewGrip.NativeMotion(type, PlayerModelLoader.TWO_HANDED_FIREARM,
                         PlayerModelLoader.ONE_HANDED_FIREARM, PlayerModelLoader.MELEE_WEAPON,
                         PlayerModelLoader.THROWABLE_WEAPON, operation);
                     bool inspecting = mode == HoldMotion.Inspect;
