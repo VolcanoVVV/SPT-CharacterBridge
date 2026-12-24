@@ -34,6 +34,7 @@ public record Metadata : IModMetadata {
 [Injectable(InjectionType.Transient, OnLoadOrder.SaveCallbacks - 1)]
 public sealed class Registration(LocaleTable locales,TemplateTable templates,
  TradersTable traders,BundleLoader loader) : IOnLoad {
+ static readonly Regex BundleKeyPattern=new(@"\A[a-z0-9_]+(/[a-z0-9_]+)+\.bundle\z",RegexOptions.CultureInvariant);
  static void Require(bool condition,string detail){
   if(!condition)throw new InvalidDataException(detail);
  }
@@ -177,11 +178,13 @@ public sealed class Registration(LocaleTable locales,TemplateTable templates,
   var keys=new HashSet<string>();
   foreach(var row in manifest.RootElement.GetProperty("manifest").EnumerateArray()){
    string key=Field(row,"key");
-   Require(keys.Add(key)&&(required.Contains(key)||key==optional)&&
+   Require(BundleKeyPattern.IsMatch(key)&&keys.Add(key)&&(required.Contains(key)||key==optional)&&
     row.GetProperty("dependencyKeys").EnumerateArray().Select(x=>x.GetString()).SequenceEqual(voices.GetValueOrDefault(key)??[]),"unexpected bundle or dependencies");
    Require(loader.GetBundle(key)==null,"bundle conflict "+key);
-   string path=Path.Combine(dir,"bundles");Plain(path);
-   foreach(var segment in key.Split('/')){path=Path.Combine(path,segment);Plain(path);}
+   string root=Path.GetFullPath(Path.Combine(dir,"bundles"))+Path.DirectorySeparatorChar;
+   string path=Path.GetFullPath(Path.Combine(root,key.Replace('/',Path.DirectorySeparatorChar)));
+   Require(path.StartsWith(root,System.StringComparison.Ordinal),"bundle path");
+   Plain(root);foreach(var segment in key.Split('/')){root=Path.Combine(root,segment);Plain(root);}
    Require(new FileInfo(path).Length>0,"empty bundle");
   }
   Require(required.IsSubsetOf(keys),"missing bundles");

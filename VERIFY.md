@@ -108,7 +108,7 @@ dotnet run --project $tests -c Release "-p:GameDir=$game" -- $game --rig $p $d
 
 使用 5.0debug 当前已安装的佩丽卡和达妮娅角色包生成隔离归档，只复制角色数据和 `CharacterBridge-Licenses` 声明，不改动游戏安装、服务端档案或运行中的服务端。`TestRoleZip -DataOnly` 两名角色均通过。服务端注册输出为 `Daniya bundles=5` 与 `Perlica bundles=6`，两名角色均完成 `Customizations 6/6, Ragman offers 2/2`。
 
-注册回归核对 11 个 bundle 的路径、大小、CRC32 和依赖顺序。第二次加载按角色得到 `CB701 existing customization`，模板、商人和 bundle 数量保持不变。隔离档案分别以 Usec 和 Bear 发送工坊请求，语音列表、错误档案、未知选择、整套换装和磁盘回读均通过。随后复用客户端生命周期测试核对资源索引、缓存恢复、取消、隔离和重启，结果为 `PASS SPTushonka manifest, cache recovery, isolation, cancellation and restart`。
+注册回归核对 11 个 bundle 的路径、大小、CRC32 和依赖顺序。服务端现在额外拒绝不符合 bundle 键格式的清单项，并在解析文件前检查规范化路径仍位于角色 `bundles` 根目录内。第二次加载按角色得到 `CB701 existing customization`，模板、商人和 bundle 数量保持不变。隔离档案分别以 Usec 和 Bear 发送工坊请求，语音列表、错误档案、未知选择、整套换装和磁盘回读均通过。随后复用客户端生命周期测试核对资源索引、缓存恢复、取消、隔离和重启，结果为 `PASS SPTushonka manifest, cache recovery, isolation, cancellation and restart`。
 
 本次使用的角色归档仅为本地验证输入，不代表新的发行包。正式发布仍需在 P9 阶段单独执行归档、升级和回退检查。
 
