@@ -330,10 +330,10 @@ public static class FirstPersonHands {
    }
    float sum=0;int count=0;
    skin=sm;mesh=skin.sharedMesh;host=sm.bones;shape=mesh.GetBlendShapeIndex("PMX_Rest");
-   matrices=mesh.bindposes;
-   if((shape<0&&!recover)||host.Length!=matrices.Length)throw new Exception("Missing rest surface");
+  var sourceMatrices=mesh.bindposes;
+  if((shape<0&&!recover)||host.Length!=sourceMatrices.Length)throw new Exception("Missing rest surface");
    oldWeight=recover?0:sm.GetBlendShapeWeight(shape);
-   var bind=matrices.Select(m=>m.inverse).ToArray();
+  var bind=sourceMatrices.Select(m=>m.inverse).ToArray();
    bindP=bind.Select(m=>(Vector3)m.GetColumn(3)).ToArray();
    inverseBind=bind.Select(m=>Quaternion.Inverse(m.rotation)).ToArray();
    var index=host.Select((t,i)=>(t.name,i)).ToDictionary(t=>t.name,t=>t.i);
@@ -396,6 +396,10 @@ public static class FirstPersonHands {
     renderMesh.name=mesh.name;
     renderMesh.hideFlags=HideFlags.HideAndDontSave;
     renderMesh.MarkDynamic();
+   // Never write animated bind poses into the host asset. The source mesh is
+   // shared by the native first-person renderer and can be reused by a pooled
+   // player. Keep the mutable matrix buffer private to this recovered copy.
+   matrices=renderMesh.bindposes;
     if(recover){
      if(!PartRest.RecoverHands(renderMesh,avatar.sharedMesh,host,palms[0].wrist.origin,palms[1].wrist.origin))throw new InvalidOperationException("No exact rest correspondence");
      shape=renderMesh.GetBlendShapeIndex("PMX_Rest");

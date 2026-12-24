@@ -631,3 +631,7 @@ Unity 6000.5.7f1 和 IL2CPP 生命周期回归保持通过。实机需要在同�
 ## 0.9.0 P5.12 原生检视与动态握持
 
 `PreviewGrip.NativeMotion` 保留 MenuPlayerPoser 原生检查动画的手腕源变换。枪械检查期间不再进入会重新分配支撑手的自定义 `Inspect` IK 分支，枪械仍通过最终相机握点校验应用一次动态缩放和偏移，并在相机结束后恢复。离线交互回归额外检查双手枪检视走 `Firearm`，近战和投掷仍保持专用动作。
+
+## 0.9.0 P5.13 第一人称手网格绑定隔离
+
+`FirstPersonHands.Binding` 在私有渲染 Mesh 上更新 bindposes，不再修改宿主共享 Mesh 的矩阵数组。手部回归增加源 Mesh bindposes 快照，经过 120 次手指、手掌和角色池重绑更新后必须保持逐项一致。该阶段同时保留 0 B 稳定更新要求，并继续检查 PMX_Rest 权重和释放回滚。

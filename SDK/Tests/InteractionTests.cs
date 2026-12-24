@@ -456,6 +456,7 @@ public static class InteractionTests {
   var root=new GameObject("Hand binding fixture");
   try{
    var mesh=bundle.LoadAllAssets<GameObject>().Single().GetComponentInChildren<SkinnedMeshRenderer>(true).sharedMesh;
+   var sourceBindposes=mesh.bindposes.ToArray();
    var paths=File.ReadAllLines("../hand.paths");
    var bones=CharacterBridge.Tests.ProbeSkeleton.Create(root,paths,mesh);
    var host=root.AddComponent<SkinnedMeshRenderer>();
@@ -490,6 +491,7 @@ public static class InteractionTests {
    for(int i=0;i<120;i++)Tick();
    long bytes=GC.GetAllocatedBytesForCurrentThread()-before;
    Check(bytes==0&&host.sharedMesh==copy,"unstable hand updates "+bytes);
+   Check(mesh.bindposes.SequenceEqual(sourceBindposes),"host hand bindposes mutated");
    var alternate=CharacterBridge.Tests.ProbeSkeleton.Create(root,paths,mesh);
    alternate[0]=bones[0];
    host.bones=alternate;roster.Observe(host,true);Tick();
