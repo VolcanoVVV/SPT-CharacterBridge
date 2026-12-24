@@ -117,6 +117,7 @@ public sealed partial class Rig {
  Vector3 HeldOffset()=>primaryGrip.Offset(ItemPivot,Mathf.Lerp(1,ItemScale,P.ik));
  public bool MatchesGrip(Transform target)=>!Anchored||primaryGrip.Matches(target);
  public Vector3 ItemOffset=>Anchored?(primaryGrip.Matches(heldVisual)?HeldOffset():Vector3.zero):HandOffset*P.ik;
+ public bool HasItemRotation=>Anchored&&primaryGrip.Matches(heldVisual);
  public Quaternion ItemRotation=>Anchored&&primaryGrip.Matches(heldVisual)?primaryGrip.Rotation:Quaternion.identity;
 
  // Only an explicitly owned, separate left-hand prop can use this channel.

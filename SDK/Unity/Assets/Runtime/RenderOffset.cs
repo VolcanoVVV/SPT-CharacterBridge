@@ -28,7 +28,10 @@ public sealed class RenderOffset {
   ApplyCore(cam,item,delta,pivot,default,false,scale);
  }
  public void Apply(Camera cam,Transform item,Vector3 delta,Quaternion rotation,float scale){
-  ApplyCore(cam,item,delta,Vector3.zero,rotation,true,scale);
+  Apply(cam,item,delta,Vector3.zero,rotation,scale);
+ }
+ public void Apply(Camera cam,Transform item,Vector3 delta,Vector3 pivot,Quaternion rotation,float scale){
+  ApplyCore(cam,item,delta,pivot,rotation,true,scale);
  }
  void ApplyCore(Camera cam,Transform item,Vector3 delta,Vector3 pivot,Quaternion rotation,bool applyRotation,float scale){
   if(owner||!cam||!item||!(scale>0&&scale<=1)||

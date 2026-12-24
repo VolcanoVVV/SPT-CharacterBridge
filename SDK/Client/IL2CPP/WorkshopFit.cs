@@ -134,6 +134,7 @@ internal sealed partial class WorkshopRuntime
         float reportedScale = -1;
         bool gripFailed;
         long next;
+        long poseSyncWarningAt;
 
         internal Equipment(WorkshopRuntime owner, Rig rig, PlayerModelView view, Tuning values, Player actor)
         {
@@ -437,8 +438,14 @@ internal sealed partial class WorkshopRuntime
                 try { SyncPreviewHold(); }
                 catch (Exception error)
                 {
-                    if (!gripFailed) owner.log("Workshop preview pose sync fallback: " + error.Message);
-                    gripFailed = true;
+                    // A transient pooled-view race should keep the previous
+                    // valid grip for this frame, not permanently disable all
+                    // later weapon adaptation.
+                    if (Environment.TickCount64 >= poseSyncWarningAt)
+                    {
+                        poseSyncWarningAt = Environment.TickCount64 + 2000;
+                        owner.log("Workshop preview pose sync fallback: " + error.Message);
+                    }
                 }
             }
             if (dancing && rig.Preview && held)

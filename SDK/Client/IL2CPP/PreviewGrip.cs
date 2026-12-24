@@ -85,8 +85,11 @@ internal static class HeldGrip {
     internal static bool Apply(RenderOffset offset, Camera camera, Rig rig, Transform sampled, Transform parent, Transform current) {
         if (!camera || !sampled || sampled != current || current.parent != parent || !current.gameObject.activeInHierarchy ||
             camera.transform.IsChildOf(current) || rig.Anchor.IsChildOf(current) || !rig.MatchesGrip(current)) return false;
-        offset.Apply(camera, current, rig.ItemOffset, rig.ItemRotation,
-            Mathf.Lerp(1, rig.ItemScale, rig.P.ik));
+        float scale = Mathf.Lerp(1, rig.ItemScale, rig.P.ik);
+        if (rig.HasItemRotation)
+            offset.Apply(camera, current, rig.ItemOffset, rig.ItemPivot, rig.ItemRotation, scale);
+        else
+            offset.Apply(camera, current, rig.ItemOffset, rig.ItemPivot, scale);
         return true;
     }
 }
