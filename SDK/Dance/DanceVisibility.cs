@@ -14,6 +14,7 @@ public sealed partial class DancePlugin {
  int orbitViewFrame=-1;
  static DancePlugin owner;
  OrbitViews patch;
+  OrbitCull cullPatch;
  int mainThread;
  Il2CppStructArray<Plane> planes;
  CullingView extra;
@@ -29,6 +30,18 @@ public sealed partial class DancePlugin {
     plugin.AddOrbitView();
   }
  }
+ [IgnoreAutoPatch]
+ sealed class OrbitCull:ModulePatch {
+  protected override MethodBase GetTargetMethod()=>
+   AccessTools.DeclaredMethod(typeof(CullingObjects),"Cull",
+    new[]{typeof(Il2CppSystem.Collections.Generic.IReadOnlyList<CullingView>),typeof(int)});
+  [PatchPrefix]
+  static void Prefix(){
+   var plugin=owner;
+   if(plugin!=null&&plugin.hideout&&!plugin.viewFailed&&Environment.CurrentManagedThreadId==plugin.mainThread)
+    plugin.AddOrbitView();
+  }
+ }
  void EnableCulling(){
   mainThread=Environment.CurrentManagedThreadId;
   try{
@@ -36,6 +49,15 @@ public sealed partial class DancePlugin {
    patch.Enable();
    if(!patch.IsActive)throw new InvalidOperationException("inactive");
    owner=this;
+   try{
+    cullPatch=new OrbitCull();
+    cullPatch.Enable();
+    if(!cullPatch.IsActive)throw new InvalidOperationException("cull inactive");
+    Log.LogInfo("Hideout orbit culling hook active");
+   }catch(Exception error){
+    cullPatch=null;
+    Log.LogWarning("Hideout orbit culling hook unavailable: "+error.Message);
+   }
   }catch(Exception error){
    DisableCulling();
    Log.LogWarning("Hideout orbit visibility unavailable: "+error.Message);
@@ -46,6 +68,9 @@ public sealed partial class DancePlugin {
   if(owner==this)owner=null;
   try{if(patch?.TargetMethod!=null)patch.Disable();}
   catch(Exception error){Log.LogWarning("Orbit visibility cleanup: "+error.Message);}
+  try{if(cullPatch?.TargetMethod!=null)cullPatch.Disable();}
+  catch(Exception error){Log.LogWarning("Orbit culling cleanup: "+error.Message);}
+  cullPatch=null;
   patch=null;
  }
  // The 5.0 culler treats its view list as a restrictive visibility set. An

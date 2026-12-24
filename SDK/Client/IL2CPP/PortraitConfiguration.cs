@@ -22,6 +22,7 @@ internal sealed class PortraitConfiguration : IDisposable
     internal readonly SpeechOptions Speech = new();
     internal readonly PortraitStyle Style = new();
     internal readonly GazeSettings Gaze = new();
+    internal readonly ConfigEntry<KeyboardShortcut> InspectionShortcut;
     internal WorkshopRuntime Workshop;
     internal MotionContacts.Quality Contacts { get; private set; } = MotionContacts.Quality.High;
     internal float BodyGain = 1, HairDrag = 1;
@@ -41,6 +42,8 @@ internal sealed class PortraitConfiguration : IDisposable
     internal PortraitConfiguration(ConfigFile file)
     {
         this.file = file;
+        InspectionShortcut = file.Bind("检查相机", "第三人称检查快捷键", new KeyboardShortcut(UnityEngine.KeyCode.V),
+            new ConfigDescription("按一次切换本地第三人称检查相机。检查时 WASD 按启用瞬间的方向移动角色，右键拖动环绕，滚轮调节距离。再次按 V 或离开战局恢复原视角。仅客户端生效。"));
         var rig = Style.rig;
         Bind("身体适配","模式",OverviewRuntime.VisualMode,"纯外观保留原版视点和判定。视角跟随仅移动非开镜画面。完整身体同步离线玩家骨架、碰撞体和镜头，空间不足时保留原判定。",
             v => Body = v, new AcceptableValueList<string>(OverviewRuntime.VisualMode, OverviewRuntime.ViewMode, OverviewRuntime.BodyMode));

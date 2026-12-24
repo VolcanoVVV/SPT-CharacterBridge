@@ -53,6 +53,7 @@ internal sealed class PlayerRoster
 
     internal bool LocalFirstPerson(SkinnedMeshRenderer skin)
     {
+        if (ThirdPersonInspection.Active) return false;
         var player = Actor(skin);
         return player && player.IsYourPlayer && player.PointOfView == EPointOfView.FirstPerson &&
             BridgePlugin.Workshop?.stage?.Showing(player) != true;

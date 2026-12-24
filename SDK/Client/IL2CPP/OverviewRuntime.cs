@@ -59,6 +59,7 @@ internal sealed partial class OverviewRuntime : IDisposable
     private long nextScan;
     private int terrainMask, lastScan = -1;
     private readonly int mainThread = Environment.CurrentManagedThreadId;
+    readonly ThirdPersonInspection inspection;
     private int captures;
     private readonly bool diagnostic;
 
@@ -85,6 +86,7 @@ internal sealed partial class OverviewRuntime : IDisposable
         players = new PlayerRoster((skin, changed) => Observe(skin, changed, true), log);
         this.log = log;
         this.rendering = rendering;
+        inspection = new ThirdPersonInspection(rendering.InspectionShortcut, () => occlusionMask, log);
         string marker = Path.Combine(Path.GetDirectoryName(typeof(OverviewRuntime).Assembly.Location) ?? "", "PortraitTrace.enabled");
         if (File.Exists(marker))
         {
@@ -401,6 +403,7 @@ internal sealed partial class OverviewRuntime : IDisposable
             if (!worldCamera && menusEnabled && camera.targetTexture && (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.Preview))
                 Discover(camera);
             rendering.Workshop?.BeforeCamera(camera, vision);
+            inspection.Stage(camera);
             var workshop = rendering.Workshop;
             long started = workshop?.ObserveFrames == true ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             batch.LocalComposite = workshop?.UseLocal ?? rendering.Local;
@@ -425,6 +428,7 @@ internal sealed partial class OverviewRuntime : IDisposable
         if (liftedCamera == camera) RestoreLift();
         RestoreLenses(camera);
         rendering.Workshop?.AfterCamera(camera);
+        inspection.After(camera);
         foreach (var role in roles.Values)
         {
             try { role.After(camera); }
@@ -459,6 +463,7 @@ internal sealed partial class OverviewRuntime : IDisposable
     private void Update()
     {
         if (!subscribed) Start();
+        inspection.Tick();
         RestoreLenses();
         RestoreLift();
         players.Tick();
@@ -526,6 +531,7 @@ internal sealed partial class OverviewRuntime : IDisposable
 
     public void Dispose()
     {
+        inspection.Restore();
         if (listener == this) listener = null;
         if (subscribed)
         {
