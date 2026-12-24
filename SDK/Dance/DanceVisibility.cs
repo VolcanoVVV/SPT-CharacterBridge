@@ -48,35 +48,41 @@ public sealed partial class DancePlugin {
   catch(Exception error){Log.LogWarning("Orbit visibility cleanup: "+error.Message);}
   patch=null;
  }
- // Preserve every native view, including optics. The additional frustum is
- // owned by this add-on only, and never disables culling or touches props.
+ // The 5.0 culler treats its view list as a restrictive visibility set. An
+ // orbit camera therefore cannot be appended as an ordinary extra view. The
+ // result is angle-dependent world disappearance while the dancer turns.
+ // During the short hideout dance, replace that set with one conservative
+ // world-sized view. CollectViews rebuilds the native set after the dance.
  void AddOrbitView(){
   try{
    if(!hideout||!danceCamera||!danceCamera.isActiveAndEnabled||FollowNative){
     RemoveOrbitView();
     return;
    }
-   var snapshot=frustum.Read(danceCamera,Time.frameCount);
-   if(snapshot==null)return;
    var views=Culling._views;
    if(views==null)return;
    // CollectViews may run more than once in a frame. Keep one owned view and
-   // avoid appending duplicate entries while the native list is stable.
-   if(orbitViewAdded&&orbitViewFrame==Time.frameCount)return;
+   // avoid rebuilding the native list while it is still in conservative mode.
+   // If native code rebuilt the list between callbacks, apply the replacement
+   // again even within the same frame.
+   if(orbitViewAdded&&orbitViewFrame==Time.frameCount&&views.Count==1&&
+      views[0].Planes?.Pointer==planes?.Pointer)return;
    planes??=new Il2CppStructArray<Plane>(6);
-   for(int i=0;i<6;i++)planes[i]=snapshot[i];
+   const float extent=100000f;
+   planes[0]=new Plane(Vector3.right,new Vector3(-extent,0,0));
+   planes[1]=new Plane(Vector3.left,new Vector3(extent,0,0));
+   planes[2]=new Plane(Vector3.up,new Vector3(0,-extent,0));
+   planes[3]=new Plane(Vector3.down,new Vector3(0,extent,0));
+   planes[4]=new Plane(Vector3.forward,new Vector3(0,0,-extent));
+   planes[5]=new Plane(Vector3.back,new Vector3(0,0,extent));
    extra??=new CullingView(planes,frustum.Position,true);
-   extra.Position=frustum.Position;
-   bool found=false;
-   for(int i=0;i<views.Count;i++)
-    if(views[i].Planes?.Pointer==planes.Pointer){
-     views[i]=extra;found=true;break;
-    }
-   if(!found)views.Add(extra);
+   extra.Position=danceCamera.transform.position;
+   views.Clear();
+   views.Add(extra);
    orbitViewAdded=true;orbitViewFrame=Time.frameCount;
    if(!loggedView){
     loggedView=true;
-    Log.LogInfo($"Hideout orbit visibility native={Math.Max(0,views.Count-(found?0:1))} added={(found?0:1)} camera={danceCamera.name}");
+    Log.LogInfo($"Hideout orbit visibility mode=conservative extent={extent:F0} camera={danceCamera.name}");
    }
   }catch(Exception error){
    viewFailed=true;

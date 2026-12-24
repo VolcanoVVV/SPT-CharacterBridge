@@ -75,6 +75,20 @@ public static class OrbitTests {
    snapshot.Clear();
    Check(snapshot.Read(cam,70)==null,"frustum release");
    Debug.Log("ORBIT VISIBILITY PASS native=culled orbit=visible stale=discarded");
+   // 5.0 ObjectCulling combines its view list restrictively. The hideout
+   // dance therefore uses a conservative world-sized view instead of adding
+   // the orbit frustum. Keep this geometry fixture independent of IL2CPP.
+   const float extent=100000f;
+   var broad=new Plane[]{
+    new Plane(Vector3.right,new Vector3(-extent,0,0)),
+    new Plane(Vector3.left,new Vector3(extent,0,0)),
+    new Plane(Vector3.up,new Vector3(0,-extent,0)),
+    new Plane(Vector3.down,new Vector3(0,extent,0)),
+    new Plane(Vector3.forward,new Vector3(0,0,-extent)),
+    new Plane(Vector3.back,new Vector3(0,0,extent))};
+   Check(GeometryUtility.TestPlanesAABB(broad,new Bounds(new Vector3(50000,-50000,-50000),Vector3.one)),"broad hideout view");
+   Check(!GeometryUtility.TestPlanesAABB(broad,new Bounds(new Vector3(extent+10,0,0),Vector3.one)),"broad view boundary");
+   Debug.Log("ORBIT CONSERVATIVE VIEW PASS extent=100000");
    // An interrupted draw, external pose takeover and camera reparenting.
    OrbitWitness.Stage(orbit,cam,pivot,dt,1);
    var replacement=new Vector3(.35f,1.44f,-1.3f);
