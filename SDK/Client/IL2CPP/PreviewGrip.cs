@@ -61,7 +61,7 @@ internal static class PreviewGrip {
     // a split custom pose moves the support wrist away from the native check
     // animation and leaves the weapon floating for one or more camera passes.
     internal static HoldMotion NativeMotion(int type, int two, int one, int melee, int throwable, bool operation) =>
-        operation && (type == two || type == one) ? HoldMotion.Firearm :
+        operation && type == two ? HoldMotion.Firearm :
         Motion(type, two, one, melee, throwable, operation);
 
     internal static float Strength(int type, int twoHanded, int oneHanded, float ratio, float setting) =>

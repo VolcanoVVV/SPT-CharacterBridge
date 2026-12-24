@@ -82,6 +82,12 @@ WORLD SPEECH PASS 在两个真实网格上使用 48 kHz 合成双峰元音。30�
 
 ## P5 工坊
 
+### 2026-12-24 P4/P5 Unity 6 角色矩阵回归
+
+使用 5.0debug 当前已安装角色的只读副本，在 Unity 6000.5.7f1 独立工程运行 `TestUnity6Interactions.ps1 -VerifyInputs`。达妮娅和佩丽卡均通过 Portrait 同帧恢复、预览表面与首帧、双骨骼切换、第一人称手部体积、手部绑定、装备适配、镜头视口、语音口型、天气传感器、角色生命周期、枪械检查、道具检查和手腕恢复。30、60、120 Hz 的 `RIFLE`、`WORLD GRIP`、`PREVIEW INSPECT`、`WORKSHOP SCALE` 与 `PROPS` 均通过，`WRIST` 接缝和恢复也通过。
+
+本轮还修正了 `PreviewGrip.NativeMotion` 的分类边界。双手枪械在原生检查期间继续跟随 `Firearm` 源骨骼，单手枪械保留 `Inspect` 动作分支，近战和投掷物仍走各自类别。Unity 测试工程增加了仅用于隔离编译的 EFT InventoryLogic 类型桩，不进入客户端发布包。该矩阵验证的是 Unity 资源、算法和生命周期，真实 EFT 原生回调、战局网络实体和第三方插件仍需实机或专门兼容阶段验收。
+
 ### 本地角色扩展
 
 在仓库根执行 `./Build.ps1 -GameDir $game -Editor $env:CB_UNITY -WithRoles`。检查八个 `EXTENSION PASS`、两次注册与释放、六项达妮娅参数的极值及复位。扩展输出到各自项目的 `bin/Release/net10.0`，随单个角色包分发，不嵌入核心 ZIP。仅信任本地编译的插件。
