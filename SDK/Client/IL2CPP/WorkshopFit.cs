@@ -129,6 +129,8 @@ internal sealed partial class WorkshopRuntime
         int mask;
         int SelectedMask => rig.Preview || actor && actor.IsYourPlayer ? owner.mask : 0;
         bool failed, layered;
+        long retryAt;
+        int failureCount;
         float reportedScale = -1;
         bool gripFailed;
         long next;
@@ -180,6 +182,15 @@ internal sealed partial class WorkshopRuntime
                 reportedOperation = false;
                 if (rig.Showing) rig.UpdatePose();
                 return;
+            }
+            // A pooled slot can be incomplete for a few frames while the
+            // native body is rebuilding. Keep rendering fail-closed until a
+            // bounded retry instead of permanently disabling adaptation.
+            if (failed)
+            {
+                if (Environment.TickCount64 < retryAt) return;
+                failed = false;
+                Reset();
             }
             try
             {
@@ -239,6 +250,7 @@ internal sealed partial class WorkshopRuntime
             catch (Exception e)
             {
                 failed = true;
+                retryAt = Environment.TickCount64 + Math.Min(4000L, 250L << Math.Min(failureCount++, 4));
                 Reset();
                 owner.log("Workshop equipment fallback " + rig.P.id + ": " + e);
             }
