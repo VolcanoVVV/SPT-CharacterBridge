@@ -104,6 +104,14 @@ dotnet run --project $tests -c Release "-p:GameDir=$game" -- $game --rig $p $d
 - Unity D3D11 日志要求两套角色都有 `WORKSHOP RESIZE PASS` 和 `WORKSHOP FIT PASS`。逐次测试 80%、115%、100% 的绑定替换、异层头像、漏掉相机结束回调和混搭释放。这里用测试对象验证装备回调的次序，实际 EFT 槽位由游戏验证。
 - `WORKSHOP GEAR PASS` 使用实际 Gear 着色器与不透明测试几何体，对照原版像素验证补光、半写实与完整 NPR，检查镜片、隐藏物件、视锥外物件、缓存和相机命令释放。生成的验证包位于 `SDK/Build/Packages/0.9.0-P5-Workshop-*`。
 
+## 0.9.0 P6 · SPT_Runtime 服务端注册与客户端发现
+
+使用 5.0debug 当前已安装的佩丽卡和达妮娅角色包生成隔离归档，只复制角色数据和 `CharacterBridge-Licenses` 声明，不改动游戏安装、服务端档案或运行中的服务端。`TestRoleZip -DataOnly` 两名角色均通过。服务端注册输出为 `Daniya bundles=5` 与 `Perlica bundles=6`，两名角色均完成 `Customizations 6/6, Ragman offers 2/2`。
+
+注册回归核对 11 个 bundle 的路径、大小、CRC32 和依赖顺序。第二次加载按角色得到 `CB701 existing customization`，模板、商人和 bundle 数量保持不变。隔离档案分别以 Usec 和 Bear 发送工坊请求，语音列表、错误档案、未知选择、整套换装和磁盘回读均通过。随后复用客户端生命周期测试核对资源索引、缓存恢复、取消、隔离和重启，结果为 `PASS SPTushonka manifest, cache recovery, isolation, cancellation and restart`。
+
+本次使用的角色归档仅为本地验证输入，不代表新的发行包。正式发布仍需在 P9 阶段单独执行归档、升级和回退检查。
+
 实机首轮已观察到工坊开关、1910×1002 重绘和当前总览刷新。首轮只列出已穿戴角色，已修正未穿戴角色的眼部资源初始化顺序，并将输入过滤移至 5.0 的 InputPreset。以下项目保留实机验收记录。
 
 1. 备份 5.0debug 档案、配置和插件。在总览按左 Ctrl + F11，应有两张角色页、`Workshop native input captured` 和 `Workshop outfits available=2/2`。试验搜索、清除、折叠、缩放、拖动出界、背景操作、Esc 返回和 F12 重绑。切换参数页不触发换装。
