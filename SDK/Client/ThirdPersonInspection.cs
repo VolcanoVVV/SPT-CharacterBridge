@@ -28,10 +28,12 @@ internal sealed class ThirdPersonInspection
     PlayerBody body;
     EPointOfView previous;
     Vector3 fixedForward;
+    Quaternion fixedRotation;
+    Quaternion restoreRotation;
     bool active;
     bool staged;
     bool moved;
-    bool shortcutHeld;
+    int lastToggleFrame = -1;
     int lookFrame = -1;
     int stagedFrame = -1;
     Camera stagedCamera;
@@ -73,16 +75,22 @@ internal sealed class ThirdPersonInspection
 
     internal void Tick()
     {
-        if (!Application.isFocused || shortcut == null)
+        if (!Application.isFocused)
         {
-            shortcutHeld = false;
+            if (active) Restore();
             return;
         }
+        if (shortcut == null) return;
         var key = shortcut.Value.MainKey;
-        bool held = key != KeyCode.None && Input.GetKey(key) && shortcut.Value.IsDown();
-        bool pressed = held && !shortcutHeld;
-        shortcutHeld = held;
-        if (pressed && !TypingInGame()) Toggle();
+        // KeyboardShortcut.IsDown also validates modifiers. Pair it with the
+        // Unity edge event instead of sampling GetKey, so a short V tap cannot
+        // be lost when LateUpdate runs after the key has already been released.
+        bool pressed = key != KeyCode.None && Input.GetKeyDown(key) && shortcut.Value.IsDown();
+        if (pressed && Time.frameCount != lastToggleFrame && !TypingInGame())
+        {
+            lastToggleFrame = Time.frameCount;
+            Toggle();
+        }
         if (!active) return;
 
         var local = Singleton<GameWorld>.Instance?.MainPlayer;
@@ -93,6 +101,7 @@ internal sealed class ThirdPersonInspection
             return;
         }
         player = local;
+        LockPlayerFacing(local);
         Move(local);
 
         float now = Time.unscaledTime;
@@ -114,10 +123,12 @@ internal sealed class ThirdPersonInspection
         player = local;
         body = local.PlayerBody;
         previous = body.PointOfView.Value;
+        restoreRotation = local.transform.rotation;
         fixedForward = camera.transform.forward;
         fixedForward.y = 0;
         if (fixedForward.sqrMagnitude < .0001f) fixedForward = Vector3.forward;
         fixedForward.Normalize();
+        fixedRotation = local.transform.rotation;
         orbit.Start(Heading(camera.transform.rotation));
         active = true;
         current = this;
@@ -143,6 +154,13 @@ internal sealed class ThirdPersonInspection
     {
         float x = Input.GetAxisRaw("Horizontal");
         float z = Input.GetAxisRaw("Vertical");
+        // The native input bridge may clear the axis buffer after dispatch.
+        // Keep direct WASD as a fallback so inspection movement remains
+        // deterministic without taking ownership of EFT's movement commands.
+        if (Mathf.Abs(x) < .001f)
+            x = (Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f);
+        if (Mathf.Abs(z) < .001f)
+            z = (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f);
         var direction = fixedForward * z + Vector3.Cross(Vector3.up, fixedForward) * x;
         if (direction.sqrMagnitude < .0001f) return;
         direction.Normalize();
@@ -152,17 +170,30 @@ internal sealed class ThirdPersonInspection
         moved = true;
     }
 
+    void LockPlayerFacing(Player local)
+    {
+        if (!local || !active) return;
+        // Mouse look belongs to Orbit. Keep the player root at the heading it
+        // had when V was pressed so camera motion cannot rotate the actor.
+        local.transform.rotation = fixedRotation;
+    }
+
     internal void Stage(Camera camera)
     {
         if (!active || camera != CameraManager.Instance?.Camera || !camera.isActiveAndEnabled) return;
         if (lookFrame != Time.frameCount)
         {
-            orbit.Look(Input.GetAxis("Mouse X") * 3.2f, Input.GetAxis("Mouse Y") * 2.4f);
+            float dt = Mathf.Clamp(Time.unscaledDeltaTime, 1f / 240f, .1f);
+            orbit.Look(Input.GetAxisRaw("Mouse X") * 3.2f,
+                Input.GetAxisRaw("Mouse Y") * 2.4f, dt);
             if (Mathf.Abs(Input.mouseScrollDelta.y) > .001f) orbit.Zoom(Input.mouseScrollDelta.y);
             lookFrame = Time.frameCount;
         }
         if (staged && stagedFrame == Time.frameCount && stagedCamera == camera) return;
+        LockPlayerFacing(player);
         var pivot = player ? player.Position + Vector3.up * .93f : camera.transform.position;
+        if (player?.PlayerBones?.Ribcage?.Original)
+            pivot = player.PlayerBones.Ribcage.Original.position;
         orbit.Stage(camera, pivot, mask?.Invoke() ?? 0, Time.unscaledDeltaTime);
         staged = true;
         stagedFrame = Time.frameCount;
@@ -258,7 +289,6 @@ internal sealed class ThirdPersonInspection
         var oldBody = body;
         var oldPlayer = player;
         active = staged = moved = false;
-        shortcutHeld = false;
         lookFrame = stagedFrame = -1;
         stagedCamera = null;
         DisableCulling();
@@ -269,6 +299,8 @@ internal sealed class ThirdPersonInspection
         BridgePlugin.Workshop?.ReleaseInspectionInput();
         if (oldBody && oldPlayer)
         {
+            try { oldPlayer.transform.rotation = restoreRotation; }
+            catch (Exception error) { log?.Invoke("Third-person inspection rotation restore failed: " + error.Message); }
             try { oldBody.UpdatePlayerRenders(previous, oldPlayer.Side); }
             catch (Exception error) { log?.Invoke("Third-person inspection restore failed: " + error.Message); }
         }
@@ -307,6 +339,7 @@ internal sealed class ThirdPersonInspection
     sealed class Orbit
     {
         float yaw, pitch, distance = 3, targetDistance = 3;
+        Vector2 smoothLook;
         Camera saved;
         Vector3 position;
         Quaternion rotation;
@@ -317,12 +350,16 @@ internal sealed class ThirdPersonInspection
             yaw = Mathf.Repeat(facing + 180, 360);
             pitch = 8;
             distance = targetDistance = 3;
+            smoothLook = Vector2.zero;
         }
 
-        internal void Look(float x, float y)
+        internal void Look(float x, float y, float dt)
         {
-            yaw = Mathf.Repeat(yaw + x, 360);
-            pitch = Mathf.Clamp(pitch - y, -35, 65);
+            var raw = new Vector2(x, y);
+            float blend = 1f - Mathf.Exp(-24f * Mathf.Clamp(dt, 1f / 240f, .1f));
+            smoothLook = Vector2.Lerp(smoothLook, raw, blend);
+            yaw = Mathf.Repeat(yaw + smoothLook.x, 360);
+            pitch = Mathf.Clamp(pitch - smoothLook.y, -35, 65);
         }
 
         internal void Zoom(float wheel) => targetDistance = Mathf.Clamp(targetDistance * Mathf.Exp(-.155f * wheel), .8f, 8);
@@ -333,13 +370,32 @@ internal sealed class ThirdPersonInspection
             var rot = Quaternion.Euler(pitch, yaw, 0);
             distance = Mathf.Lerp(distance, targetDistance, 1 - Mathf.Exp(-12 * Mathf.Max(0, dt)));
             float radius = Mathf.Max(.14f, camera.nearClipPlane * 1.15f);
-            if (Physics.SphereCast(pivot, radius, rot * Vector3.back, out var hit, distance, mask, QueryTriggerInteraction.Ignore))
-                distance = Mathf.Max(.35f, hit.distance - .08f);
+            var desired = pivot + rot * Vector3.back * distance;
+            var resolved = ResolveCollision(pivot, desired, radius, mask);
             saved = camera;
             var transform = camera.transform;
             position = transform.position;
             rotation = transform.rotation;
-            transform.SetPositionAndRotation(pivot + rot * Vector3.back * distance, rot);
+            transform.SetPositionAndRotation(resolved, rot);
+        }
+
+        static Vector3 ResolveCollision(Vector3 from, Vector3 to, float radius, int mask)
+        {
+            if (mask == 0) return to;
+            var position = from;
+            for (int i = 0; i < 3; ++i)
+            {
+                var move = to - position;
+                float length = move.magnitude;
+                if (length < .00001f) break;
+                var direction = move / length;
+                if (!Physics.SphereCast(position, radius, direction, out var hit, length, mask,
+                    QueryTriggerInteraction.Ignore)) return to;
+                position += direction * Mathf.Max(0, hit.distance - .02f);
+                var rest = to - position;
+                to = position + Vector3.ProjectOnPlane(rest, hit.normal);
+            }
+            return position;
         }
 
         internal void After(Camera camera)
