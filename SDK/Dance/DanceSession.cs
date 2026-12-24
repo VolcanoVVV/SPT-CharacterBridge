@@ -110,7 +110,7 @@ public sealed partial class DancePlugin {
    try{
     origin=p.Position;danceCamera=CameraManager.Instance.Camera;
 
-    hideout=Comfort.Common.Singleton<GameWorld>.Instance?.TryCast<HideoutGameWorld>()!=null;
+    hideout=IsHideoutWorld();
     orbit.Start(heading);
     foreach(var part in body.BodySkins){
      if(part.Key!=EBodyModelPart.Body&&part.Key!=EBodyModelPart.Head&&part.Key!=EBodyModelPart.Hands)continue;
@@ -223,12 +223,20 @@ public sealed partial class DancePlugin {
   orbit.Restore();
   ReleaseFrustum();
  }
+ static bool IsHideoutWorld(){
+  var world=Comfort.Common.Singleton<GameWorld>.Instance;
+  return world&&(world is HideoutGameWorld||world.TryCast<HideoutGameWorld>()!=null);
+ }
  void StageDanceView(){
   if((!observing&&!returning)||!dancer||!danceCamera||FollowNative)return;
   if(!danceCamera.isActiveAndEnabled||danceCamera!=CameraManager.Instance?.Camera)return;
   float ratio=core.ViewRatio(dancer);
 
   orbit.Stage(danceCamera,dancer.Position+Vector3.up*(.93f*ratio),occlusionMask,Time.unscaledDeltaTime,progress,ratio);
+   // HideoutGameWorld can finish its scene handoff one frame after the
+   // player becomes available. Re-evaluate here so the orbit culler starts
+   // in the same camera frame instead of leaving props on the native view.
+   if(!hideout&&IsHideoutWorld())hideout=true;
  }
  void OrbitCamera(Camera cam){
   try{
