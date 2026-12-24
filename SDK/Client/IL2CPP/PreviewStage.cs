@@ -538,9 +538,23 @@ internal sealed class PreviewStage : IDisposable {
             return false;
         }
         UpdateHands(camera);
+        // Sample the active camera before Portrait prepares its draw. The
+        // previous implementation sampled in Finish, after the camera had
+        // already rendered, so the next frame's Restore() cleared the target
+        // before it could influence the pose.
+        ObserveGaze(camera);
         GuardAssembly(camera);
         TrackVisible();
         return true;
+    }
+
+    void ObserveGaze(Camera camera) {
+        foreach (var pair in actors) {
+            var rig = pair.Key;
+            if (!rig.Showing || !rig.Skin ||
+                (camera.cullingMask & (1 << rig.Skin.gameObject.layer)) == 0) continue;
+            pair.Value.gaze.Observed(camera);
+        }
     }
 
 #if CB_IL2CPP
@@ -585,7 +599,6 @@ internal sealed class PreviewStage : IDisposable {
             var rig = pair.Key;
             if (rig.Showing && rig.Skin && (camera.cullingMask & (1 << rig.Skin.gameObject.layer)) != 0)
             {
-                pair.Value.gaze.Observed(camera);
 #if CB_IL2CPP
                 var layer = pair.Value.motion.Layer;
                 if (layer != null && rig.Preview)
