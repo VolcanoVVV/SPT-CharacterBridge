@@ -563,7 +563,8 @@ internal sealed class PreviewStage : IDisposable {
         bool lit = false;
         foreach (var pair in actors) {
             var actor = pair.Value.motion.Layer?.actor;
-            bool show = active && actor && actor.IsYourPlayer && Workshop?.stage?.Showing(actor) == true;
+            bool show = active && actor && actor.IsYourPlayer &&
+                (World || Workshop?.stage?.Showing(actor) == true);
             Effect.SetPerformanceLight(pair.Key.Skin, show);
             lit |= show;
         }

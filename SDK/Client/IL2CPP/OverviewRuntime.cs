@@ -386,8 +386,10 @@ internal sealed partial class OverviewRuntime : IDisposable
         {
             worldCamera = PlayerCamera(camera, out bool primary);
             var provider = rendering.Workshop?.stage;
-            performanceLighting = primary && vision == Portrait.Vision.Visible && provider?.Observing == true &&
-                players.World && players.World.TryCast<HideoutGameWorld>() != null;
+            // Replacement roles are rendered by CharacterBridge in every
+            // primary world camera. Keep the studio fallback active in raids
+            // as well as in the hideout when TOD or native probes are absent.
+            performanceLighting = primary && worldCamera && vision == Portrait.Vision.Visible && players.World;
             if (provider != null)
             {
                 provider.RememberView(camera);

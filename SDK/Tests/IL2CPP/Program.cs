@@ -610,13 +610,16 @@ static class Tests
             var target = type.GetMethod("GetTargetMethod", instance)?.Invoke(patch, null) as MethodInfo;
             Check(target != null && !target.ContainsGenericParameters, type.Name + " unresolved");
             Check(target.DeclaringType != typeof(MenuPlayerPoser), "do not rely on shared/inlined poser callbacks");
-            var callback = type.GetMethods(callbacks).Single(m =>
-                m.IsDefined(typeof(PatchPrefixAttribute)) || m.IsDefined(typeof(PatchPostfixAttribute)));
-            bool prefix = callback.IsDefined(typeof(PatchPrefixAttribute));
-            Check(seen.Add((target, prefix)), type.Name + " duplicate registration");
-            Check(callback.ReturnType == typeof(void) || prefix && callback.ReturnType == typeof(bool), type.Name);
-            foreach (var arg in callback.GetParameters())
+            var callbacksForType = type.GetMethods(callbacks).Where(m =>
+                m.IsDefined(typeof(PatchPrefixAttribute)) || m.IsDefined(typeof(PatchPostfixAttribute))).ToArray();
+            Check(callbacksForType.Length != 0, type.Name + " callback missing");
+            foreach (var callback in callbacksForType)
             {
+                bool prefix = callback.IsDefined(typeof(PatchPrefixAttribute));
+                Check(seen.Add((target, prefix)), type.Name + " duplicate registration");
+                Check(callback.ReturnType == typeof(void) || prefix && callback.ReturnType == typeof(bool), type.Name);
+                foreach (var arg in callback.GetParameters())
+                {
                 var expects = arg.Name switch
                 {
                     "__instance" when !target.IsStatic => target.DeclaringType,
@@ -627,6 +630,7 @@ static class Tests
                 };
                 Check((arg.ParameterType.IsByRef ? arg.ParameterType.GetElementType() : arg.ParameterType) == expects,
                     $"{type.Name} {arg.Name}: {arg.ParameterType} vs {expects}");
+                }
             }
         }
         using var image = AssemblyDefinition.ReadAssembly(client.Location);

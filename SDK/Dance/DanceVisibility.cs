@@ -41,6 +41,12 @@ public sealed partial class DancePlugin {
    if(plugin!=null&&plugin.hideout&&!plugin.viewFailed&&Environment.CurrentManagedThreadId==plugin.mainThread)
     plugin.AddOrbitView();
   }
+  [PatchPostfix]
+  static void Postfix(){
+   var plugin=owner;
+   if(plugin!=null&&plugin.hideout&&!plugin.viewFailed&&Environment.CurrentManagedThreadId==plugin.mainThread)
+    plugin.ForceAllVisible();
+  }
  }
  void EnableCulling(){
   mainThread=Environment.CurrentManagedThreadId;
@@ -78,6 +84,9 @@ public sealed partial class DancePlugin {
  // result is angle-dependent world disappearance while the dancer turns.
  // During the short hideout dance, replace that set with one conservative
  // world-sized view. CollectViews rebuilds the native set after the dance.
+ void ForceAllVisible(){
+  try{Culling.ForceEnable(true);}catch(Exception error){Log.LogWarning("Orbit visibility restore skipped: "+error.Message);}
+ }
  void AddOrbitView(){
   try{
    if(!hideout||!danceCamera||!danceCamera.isActiveAndEnabled||FollowNative){

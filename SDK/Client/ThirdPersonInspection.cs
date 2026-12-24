@@ -60,6 +60,8 @@ internal sealed class ThirdPersonInspection
                 new[] { typeof(Il2CppSystem.Collections.Generic.IReadOnlyList<CullingView>), typeof(int) });
         [PatchPrefix]
         static void Prefix() => current?.ApplyCulling();
+        [PatchPostfix]
+        static void Postfix() => current?.ForceAllVisible();
     }
 
     internal ThirdPersonInspection(ConfigEntry<KeyboardShortcut> shortcut, Func<int> mask, Action<string> log)
@@ -206,6 +208,16 @@ internal sealed class ThirdPersonInspection
         cullingSecondary = null;
         cullView = null;
         cullPlanes = null;
+    }
+
+    // ObjectCulling applies the view result after collecting it. During
+    // inspection the camera is local, so restore registered objects after
+    // that native pass instead of retaining the player-facing visibility set.
+    void ForceAllVisible()
+    {
+        if (!active) return;
+        try { Culling.ForceEnable(true); }
+        catch (Exception error) { log?.Invoke("Third-person inspection visibility restore failed: " + error.Message); }
     }
 
     void ApplyCulling()
