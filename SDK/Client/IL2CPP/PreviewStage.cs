@@ -39,7 +39,7 @@ internal sealed class PreviewStage : IDisposable {
 #endif
         internal IEquipment equipment;
         internal Camera fittedCamera;
-        internal bool posed, pending, weatherFailed;
+        internal bool posed, pending, weatherFailed, firstPersonRoute;
         internal float sampled, nextProbe;
         internal OverviewMotion motion;
         internal OverviewOptics optics;
@@ -312,8 +312,13 @@ internal sealed class PreviewStage : IDisposable {
         if (World) {
             UpdateBody?.Invoke(rig);
             rig.SyncVisibility();
-            var lower = rig.UpdateLower(LocalFirstPerson?.Invoke(rig.Drivers[0]) == true);
+            bool firstPerson = LocalFirstPerson?.Invoke(rig.Drivers[0]) == true;
+            var lower = rig.UpdateLower(firstPerson);
             if (lower) ChangedMesh(lower);
+            if (actor.firstPersonRoute != firstPerson) {
+                actor.firstPersonRoute = firstPerson;
+                log?.Invoke($"Dual skeleton {profile.id} view={(firstPerson ? "FirstPerson" : "External")} hands={Hands} lower={(lower ? "adapted" : "native-or-hidden")}");
+            }
             if (!rig.Showing) {
 #if CB_IL2CPP
                 actor.speech?.Stop();
