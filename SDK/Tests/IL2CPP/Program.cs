@@ -601,7 +601,7 @@ static class Tests
         const BindingFlags instance = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
         const BindingFlags callbacks = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly;
         var patches = client.GetTypes().Where(t => !t.IsAbstract && t.IsSubclassOf(typeof(ModulePatch))).ToArray();
-        Check(patches.Length == 25, "Review 5.0 patch inventory");
+        Check(patches.Length == 28, "Review 5.0 patch inventory");
         var seen = new HashSet<(MethodInfo, bool)>();
         foreach (var type in patches)
         {

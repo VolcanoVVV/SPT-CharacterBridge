@@ -25,6 +25,7 @@
     <Reference Include="$(Interop)/Sirenix.Serialization.dll" Private="false" />
     <Reference Include="$(Interop)/PlayerEnums.dll" Private="false" />
     <Reference Include="$(Interop)/ObjectCulling.dll" Private="false" />
+    <Reference Include="$(Interop)/PerfectCulling.Core.dll;$(Interop)/PerfectCulling.Runtime.dll;$(Interop)/PerfectCulling.Shared.dll" Private="false" />
     <Reference Include="$(Interop)/Comfort.dll" Private="false" />
     <Reference Include="$(Interop)/UnityEngine.AnimationModule.dll" Private="false" />
     <Reference Include="$(Interop)/UnityEngine.IMGUIModule.dll;$(Interop)/UnityEngine.InputLegacyModule.dll;$(Interop)/UnityEngine.TextRenderingModule.dll;$(Interop)/UnityEngine.UI.dll;$(Interop)/UnityEngine.UIModule.dll" Private="false" />

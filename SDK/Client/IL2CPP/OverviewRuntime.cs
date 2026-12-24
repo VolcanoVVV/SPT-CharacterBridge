@@ -103,6 +103,7 @@ internal sealed partial class OverviewRuntime : IDisposable
     {
         if (!PortraitPlatform.Scissor)
             log("Portrait scissor unavailable in this player. Using full-target composite, sharing unchanged.");
+        PerfectCullingVisibility.Install(log);
         occlusionMask = LayerMask.GetMask("HighPolyCollider","LowPolyCollider","Terrain","Default");
         terrainMask = LayerMask.GetMask("HighPolyCollider", "Terrain", "LowPolyCollider", "Default", "StaticObject");
         subscribed = true;
@@ -402,8 +403,15 @@ internal sealed partial class OverviewRuntime : IDisposable
                 try { RenderLift(camera); }
                 catch (Exception error) { liftFailed = true; RestoreLift(); log("View offset skipped: " + error.Message); }
             if (worldCamera && pending.Count != 0) DrainSkins();
-            if (!worldCamera && menusEnabled && camera.targetTexture && (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.Preview))
+            if (!worldCamera && menusEnabled &&
+                (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.Preview))
+            {
+                // RenderTexture cameras are still the normal discovery path.
+                // Backbuffer menu cameras need discovery as well so their
+                // final pass can provide a valid gaze lens.
                 Discover(camera);
+                foreach (var role in roles.Values) role.ObserveCamera(camera);
+            }
             rendering.Workshop?.BeforeCamera(camera, vision);
             inspection.Stage(camera);
             var workshop = rendering.Workshop;
@@ -535,6 +543,7 @@ internal sealed partial class OverviewRuntime : IDisposable
     public void Dispose()
     {
         inspection.Restore();
+        PerfectCullingVisibility.Dispose();
         if (listener == this) listener = null;
         if (subscribed)
         {
@@ -782,6 +791,7 @@ internal sealed partial class OverviewRuntime : IDisposable
         }
         public void Detach(Camera camera) => Current.Effect.Detach(camera);
         public void Finish(Camera camera) => Current.Finish(camera);
+        internal void ObserveCamera(Camera camera) => stage?.ObserveCamera(camera);
 
         internal void After(Camera camera)
         {

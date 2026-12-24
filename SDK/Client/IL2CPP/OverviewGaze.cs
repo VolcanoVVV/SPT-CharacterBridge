@@ -55,7 +55,11 @@ internal sealed class OverviewGaze : IDisposable {
     internal void Observed(Camera camera) {
         if (!selected || !Ready) return;
         try {
-            if (target.ObservePrepared(camera, rig.Skin, gaze.Focus, rig.RootTarget, camera.targetTexture ? 2 : 1))
+            // A backbuffer camera is the final image seen by the player. Give
+            // it precedence over pooled portrait textures from the same frame.
+            int priority = camera.targetTexture ? 2 :
+                camera.cameraType == CameraType.Game ? 3 : 1;
+            if (target.ObservePrepared(camera, rig.Skin, gaze.Focus, rig.RootTarget, priority))
                 Hold();
         } catch (Exception error) { Disable(error); }
     }

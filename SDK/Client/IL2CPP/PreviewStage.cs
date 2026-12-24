@@ -557,18 +557,32 @@ internal sealed class PreviewStage : IDisposable {
         }
     }
 
+    // Some menu screens composite the model directly into the backbuffer.
+    // They never enter Collect because there is no intermediate RenderTexture,
+    // but they are still the camera the player sees. Sample them without
+    // attaching a Portrait capture or changing the native render path.
+    internal void ObserveCamera(Camera camera) {
+        if (World || !camera || disposed) return;
+        ObserveGaze(camera);
+    }
+
 #if CB_IL2CPP
     internal void PerformanceLighting(bool active) {
         if (!active && !litPerformance) return;
         bool lit = false;
         foreach (var pair in actors) {
             var actor = pair.Value.motion.Layer?.actor;
-            bool show = active && actor && actor.IsYourPlayer &&
-                (World || Workshop?.stage?.Showing(actor) == true);
+            // The world stage is built from the local PlayerBody and can be
+            // created before OverviewMotion has attached its actor wrapper.
+            // Requiring that wrapper made the first-person surfaces fall back
+            // to scene lighting for a few frames, and indoor scenes could stay
+            // black. World-stage surfaces are already scoped to the local body.
+            bool show = active && (World || actor && actor.IsYourPlayer &&
+                Workshop?.stage?.Showing(actor) == true);
             Effect.SetPerformanceLight(pair.Key.Skin, show);
             lit |= show;
         }
-        if (lit != litPerformance) Trace?.Invoke($"Hideout Portrait {profile.id} studio={lit}");
+        if (lit != litPerformance) Trace?.Invoke($"World performance light {profile.id} active={active} studio={lit}");
         litPerformance = lit;
     }
     bool litPerformance;

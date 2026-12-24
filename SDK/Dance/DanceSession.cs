@@ -39,6 +39,7 @@ public sealed partial class DancePlugin {
  Camera danceCamera,lastView;
  int viewFrame=-2;
  float viewHeading;
+ bool perfectCullingLease;
  void RememberView(Camera cam){
   if(!core.Enabled||!cam||cam.cameraType!=CameraType.Game||cam!=CameraManager.Instance?.Camera)return;
   lastView=cam;viewFrame=Time.frameCount;
@@ -111,6 +112,7 @@ public sealed partial class DancePlugin {
     origin=p.Position;danceCamera=CameraManager.Instance.Camera;
 
     hideout=IsHideoutWorld();
+    SetPerfectCullingLease(hideout);
     orbit.Start(heading);
     foreach(var part in body.BodySkins){
      if(part.Key!=EBodyModelPart.Body&&part.Key!=EBodyModelPart.Head&&part.Key!=EBodyModelPart.Hands)continue;
@@ -220,8 +222,15 @@ public sealed partial class DancePlugin {
  bool FollowNative=>previousView==EPointOfView.ThirdPerson&&nativeDanceView?.Value==true;
  void StopRenderedView(){
   hideout=false;
+  SetPerfectCullingLease(false);
   orbit.Restore();
   ReleaseFrustum();
+ }
+ void SetPerfectCullingLease(bool enabled){
+  if(enabled==perfectCullingLease)return;
+  perfectCullingLease=enabled;
+  if(enabled)PerfectCullingVisibility.Enter();
+  else PerfectCullingVisibility.Exit();
  }
  static bool IsHideoutWorld(){
   var world=Comfort.Common.Singleton<GameWorld>.Instance;
@@ -236,7 +245,7 @@ public sealed partial class DancePlugin {
    // HideoutGameWorld can finish its scene handoff one frame after the
    // player becomes available. Re-evaluate here so the orbit culler starts
    // in the same camera frame instead of leaving props on the native view.
-   if(!hideout&&IsHideoutWorld())hideout=true;
+   if(!hideout&&IsHideoutWorld()){hideout=true;SetPerfectCullingLease(true);}
  }
  void OrbitCamera(Camera cam){
   try{

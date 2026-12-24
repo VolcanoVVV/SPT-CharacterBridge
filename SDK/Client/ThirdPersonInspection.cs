@@ -127,6 +127,7 @@ internal sealed class ThirdPersonInspection
             if (workshop != null && !workshop.EnsureInspectionInput())
                 throw new InvalidOperationException("检查相机输入补丁未就绪");
             EnableCulling();
+            PerfectCullingVisibility.Enter();
             // This is the same native render transition used by EFT's own
             // third-person switch. It only changes the local presentation.
             body.UpdatePlayerRenders(EPointOfView.ThirdPerson, local.Side);
@@ -261,6 +262,7 @@ internal sealed class ThirdPersonInspection
         lookFrame = stagedFrame = -1;
         stagedCamera = null;
         DisableCulling();
+        PerfectCullingVisibility.Exit();
         player = null;
         body = null;
         if (current == this) current = null;
