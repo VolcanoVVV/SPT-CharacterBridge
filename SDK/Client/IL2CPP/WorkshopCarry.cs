@@ -64,10 +64,8 @@ internal sealed partial class WorkshopRuntime
             var prefab = view._playerModelLoader?._weaponPrefab;
             if (!prefab || prefab.transform != held) return -1;
             var item = Body._itemInHands?.Value;
-            if (item?.TryCast<Pistol>() != null) return PlayerModelLoader.ONE_HANDED_FIREARM;
-            if (item?.TryCast<Weapon>() != null) return PlayerModelLoader.TWO_HANDED_FIREARM;
-            if (item?.TryCast<ThrowWeap>() != null) return PlayerModelLoader.THROWABLE_WEAPON;
-            return -1;
+            return PreviewGrip.WeaponType(item, PlayerModelLoader.TWO_HANDED_FIREARM,
+                PlayerModelLoader.ONE_HANDED_FIREARM, PlayerModelLoader.THROWABLE_WEAPON);
         }
 
         Transform FindHeld()

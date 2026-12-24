@@ -419,7 +419,12 @@ internal sealed partial class WorkshopRuntime
             if (dancing && rig.Preview && held)
                 (danceItem ??= new HeldVisuals()).Refresh(held.gameObject);
             else danceItem?.Restore();
-            if (!dancing && !rig.Preview && !gripFailed)
+            // Dance changes the body pose, but the held item still belongs to
+            // the native controller. Keep the final world-camera grip pass so
+            // the weapon follows the custom dual skeleton. Preview dancing
+            // remains separate because its staged item is intentionally
+            // hidden/restored by HeldVisuals.
+            if (!rig.Preview && !gripFailed)
             {
                 try { DrawPlayer(camera); }
                 catch (Exception e)

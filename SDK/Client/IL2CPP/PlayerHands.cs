@@ -156,7 +156,18 @@ namespace CharacterBridge
             void PlayerPose(float dt)
             {
                 left = LeftVisual(actor);
-                controller = actor.HandsController;
+                var nextController = actor.HandsController;
+                if (controller != nextController)
+                {
+                    // A pooled controller can change from firearm to melee,
+                    // grenade or treatment without a body rebuild. Never let
+                    // the previous firearm operation motion cross that handoff.
+                    previousOperation = null;
+                    operationMotion = HoldMotion.Firearm;
+                    held = heldParent = null;
+                    reportedItem = null;
+                }
+                controller = nextController;
                 held = null;
                 bool free = !controller || controller.TryCast<Player.EmptyHandsController>() != null;
                 var context = actor.MovementContext;
@@ -168,8 +179,12 @@ namespace CharacterBridge
                     if (item && item.gameObject.activeInHierarchy && item != rig.Anchor && !rig.Anchor.IsChildOf(item))
                     {
                         var motion = ResolveMotion(actor, controller, out var site);
-                        bool resize = controller.TryCast<Gun>() != null;
-                        weaponType = resize ? PlayerModelLoader.TWO_HANDED_FIREARM : -1;
+                        var gun = controller.TryCast<Gun>();
+                        bool resize = gun != null;
+                        weaponType = resize ? PreviewGrip.WeaponType(gun.Item,
+                            PlayerModelLoader.TWO_HANDED_FIREARM,
+                            PlayerModelLoader.ONE_HANDED_FIREARM,
+                            PlayerModelLoader.THROWABLE_WEAPON) : -1;
                         if (motion != HoldMotion.Released && motion != HoldMotion.World) held = item;
                         heldParent = held ? held.parent : null;
                         if (left && motion == HoldMotion.Firearm) motion = HoldMotion.Interact;

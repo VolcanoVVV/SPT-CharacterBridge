@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using EFT.InventoryLogic;
 using UnityEngine;
 
 namespace CharacterBridge {
@@ -56,6 +57,17 @@ internal static class PreviewGrip {
 
     internal static float Strength(int type, int twoHanded, int oneHanded, float ratio, float setting) =>
         ratio < 1 && (type == twoHanded || type == oneHanded) ? setting : 0;
+
+    // Keep weapon classification identical for the native player and menu
+    // preview paths. A Pistol is also a Weapon, so check the one-handed
+    // subtype before the general firearm category.
+    internal static int WeaponType(Item item, int twoHanded, int oneHanded, int throwable) {
+        if (item == null) return -1;
+        if (item.TryCast<Pistol>() != null) return oneHanded;
+        if (item.TryCast<ThrowWeap>() != null) return throwable;
+        if (item.TryCast<Weapon>() != null) return twoHanded;
+        return -1;
+    }
 }
 
 // Both preview and live equipment must verify the target again at render time.
