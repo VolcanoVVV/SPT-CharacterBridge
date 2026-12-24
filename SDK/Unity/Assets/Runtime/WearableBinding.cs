@@ -93,6 +93,7 @@ public sealed class WearableBinding:IDisposable {
  readonly LODGroup lod;
  readonly LOD[] levels;
  readonly int lodIndex=-1;
+ bool originalHidden,ownsHidden;
  public bool HasSurface=>Bound&&Renderer&&Renderer.enabled&&Renderer.gameObject.activeInHierarchy&&!Renderer.forceRenderingOff;
  public bool Skinned=>replacement!=null;
  public bool Bound {get;private set;}
@@ -200,6 +201,7 @@ public sealed class WearableBinding:IDisposable {
    Renderer.GetPropertyBlock(properties,k);Display.SetPropertyBlock(properties,k);
   }
   owner=camera;
+  if(!ownsHidden){originalHidden=Renderer.forceRenderingOff;ownsHidden=true;}
   Renderer.forceRenderingOff=true;Display.enabled=true;
  }
  public void After(Camera camera){if(camera==owner)Restore();}
@@ -207,7 +209,8 @@ public sealed class WearableBinding:IDisposable {
   if(ReferenceEquals(owner,null))return;
   owner=null;
   if(Display)Display.enabled=false;
-  if(Renderer&&Renderer.forceRenderingOff)Renderer.forceRenderingOff=false;
+  if(Renderer&&ownsHidden&&Renderer.forceRenderingOff)Renderer.forceRenderingOff=originalHidden;
+  ownsHidden=false;
  }
  public void Dispose(){
   Restore();Bound=false;
