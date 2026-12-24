@@ -36,6 +36,18 @@ internal static class OverviewTests
 
     internal static void Run()
     {
+        var readiness = new RoleReadiness();
+        Check(readiness.BlocksNative && !readiness.Ready && readiness.State == RoleReadyState.Loading);
+        readiness.MarkBound();
+        Check(readiness.BlocksNative && readiness.State == RoleReadyState.Bound);
+        readiness.MarkReady();
+        Check(!readiness.BlocksNative && readiness.Ready);
+        readiness.MarkFailed();
+        Check(readiness.State == RoleReadyState.Failed && !readiness.BlocksNative);
+        readiness.Retire();
+        Check(readiness.State == RoleReadyState.Retired);
+        Console.WriteLine("PASS role readiness state transitions");
+
         var demand = new OverviewDemand();
         var file = new RoleDiscovery.FileStamp("pilot", 7, 123, 456);
         long now = 0;

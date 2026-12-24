@@ -54,6 +54,7 @@ $inputs = @{
     'Client/IL2CPP/SceneSpeech.cs'='Unity/Assets/SceneSpeech.cs'
     'Client/IL2CPP/SceneWeather.cs'='Unity/Assets/SceneWeather.cs'
     'Client/IL2CPP/PreviewStage.cs'='Unity/Assets/PreviewStage.cs'
+    'Client/IL2CPP/RoleReadiness.cs'='Unity/Assets/RoleReadiness.cs'
     'Client/IL2CPP/PortraitPass.cs'='Unity/Assets/PortraitPass.cs'
     'Client/IL2CPP/PreviewGrip.cs'='Unity/Assets/PreviewGrip.cs'
     'Tests/PreviewGripUnityShim.cs'='Unity/Assets/PreviewGripUnityShim.cs'

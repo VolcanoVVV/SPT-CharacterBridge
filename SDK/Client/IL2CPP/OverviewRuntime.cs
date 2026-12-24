@@ -247,9 +247,16 @@ internal sealed partial class OverviewRuntime : IDisposable
         string id = name[..split], key = CharacterAsset.Key(id);
         if (!discovery.TryVerified(key, out var stamp)) return;
         if (!world && (!menusEnabled || players.Owns(skin) || skin.GetComponentInParent<EFT.Player>(true))) return;
-        if (!roles.TryGetValue(key, out var role))
+        if (!roles.TryGetValue(key, out var role) || role.file != stamp ||
+            (role.id != null && !string.Equals(role.id, id, StringComparison.Ordinal)))
         {
             if (!RoleDiscovery.StillCurrent(key, stamp)) return;
+            if (role != null)
+            {
+                roles.Remove(key);
+                try { role.Dispose(); }
+                catch (Exception error) { log("Preview stale release: " + error.Message); }
+            }
             roles.Add(key, role = new Role(this, key, id, stamp));
         }
         if (role.file == stamp && (role.id == null || role.id == id)) role.Observe(skin, rebind, world);
@@ -399,6 +406,11 @@ internal sealed partial class OverviewRuntime : IDisposable
             batch.LocalComposite = workshop?.UseLocal ?? rendering.Local;
             bool shared = !rendering.SharingFailed && (workshop?.UsePortrait2 ?? rendering.Shared);
             pass.Run(roles, camera, shared ? batch : null, fallback);
+            // A verified host can appear before its asynchronous bundle has
+            // finished loading. Hide only those pending hosts for this camera
+            // pass. Role.After restores the original visibility after the
+            // native camera has rendered, including on a failed request.
+            foreach (var role in roles.Values) role.GuardPending(camera);
             rendering.Workshop?.CommitShading(camera);
             if (started != 0) workshop.ObserveCamera(this, camera, started);
         }
@@ -559,6 +571,8 @@ internal sealed partial class OverviewRuntime : IDisposable
         internal string label;
         internal readonly RoleDiscovery.FileStamp file;
         private readonly HashSet<SkinnedMeshRenderer> waiting = new();
+        private readonly Dictionary<SkinnedMeshRenderer, bool> pendingGuard = new();
+        private readonly RoleReadiness readiness = new();
         private AssetBundleCreateRequest request;
         private AssetBundle bundle;
         private PortraitRoleSettings settings;
@@ -582,6 +596,8 @@ internal sealed partial class OverviewRuntime : IDisposable
         private long lastUse = Environment.TickCount64;
         int reportedHands = -1;
         private bool failed;
+        private readonly long loadStarted = Environment.TickCount64;
+        private const long LoadTimeoutMs = 15000;
 
         internal Role(OverviewRuntime owner, string key, string id, RoleDiscovery.FileStamp file)
         {
@@ -599,6 +615,31 @@ internal sealed partial class OverviewRuntime : IDisposable
             else GetStage(player).Observe(skin, rebind);
         }
 
+        internal void GuardPending(Camera camera)
+        {
+            if (!readiness.BlocksNative || waiting.Count == 0 || !camera) return;
+            foreach (var skin in waiting)
+            {
+                if (!skin || !skin.enabled || !skin.gameObject.activeInHierarchy) continue;
+                bool player = owner.players.Owns(skin);
+                bool validCamera = player
+                    ? owner.worldCamera && camera.cameraType == CameraType.Game
+                    : !owner.worldCamera && camera.targetTexture &&
+                      (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.Preview);
+                if (!validCamera || (camera.cullingMask & (1 << skin.gameObject.layer)) == 0 ||
+                    skin.forceRenderingOff) continue;
+                pendingGuard[skin] = false;
+                skin.forceRenderingOff = true;
+            }
+        }
+
+        private void RestorePending()
+        {
+            foreach (var pair in pendingGuard)
+                if (pair.Key && pair.Key.forceRenderingOff) pair.Key.forceRenderingOff = pair.Value;
+            pendingGuard.Clear();
+        }
+
         private void Bind()
         {
             bundle = request.assetBundle;
@@ -614,6 +655,7 @@ internal sealed partial class OverviewRuntime : IDisposable
             owner.resources.LoadEyes(owner.log);
             shader = CharacterAsset.ResolveDisplay(profile, bundle, owner.resources.Renderer(assets.Addresses), assets);
             owner.rendering.Workshop?.CompatibilityRecord(key, profile.package, null);
+            readiness.MarkBound();
             if (waiting.Count == 0)
             {
                 owner.rendering.BindRole(profile, null, assets.Avatar.sharedMesh);
@@ -686,6 +728,7 @@ internal sealed partial class OverviewRuntime : IDisposable
                 Apply(next);
                 if (player) world = next;
                 else stage = next;
+                readiness.MarkReady();
                 owner.log((player ? "Portrait player ready " : "Portrait preview ready ") + key);
                 return next;
             }
@@ -735,6 +778,7 @@ internal sealed partial class OverviewRuntime : IDisposable
         {
             stage?.After(camera);
             world?.After(camera);
+            RestorePending();
         }
 
         public void Fault(Camera camera, Exception error)
@@ -751,7 +795,12 @@ internal sealed partial class OverviewRuntime : IDisposable
                 if (failure != null) throw new InvalidOperationException("Camera callback", failure);
                 if (settings == null)
                 {
-                    if (!request.isDone) return true;
+                    if (!request.isDone)
+                    {
+                        if (Environment.TickCount64 - loadStarted > LoadTimeoutMs)
+                            throw new TimeoutException("Role bundle load timed out: " + key);
+                        return true;
+                    }
                     waiting.RemoveWhere(static s => !s || !s.gameObject.activeInHierarchy);
                     if (waiting.Count == 0 && id != null) return false;
                     Bind();
@@ -797,6 +846,7 @@ internal sealed partial class OverviewRuntime : IDisposable
             catch (Exception error)
             {
                 failed = true;
+                readiness.MarkFailed();
                 lastUse = Environment.TickCount64;
                 owner.rendering.Workshop?.CompatibilityRecord(key, null, error.Message);
                 owner.Report("Skipped preview " + key + ": " + error);
@@ -807,6 +857,8 @@ internal sealed partial class OverviewRuntime : IDisposable
 
         public void Dispose()
         {
+            RestorePending();
+            if (!failed) readiness.Retire();
             var previous = stage;
             stage = null;
             waiting.Clear();
