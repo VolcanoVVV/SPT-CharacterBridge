@@ -403,13 +403,15 @@ internal sealed partial class OverviewRuntime : IDisposable
                 try { RenderLift(camera); }
                 catch (Exception error) { liftFailed = true; RestoreLift(); log("View offset skipped: " + error.Message); }
             if (worldCamera && pending.Count != 0) DrainSkins();
-            if (!worldCamera && menusEnabled &&
+            if (menusEnabled &&
                 (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.Preview))
             {
-                // RenderTexture cameras are still the normal discovery path.
-                // Backbuffer menu cameras need discovery as well so their
-                // final pass can provide a valid gaze lens.
-                Discover(camera);
+                // A loading screen can already be classified as a world
+                // camera while its PlayerModelView is still a menu preview.
+                // Keep discovery limited to non-world cameras, but let every
+                // menu stage observe the final camera so the all-scenes gaze
+                // option is not lost during that transition.
+                if (!worldCamera) Discover(camera);
                 foreach (var role in roles.Values) role.ObserveCamera(camera);
             }
             rendering.Workshop?.BeforeCamera(camera, vision);
@@ -791,7 +793,15 @@ internal sealed partial class OverviewRuntime : IDisposable
         }
         public void Detach(Camera camera) => Current.Effect.Detach(camera);
         public void Finish(Camera camera) => Current.Finish(camera);
-        internal void ObserveCamera(Camera camera) => stage?.ObserveCamera(camera);
+        // Menu and world previews have separate rigs.  The original call only
+        // observed the menu stage, so a raid/loading camera could never update
+        // the world rig's look-at target even when the global gaze option was
+        // enabled.
+        internal void ObserveCamera(Camera camera)
+        {
+            stage?.ObserveCamera(camera);
+            world?.ObserveCamera(camera);
+        }
 
         internal void After(Camera camera)
         {

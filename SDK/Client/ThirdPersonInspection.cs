@@ -194,7 +194,12 @@ internal sealed class ThirdPersonInspection
         var pivot = player ? player.Position + Vector3.up * .93f : camera.transform.position;
         if (player?.PlayerBones?.Ribcage?.Original)
             pivot = player.PlayerBones.Ribcage.Original.position;
-        orbit.Stage(camera, pivot, mask?.Invoke() ?? 0, Time.unscaledDeltaTime);
+        // EFT keeps some body colliders under PlayerBody instead of the
+        // Player root.  Ignore both hierarchies or the sphere cast can report
+        // the actor's own chest as the first obstruction and collapse the
+        // camera into the model.
+        orbit.Stage(camera, pivot, mask?.Invoke() ?? 0, Time.unscaledDeltaTime,
+            player ? player.transform : null, body ? body.transform : null);
         staged = true;
         stagedFrame = Time.frameCount;
         stagedCamera = camera;
@@ -343,6 +348,7 @@ internal sealed class ThirdPersonInspection
         Camera saved;
         Vector3 position;
         Quaternion rotation;
+        readonly RaycastHit[] collisionHits = new RaycastHit[16];
 
         internal void Start(float facing)
         {
@@ -364,14 +370,15 @@ internal sealed class ThirdPersonInspection
 
         internal void Zoom(float wheel) => targetDistance = Mathf.Clamp(targetDistance * Mathf.Exp(-.155f * wheel), .8f, 8);
 
-        internal void Stage(Camera camera, Vector3 pivot, int mask, float dt)
+        internal void Stage(Camera camera, Vector3 pivot, int mask, float dt,
+            Transform ignored, Transform ignoredSecondary)
         {
             Restore();
             var rot = Quaternion.Euler(pitch, yaw, 0);
             distance = Mathf.Lerp(distance, targetDistance, 1 - Mathf.Exp(-12 * Mathf.Max(0, dt)));
             float radius = Mathf.Max(.14f, camera.nearClipPlane * 1.15f);
             var desired = pivot + rot * Vector3.back * distance;
-            var resolved = ResolveCollision(pivot, desired, radius, mask);
+            var resolved = ResolveCollision(pivot, desired, radius, mask, ignored, ignoredSecondary);
             saved = camera;
             var transform = camera.transform;
             position = transform.position;
@@ -379,7 +386,8 @@ internal sealed class ThirdPersonInspection
             transform.SetPositionAndRotation(resolved, rot);
         }
 
-        static Vector3 ResolveCollision(Vector3 from, Vector3 to, float radius, int mask)
+        Vector3 ResolveCollision(Vector3 from, Vector3 to, float radius, int mask,
+            Transform ignored, Transform ignoredSecondary)
         {
             if (mask == 0) return to;
             var position = from;
@@ -389,8 +397,31 @@ internal sealed class ThirdPersonInspection
                 float length = move.magnitude;
                 if (length < .00001f) break;
                 var direction = move / length;
-                if (!Physics.SphereCast(position, radius, direction, out var hit, length, mask,
-                    QueryTriggerInteraction.Ignore)) return to;
+                int count = Physics.SphereCastNonAlloc(position, radius, direction, collisionHits,
+                    length, mask, QueryTriggerInteraction.Ignore);
+                bool blocked = false;
+                RaycastHit hit = default;
+                float nearest = float.PositiveInfinity;
+                for (int j = 0; j < count; ++j)
+                {
+                    var candidate = collisionHits[j];
+                    var collider = candidate.collider;
+                    if (!collider) continue;
+                    var owner = collider.transform;
+                    bool own = ignored && (owner == ignored || owner.IsChildOf(ignored) ||
+                                           ignored.IsChildOf(owner));
+                    bool ownBody = ignoredSecondary && (owner == ignoredSecondary ||
+                                                        owner.IsChildOf(ignoredSecondary) ||
+                                                        ignoredSecondary.IsChildOf(owner));
+                    if (own || ownBody) continue;
+                    if (candidate.distance < nearest)
+                    {
+                        nearest = candidate.distance;
+                        hit = candidate;
+                        blocked = true;
+                    }
+                }
+                if (!blocked) return to;
                 position += direction * Mathf.Max(0, hit.distance - .02f);
                 var rest = to - position;
                 to = position + Vector3.ProjectOnPlane(rest, hit.normal);

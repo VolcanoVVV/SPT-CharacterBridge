@@ -67,6 +67,7 @@ public sealed partial class Rig {
  struct GripAnchor {
   Transform item,parent,palm;
   Vector3 localItem,localPalm;
+  Quaternion localItemRotation;
   public void Capture(Transform visual,Chain arm,bool useCenter,float depth){
    var wrist=arm.c;
    item=visual;parent=item.parent;palm=wrist.dst;
@@ -74,12 +75,14 @@ public sealed partial class Rig {
    var display=useCenter?arm.contact.DisplayGrip(depth):palm.position;
    localItem=item.InverseTransformPoint(native);
    localPalm=palm.InverseTransformPoint(display);
+   localItemRotation=Quaternion.Inverse(palm.rotation)*item.rotation;
   }
   public bool Matches(Transform visual)=>visual&&visual==item&&palm&&visual.parent==parent;
   public Vector3 Offset(Vector3 pivot,float scale){
    var from=item.TransformPoint(localItem);
    return palm.TransformPoint(localPalm)-from-(from-pivot)*(scale-1);
   }
+  public Quaternion Rotation=>palm? palm.rotation*localItemRotation : item?item.rotation:Quaternion.identity;
  }
  GripAnchor primaryGrip,offhandGrip,magazineGrip;
  bool Anchored=>Rifle||Single;
@@ -114,6 +117,7 @@ public sealed partial class Rig {
  Vector3 HeldOffset()=>primaryGrip.Offset(ItemPivot,Mathf.Lerp(1,ItemScale,P.ik));
  public bool MatchesGrip(Transform target)=>!Anchored||primaryGrip.Matches(target);
  public Vector3 ItemOffset=>Anchored?(primaryGrip.Matches(heldVisual)?HeldOffset():Vector3.zero):HandOffset*P.ik;
+ public Quaternion ItemRotation=>Anchored&&primaryGrip.Matches(heldVisual)?primaryGrip.Rotation:Quaternion.identity;
 
  // Only an explicitly owned, separate left-hand prop can use this channel.
  public bool CaptureOffhand(Transform visual){

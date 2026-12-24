@@ -21,15 +21,26 @@ public sealed class RenderOffset {
  }
  Transform target,parent;
  Vector3 original,applied,originalScale,appliedScale;
+ Quaternion originalRotation,appliedRotation;
+ bool rotated;
  public void Apply(Camera cam,Transform item,Vector3 delta)=>Apply(cam,item,delta,Vector3.zero,1);
  public void Apply(Camera cam,Transform item,Vector3 delta,Vector3 pivot,float scale){
-  if(owner||!cam||!item||!(scale>0&&scale<=1)||(delta.sqrMagnitude<1e-10f&&scale==1))return;
+  ApplyCore(cam,item,delta,pivot,default,false,scale);
+ }
+ public void Apply(Camera cam,Transform item,Vector3 delta,Quaternion rotation,float scale){
+  ApplyCore(cam,item,delta,Vector3.zero,rotation,true,scale);
+ }
+ void ApplyCore(Camera cam,Transform item,Vector3 delta,Vector3 pivot,Quaternion rotation,bool applyRotation,float scale){
+  if(owner||!cam||!item||!(scale>0&&scale<=1)||
+     (delta.sqrMagnitude<1e-10f&&scale==1&&!applyRotation))return;
   owner=cam;target=item;parent=item.parent;
-  original=item.localPosition;originalScale=item.localScale;
+  original=item.localPosition;originalScale=item.localScale;originalRotation=item.localRotation;rotated=applyRotation;
   var position=item.position;
   if(scale!=1)item.localScale=originalScale*scale;
+  if(applyRotation)item.rotation=rotation;
   item.position=position+delta+(position-pivot)*(scale-1);
   applied=item.localPosition;appliedScale=item.localScale;
+  appliedRotation=item.localRotation;
  }
  public void After(Camera cam){if(owner==cam)Restore();}
  public void Restore(){
@@ -37,8 +48,9 @@ public sealed class RenderOffset {
   if(target){
    if(target.parent==parent&&target.localPosition.Equals(applied))target.localPosition=original;
    if(!originalScale.Equals(appliedScale)&&target.localScale.Equals(appliedScale))target.localScale=originalScale;
+   if(rotated&&target.parent==parent&&target.localRotation.Equals(appliedRotation))target.localRotation=originalRotation;
   }
-  target=null;parent=null;owner=null;
+  target=null;parent=null;owner=null;rotated=false;
  }
 }
 }

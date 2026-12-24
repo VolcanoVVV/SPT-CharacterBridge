@@ -428,6 +428,19 @@ internal sealed partial class WorkshopRuntime
             if (!ValidOwner || !External) return;
             if (rig.Skin.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly) return;
             bool dancing = owner.Dancing(rig);
+            if (!dancing && rig.Preview && held && !gripFailed)
+            {
+                // MenuPlayerPoser can finish its drag/rotation after the
+                // session tick.  Re-sample the native hand pose immediately
+                // before the camera pass so the custom dual skeleton and the
+                // held weapon use the same frame, instead of one frame behind.
+                try { SyncPreviewHold(); }
+                catch (Exception error)
+                {
+                    if (!gripFailed) owner.log("Workshop preview pose sync fallback: " + error.Message);
+                    gripFailed = true;
+                }
+            }
             if (dancing && rig.Preview && held)
                 (danceItem ??= new HeldVisuals()).Refresh(held.gameObject);
             else danceItem?.Restore();
@@ -471,6 +484,26 @@ internal sealed partial class WorkshopRuntime
             ShowCarried(camera, dancing && owner.stage?.HideCarried == true);
             foreach (var binding in bindings.Values) if (!binding.Skinned) binding.Apply(camera);
             Shade(camera);
+        }
+
+        void SyncPreviewHold()
+        {
+            var current = FindHeld();
+            if (!current || !current.gameObject.activeInHierarchy) return;
+            if (held != current)
+            {
+                held = current;
+                heldParent = current.parent;
+            }
+            int type = WeaponType(out bool operation);
+            weaponType = type;
+            var mode = PreviewGrip.NativeMotion(type, PlayerModelLoader.TWO_HANDED_FIREARM,
+                PlayerModelLoader.ONE_HANDED_FIREARM, PlayerModelLoader.MELEE_WEAPON,
+                PlayerModelLoader.THROWABLE_WEAPON, operation);
+            float strength = PreviewGrip.Strength(type, PlayerModelLoader.TWO_HANDED_FIREARM,
+                PlayerModelLoader.ONE_HANDED_FIREARM, rig.ArmRatio, owner.gunScale.Value);
+            rig.UpdateInteraction(held, mode, owner.handHeight.Value, strength, values.hands,
+                0, 0, owner.Rendering.Contacts);
         }
 
         public void After(Camera camera)

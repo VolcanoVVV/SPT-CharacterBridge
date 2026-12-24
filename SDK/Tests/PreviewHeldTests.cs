@@ -69,7 +69,13 @@ public static class PreviewHeldTests {
    var pos=prop.transform.localPosition;
    view.Apply(cam,prop.transform,Vector3.up*.1f);view.After(cam);
    Check(prop.transform.localPosition==pos,"offset restore");
-   Debug.Log("CB MENU PASS original flags/late child/replacement/nested view/cleanup/offset");
+   var localRotation=prop.transform.localRotation;
+   var renderRotation=Quaternion.Euler(17,-29,11);
+   view.Apply(cam,prop.transform,Vector3.zero,renderRotation,1);
+   Check(Quaternion.Angle(prop.transform.rotation,renderRotation)<.001f,"render rotation");
+   view.After(cam);
+   Check(Quaternion.Angle(prop.transform.localRotation,localRotation)<.001f,"rotation restore");
+   Debug.Log("CB MENU PASS original flags/late child/replacement/nested view/cleanup/offset/rotation");
   }finally{
    Camera.onPreCull-=Before;Camera.onPostRender-=After;view.Restore();
    cam.targetTexture=null;

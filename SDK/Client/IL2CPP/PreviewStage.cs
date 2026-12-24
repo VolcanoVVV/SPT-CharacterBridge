@@ -562,7 +562,10 @@ internal sealed class PreviewStage : IDisposable {
     // but they are still the camera the player sees. Sample them without
     // attaching a Portrait capture or changing the native render path.
     internal void ObserveCamera(Camera camera) {
-        if (World || !camera || disposed) return;
+        if (!camera || disposed) return;
+        // World previews use the actual game camera.  They must participate
+        // in the same final-camera observation as menu stages, otherwise the
+        // gaze solver keeps the last menu lens and appears disabled in raids.
         ObserveGaze(camera);
     }
 
