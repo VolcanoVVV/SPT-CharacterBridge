@@ -36,6 +36,7 @@ public sealed class PmxPlayer:IDisposable {
  readonly int[] applied;
  readonly int[] effects;
  readonly Transform head;
+ Mesh boundMesh;
  bool dirtyUV,disposed;
  int active;
  float clock,lastDelta,blinkClock;
@@ -82,7 +83,7 @@ public sealed class PmxPlayer:IDisposable {
   percentile=(float)fixations.NextDouble();
   d.Bind(skin);
   if(d.emitters.Length>0&&!d.particles)throw new InvalidOperationException("Particle shader missing");
-  original=skin.sharedMesh;leftLid=original.GetBlendShapeIndex("L_blink_pose");
+  original=skin.sharedMesh;boundMesh=original;leftLid=original.GetBlendShapeIndex("L_blink_pose");
   rightLid=original.GetBlendShapeIndex("R_blink_pose");splitBlink=leftLid>=0;
   bones=skin.bones.ToDictionary(b=>b.name);
   bones.TryGetValue("head",out head);
@@ -127,6 +128,21 @@ public sealed class PmxPlayer:IDisposable {
   }
   active=0;
  }
+ // First-person route changes and body fitting can replace the shared mesh
+ // after the PMX player was constructed. Keep morph names as the stable ABI
+ // and refresh only the live blend-shape indices. Without this, Daniya's PMX
+ // expression sliders continue writing the old mesh while Perlica appears
+ // healthy because it has no PMX morph graph.
+ void RefreshMeshBindings(){
+  var mesh=skin?skin.sharedMesh:null;
+  if(!mesh||mesh==boundMesh)return;
+  active=0;
+  boundMesh=mesh;
+  leftLid=mesh.GetBlendShapeIndex("L_blink_pose");
+  rightLid=mesh.GetBlendShapeIndex("R_blink_pose");
+  splitBlink=leftLid>=0;
+  for(int i=0;i<shapes.Length;i++)shapes[i]=string.IsNullOrEmpty(d.morphs[i].shape)?-1:mesh.GetBlendShapeIndex(d.morphs[i].shape);
+ }
  Transform Save(string name){
   var t=bones[name];
   if(!saved.ContainsKey(t))saved.Add(t,new Pose(t.localPosition,t.localRotation));
@@ -155,6 +171,7 @@ public sealed class PmxPlayer:IDisposable {
  }
  public void Step(float dt,int action=0,float actionSeconds=0){
   if(disposed||!skin)return;
+  RefreshMeshBindings();
   Restore();
   dt=Mathf.Clamp(dt,0,.2f);lastDelta=dt;
   clock=Mathf.Repeat(clock+dt*d.Get("pace",1),d.period*256);
@@ -302,8 +319,8 @@ public sealed class PmxPlayer:IDisposable {
    UpdateProperty(s,6,mmd);ready[s]=true;
   }
  }
- readonly bool splitBlink;
- readonly int leftLid,rightLid;
+ bool splitBlink;
+ int leftLid,rightLid;
  static void Release(Object o){if(!o)return;if(Application.isPlaying)Object.Destroy(o);else Object.DestroyImmediate(o);}
  public void Dispose(){
   if(disposed)return;

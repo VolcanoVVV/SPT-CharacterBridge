@@ -2,9 +2,9 @@
 
 **第一作者 / Lead author**　[VolcanoVVV](https://github.com/VolcanoVVV)　·　**开发版**　0.9.0 P5 Workshop　·　**目标环境**　SPT 5.0.0 / EFT 1.3.5.48982
 
-当前 main 提供 IL2CPP 客户端启动、配置迁移、空载诊断、共享服务端注册与资源发现。Unity 6000.5.7f1 已验证客户端资源构建及佩丽卡、达妮娅的独立回读。[构建与验证](VERIFY.md) · [移植计划](MIGRATION-5.0.md)
+当前 main 为 SPT 5.0 IL2CPP 开发主线，包含角色工坊、战局姿态与口型、可选舞蹈以及 [SDK 角色映射与质量检查](SDK/README.md)。Unity 6000.5.7f1 已验证客户端资源构建及佩丽卡、达妮娅的独立回读。[构建与验证](VERIFY.md) · [移植计划](MIGRATION-5.0.md)
 
-P5 Workshop 仅供开发验证。账号选择、自定义和总览已确认 Portrait 实机显示。按 **左 Ctrl + F11** 打开角色工坊。新配置默认开启总览绑定，沿用旧配置时请检查「诊断 → 总览绑定」。切换套装或语音会写入服务端档案，请先备份。P5.1 至 P5.8 已完成离线回归。战局已验证达妮娅第一人称相机提交和正常离场释放。环境设备、语音及可选 [Dance](SDK/Docs/Dance.md) 等待[合并实机验收](VERIFY.md#p58--离线回归与合并实机验收)。验证包与旧版共用插件 GUID，请在独立的 5.0 测试环境使用。4.1.6 的完整功能保留在 `4.1-legacy` 分支。
+P5 Workshop 仅供开发验证。账号选择、自定义和总览已确认 Portrait 实机显示。按 **左 Ctrl + F11** 打开角色工坊。新配置默认开启总览绑定，沿用旧配置时请检查「诊断 → 总览绑定」。切换套装或语音会写入服务端档案，请先备份。P5.1 至 P5.8 已完成离线回归。战局已验证达妮娅第一人称相机提交和正常离场释放。环境设备、语音及可选 [Dance](SDK/Docs/Dance.md) 等待[合并实机验收](VERIFY.md#p58--离线回归与合并实机验收)。验证包与旧版共用插件 GUID，请在独立的 5.0 测试环境使用。[4.1.6 源码快照](https://github.com/VolcanoVVV/Volcano-CharacterBridge/tree/fd2d39a0b66a05e521c6339158fd0f140eb9e8c9) 可从历史提交获取。
 
 ## 4.1.6 历史功能与构建说明
 
@@ -72,13 +72,13 @@ Volcano-CharacterBridge 让 SPT 角色包使用独立的展示骨架、表情、
 
 ## 首次构建
 
-在 Windows 上准备 PowerShell 7、.NET 10 SDK、已激活的 Unity 2022.3.43f1（含 Windows 构建支持，D3D11）。准备自己的 SPT 安装，含 BepInEx 和 SPT 客户端依赖。编译服务端需要同一游戏安装的 SPT 4.1.6 服务端程序集。制作角色时另需 Blender 5.3。
+在 Windows 上准备 PowerShell 7、.NET 10 SDK、已激活的 Unity 6000.5.7f1（含 Windows 构建支持，D3D11）。准备自己的 SPT 5.0.0 安装，含 BepInEx 6、IL2CPP interop 和 SPT 客户端依赖。编译服务端需要同一游戏安装的 SPT 5.0.0 RELEASE 服务端程序集。制作角色时另需 Blender 5.3。
 
 在仓库根目录打开 PowerShell 7。按实际安装位置修改路径，关闭此项目已打开的 Unity 编辑器。
 
 ```powershell
 $env:CB_GAME = 'D:\SPT'
-$env:CB_UNITY = 'D:\Unity\2022.3.43f1\Editor\Unity.exe'
+$env:CB_UNITY = 'D:\Unity\6000.5.7f1\Editor\Unity.exe'
 ./Build.ps1
 ```
 
@@ -87,7 +87,7 @@ $env:CB_UNITY = 'D:\Unity\2022.3.43f1\Editor\Unity.exe'
 - **同时构建跳舞附属 MOD**　执行 `./Build.ps1 -WithDance`，额外回读动作库与预览资源，单独生成 Dance 包。
 - **制作带扩展的角色包**　`./Build.ps1 -WithRoles` 为 Unity 预编译[已登记的扩展](RolePacks/README.md)。导出角色时自动合入对应 DLL。
 - **只编译客户端**　执行 `./Build.ps1 -CoreOnly`，可跳过服务端依赖。
-- **包含联机适配**　执行 `./Build.ps1 -FikaDll 'D:\SPT\BepInEx\plugins\Fika\Fika.Core.dll'`，需自行提供兼容版本。加上 `-WithDance` 时同时生成 DanceFika 包。
+- **联机适配**　P5 Workshop 构建暂不接受 `-FikaDll`。Fika 和 DanceFika 需要匹配的 5.0 版本后再单独接入。
 - **增量编译**　完成一次完整构建后，若未改 Shader 和眼部索引，可以使用 `./Build.ps1 -SkipUnity`。也可在 Unity 的 CharacterBridge 菜单中运行 构建客户端资源。
 - **输出**　每次构建在 `SDK/Build/Packages/<版本号>-<时间戳>/` 生成所选 ZIP 和对应的解压目录。包内已含许可声明。脚本会逐包检查文件和程序集依赖。
 

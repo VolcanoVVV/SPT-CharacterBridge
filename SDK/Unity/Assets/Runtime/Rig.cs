@@ -479,10 +479,13 @@ public sealed partial class Rig : IDisposable {
   if(Rifle){
    // The trigger hand owns the rigid weapon. Transfer its reach residual
    // to the support goal before solving the other arm, without stretching.
+   // The item follows the dominant palm. Only the difference between
+   // the two authored socket displacements changes the arm span.
+   supportDelta+=(supportShift-triggerShift)*ItemScale;
    FitFirearmReach();
    Solve(secondArm);
    CaptureGrip();
-   supportDelta+=HeldOffset()-HandOffset*P.ik;
+   supportDelta+=HeldOffset()-HandOffset*P.ik+triggerShift*Mathf.Lerp(1,ItemScale,P.ik);
   }
   // A scene reach can rotate the chest. Solve it before the other arm.
   bool world=hold==HoldMotion.World;
@@ -506,6 +509,7 @@ public sealed partial class Rig : IDisposable {
  }
  void FinishHand(Chain arm,Vector3 offset){
   if(Participation(arm)<=0)return;
+  if(Rifle)offset+=(arm==Primary?triggerShift:supportShift)*Mathf.Lerp(1,ItemScale,P.ik);
   if(Single&&arm!=Primary)offset=ArmTranslation(arm)*P.ik-(arm.c.src.position-ItemPivot)*((ItemScale-1)*P.ik);
   arm.contact.Finish(ItemPivot,offset,ItemScale,P.ik,tuning,precision);
  }

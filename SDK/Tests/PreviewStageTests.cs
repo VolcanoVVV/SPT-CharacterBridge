@@ -98,6 +98,29 @@ internal static class PreviewStageTests {
         Require(vowel.a > .5f && vowel.Sum <= 1.001f &&
             SceneSpeech.Strongest(vowel, default).a == vowel.a &&
             SceneSpeech.Strongest(default, vowel).a == vowel.a, "Phrase spectrum " + vowel.a);
+        var sourceMesh = skin.sharedMesh;
+        var empty = new Mesh();
+        try {
+            skin.sharedMesh = empty;
+            Require(!input.Available, "Stale speech after mesh removal");
+            var delayed = new SceneSpeech(skin, p.art.role?.performance);
+            skin.sharedMesh = sourceMesh;
+            Require(delayed.Available && input.Available, "Speech route remained disabled after mesh swap");
+        } finally {
+            skin.sharedMesh = sourceMesh;
+            Object.DestroyImmediate(empty);
+        }
+        var replacement = Object.Instantiate(sourceMesh);
+        try {
+            skin.sharedMesh = replacement;
+            for (int i = 0; i < 5; ++i) input.Apply(vowel, .016f, .8f);
+            float peak = Enumerable.Range(0, replacement.blendShapeCount).Max(skin.GetBlendShapeWeight);
+            Require(peak > .01f, "Speech mesh rebind failed " + p.id);
+        } finally {
+            input.Reset();
+            skin.sharedMesh = sourceMesh;
+            Object.DestroyImmediate(replacement);
+        }
         var mesh = new Mesh();
         var original = Enumerable.Range(0, skin.sharedMesh.blendShapeCount).Select(skin.GetBlendShapeWeight).ToArray();
         try {
@@ -118,6 +141,22 @@ internal static class PreviewStageTests {
                 float error = Change();
                 Require(move > .00001f && error < .000001f, $"No speech deformation {p.id} {move} / {error}");
                 Debug.Log($"WORLD SPEECH PASS {p.id} hz={hz} move={move:F6} reset={error:F6}");
+            }
+            var opening = new FacePose(sourceMesh, p.art.role?.performance).channels.Find(c=>c.key=="open");
+            Require(opening!=null,"Speech jaw unmapped");
+            foreach(var pair in new[]{(800,1400),(320,2550),(350,900),(550,2100),(600,985)}){
+                for(int i=0;i<audio.Length;i++){
+                    float t=i*(2*Mathf.PI/48000);
+                    audio[i]=.016f*Mathf.Sin(pair.Item1*t)+.01f*Mathf.Sin(pair.Item2*t);
+                }
+                var syllable=input.Analyze(audio,48000,1);
+                for(int frame=0;frame<10;frame++)input.Apply(syllable,1f/60,.8f);
+                float jaw=skin.GetBlendShapeWeight(opening.shape)-original[opening.shape];
+                float shift=Change();
+                Require(jaw>1&&shift>.00001f&&input.Contribution>5,"Quiet vowel "+p.id+" "+pair+" jaw="+jaw+" move="+shift);
+                Debug.Log($"PHRASE PASS {p.id} tone={pair} jaw={jaw:F2} movement={shift*1000:F3}mm");
+                input.Reset();
+                Require(Change()<.000001f,"Phrase release "+p.id);
             }
             input.Apply(vowel, 1f/30, 0);
             Require(Change() < .000001f, "Muted speech");
@@ -463,6 +502,36 @@ internal static class PreviewStageTests {
                     Quaternion.Angle(drawn,displayWrist.rotation)<.1f,"Stale or double preview pose");
                 sourceWrist.localRotation = priorWrist;
                 Debug.Log("PREVIEW LATE POSE PASS " + p.id);
+                // Sample the exact gap Unity can use for skinning. A post-cull
+                // weight check alone also passes when every frame renders neutral.
+                var previousFace = bound.Presentation.Face;
+                var manual = new FacePose(liveRig.Skin.sharedMesh, p.art.role?.performance);
+                var mouth = manual.channels.FirstOrDefault(c => c.key == "open");
+                if (mouth != null && p.art.role?.gaze != null) {
+                    var neck = liveRig.Skin.bones.First(b => b && b.name == p.art.role.gaze.head);
+                    bound.Presentation.Face = manual;
+                    manual.selected = true;
+                    foreach (int hz in new[] { 30, 60, 120 }) {
+                        foreach (float input in new[] { 1f, 0f }) {
+                            mouth.value = input;
+                            for (int step = 0; step < hz / 5; ++step) {
+                                stage.Restore();
+                                stage.Tick(1f / hz);
+                                camera.Render();
+                            }
+                            float weight = liveRig.Skin.GetBlendShapeWeight(mouth.shape);
+                            var held = neck.localRotation;
+                            stage.Restore();
+                            stage.Tick(1f / hz);
+                            Require(Mathf.Abs(liveRig.Skin.GetBlendShapeWeight(mouth.shape) - weight) < .01f &&
+                                Quaternion.Angle(held, neck.localRotation) < .1f, "Pose lost before skinning " + p.id);
+                            Require(input > 0 ? weight > 98 : weight < 2, "Mouth did not follow control " + weight);
+                            camera.Render();
+                            Debug.Log($"PREVIEW RETAIN PASS {p.id} hz={hz} input={input} weight={weight:F2}");
+                        }
+                    }
+                    bound.Presentation.Face = previousFace;
+                }
                 // Loading keeps the menu camera, body and its three drivers alive
                 // while the previous scene and its unparented clones are unloaded.
                 stage.Restore();
@@ -653,6 +722,8 @@ internal static class PreviewStageTests {
             using (var scene = new PreviewStage(p, pack, assets, assets.Avatar.sharedMaterials, shader, 0,
                 new EyeSettings(), new GazeSettings(), s => equipped.Contains(s), null, Debug.Log, equipped.Contains)) {
                 style.Apply(scene.Effect);
+                Fitting localFit = null;
+                scene.Fit = rig => localFit = new Fitting(rig);
                 foreach (var part in parts) scene.Observe(part);
                 scene.Tick(1f / 60);
                 Require(scene.World && scene.Actors == 1 && !scene.Snapshots().Single().rig.Preview,
@@ -725,6 +796,25 @@ internal static class PreviewStageTests {
                 var slot = parts.First(s => s.bones.Any(t => t && t.name == "Base HumanRPalm"));
                 var savedBones = slot.bones;
                 var wrist = savedBones.First(t => t && t.name == "Base HumanRPalm");
+                scene.LateWorldPose = s => true;
+                scene.PrimaryView = c => false;
+                int samples = localFit.poses;
+                var oldWrist = wrist.localRotation;
+                var displayWrist = prior.Skin.bones.First(t=>t && t.name==p.joints.First(j=>j.driver==wrist.name).source);
+                var oldDisplay = displayWrist.rotation;
+                scene.Restore();scene.Tick(1f/60);
+                Require(localFit.poses==samples,"World pose ran before native IK");
+                wrist.localRotation *= Quaternion.Euler(0,25,0);
+                scene.Collect(camera);
+                Require(localFit.poses==samples,"Optic stole the world pose");
+                scene.PrimaryView = c => c==camera;
+                scene.Collect(camera);scene.Collect(camera);
+                Require(localFit.poses==samples+1 && Quaternion.Angle(oldDisplay,displayWrist.rotation)>10,"Late world IK not sampled exactly once");
+                wrist.localRotation=oldWrist;
+                scene.LateWorldPose=null;scene.PrimaryView=null;
+                scene.Restore();scene.Tick(1f/60);
+                Require(localFit.poses==samples+2,"First-person timing not restored");
+                Debug.Log($"WORLD LATE IK PASS {p.id} optic=ignored pose=once return=normal");
                 var substitute = UnityEngine.Object.Instantiate(wrist.gameObject, wrist.parent);
                 substitute.name = wrist.name;
                 try {

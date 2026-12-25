@@ -16,7 +16,10 @@ internal sealed class PlayerSpeech
     Il2CppStructArray<float> native, interleaved;
     float[] buffer;
     Player speaker;
-    bool running, offlineFault, voipFault, phraseFault, failed, outputFallback, reported;
+    bool running, offlineFault, voipFault, failed, outputFallback, reported;
+    long phraseRetry;
+    bool phrasePlaying, phraseClip, reportedPhrase;
+    float peak, phraseTime;
     SpeechHold hold;
     AudioClip owned;
     int cursor;
@@ -34,6 +37,17 @@ internal sealed class PlayerSpeech
     }
 
     internal void Restore() => speech.Restore();
+
+    // Observe the renderer at the gameplay pass, not just the spectrum.
+    internal void BeforeRender()
+    {
+        if (!running || !phrasePlaying || reportedPhrase) return;
+        float actual = speech.Contribution;
+        peak = Mathf.Max(peak, actual);
+        if (peak < 15 && phraseTime < .22f) return;
+        reportedPhrase = true;
+        log($"Speech render {rig.P.id} source={(phraseClip ? "clip" : "output")} input={last.Sum:F3} peak={peak:F2} available={speech.Available}");
+    }
 
     void ClearAudio()
     {
@@ -62,6 +76,8 @@ internal sealed class PlayerSpeech
     {
         hold = default;
         speaker = null;
+        phrasePlaying = false;
+        phraseRetry = 0;
         if (!running) return;
         running = false;
         try { ReleaseDevice(); }
@@ -117,7 +133,10 @@ internal sealed class PlayerSpeech
         finally { input.Clear(); Array.Clear(buffer); }
     }
 
-    SpeechSpectrum.Vowels Playing(AudioSource source)
+    static bool Audible(AudioSource source) => source && source.isActiveAndEnabled &&
+        source.isPlaying && !source.mute && source.volume > 0;
+
+    SpeechSpectrum.Vowels Playing(AudioSource source, bool phrase = false)
     {
         if (!source || !source.isActiveAndEnabled || !source.isPlaying || source.mute || source.volume <= 0)
             return default;
@@ -128,7 +147,11 @@ internal sealed class PlayerSpeech
             {
                 source.GetOutputData(native, 0);
                 native.AsSpan().CopyTo(buffer);
-                try { return speech.Analyze(buffer, AudioSettings.outputSampleRate, config.Gain); }
+                try
+                {
+                    var analyzed = speech.Analyze(buffer, AudioSettings.outputSampleRate, config.Gain);
+                    if (!phrase || analyzed.Sum > 0) return analyzed;
+                }
                 finally { native.AsSpan().Clear(); Array.Clear(buffer); }
             }
             catch (Exception error)
@@ -138,8 +161,35 @@ internal sealed class PlayerSpeech
             }
         }
         // A non-looping phrase must not wrap into the clip's final syllable.
+        var clip = source.clip;
+        if (!clip || clip.loadState != AudioDataLoadState.Loaded || clip.loadType != AudioClipLoadType.DecompressOnLoad)
+            return default;
         int at = source.timeSamples;
-        return !source.loop && at < buffer.Length ? default : Clip(source.clip, at);
+        if (!source.loop && at < buffer.Length) return default;
+        var result = Clip(clip, at);
+        if (phrase && result.Sum > 0) phraseClip = true;
+        return result;
+    }
+
+    SpeechSpectrum.Vowels Phrase(Player player)
+    {
+        // Only inspect this actor's already-rented channels. A blended source
+        // may play entirely on its second channel during a perspective change.
+        var current = player._speechSource;
+        var first = current ? current.Source1 : null;
+        var second = current ? current.TryCast<SuperSource>()?.Source2 ??
+            current.TryCast<SuperSourceDistant>()?._source2 : null;
+        bool active = Audible(first) || Audible(second);
+        if (active && !phrasePlaying)
+        {
+            peak = phraseTime = 0;
+            reportedPhrase = phraseClip = false;
+        }
+        phrasePlaying = active;
+        if (!active) return default;
+        var voice = Playing(first, true);
+        if (second && first != second) voice = SceneSpeech.Strongest(voice, Playing(second, true));
+        return voice;
     }
 
     SpeechSpectrum.Vowels OfflineVoice()
@@ -162,11 +212,12 @@ internal sealed class PlayerSpeech
 
     internal void Step(Player player, float dt)
     {
-        if (failed || !speech.Available) return;
+        if (failed) return;
         try
         {
             if (!player || player.HealthController?.IsAlive != true || config.Strength <= 0 || dt <= 0 ||
-                !Application.isFocused || options.Cull && !rig.Skin.isVisible)
+                !Application.isFocused || !rig.Skin || !speech.Available ||
+                options.Cull && !rig.Skin.isVisible && (!player.IsYourPlayer || player.PointOfView == EPointOfView.FirstPerson))
             {
                 Stop();
                 return;
@@ -214,17 +265,24 @@ internal sealed class PlayerSpeech
                         log("Player voice unavailable: " + error.Message);
                     }
                 }
-                if (!phraseFault && config.Phrases)
+                if (config.Phrases && now >= phraseRetry)
                 {
                     // The public SpeechSource getter rents a source, even at rest.
                     try
                     {
-                        var current = player._speechSource;
-                        if (current) last = SceneSpeech.Strongest(last, Playing(current.Source1));
+                        var phrase = Phrase(player);
+                        if (phrase.Sum > 0) last = phrase;
                     }
-                    catch (Exception error) { phraseFault = true; log("Player phrase unavailable: " + error.Message); }
+                    catch (Exception error)
+                    {
+                        phrasePlaying = false;
+                        phraseRetry = now + 2000;
+                        log("Player phrase retry: " + error.Message);
+                    }
                 }
+                else phrasePlaying = false;
             }
+            if (phrasePlaying) phraseTime += dt;
             var voice = last;
             var frame = new API.Vowels { A = voice.a, I = voice.i, U = voice.u, E = voice.e, O = voice.o };
             if (API.Foundation.Voice(rig.ExtensionActor, ref frame))

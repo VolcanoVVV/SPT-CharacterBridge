@@ -68,16 +68,18 @@ public sealed partial class Rig {
   Transform item,parent,palm;
   Vector3 localItem,localPalm;
   Quaternion localItemRotation;
-  public void Capture(Transform visual,Chain arm,bool useCenter,float depth){
+  public void Capture(Transform visual,Chain arm,bool useCenter,float depth,Vector3 wristCorrection=default){
    var wrist=arm.c;
    item=visual;parent=item.parent;palm=wrist.dst;
    var native=useCenter?arm.contact.NativeGrip:wrist.src.position;
    var display=useCenter?arm.contact.DisplayGrip(depth):palm.position;
-   localItem=item.InverseTransformPoint(native);
+   localItem=item.InverseTransformPoint(native+wristCorrection);
    localPalm=palm.InverseTransformPoint(display);
    localItemRotation=Quaternion.Inverse(palm.rotation)*item.rotation;
   }
   public bool Matches(Transform visual)=>visual&&visual==item&&palm&&visual.parent==parent;
+  public Vector3 LocalPoint=>localItem;
+  public Vector3 PalmPoint=>palm.TransformPoint(localPalm);
   public Vector3 Offset(Vector3 pivot,float scale){
    var from=item.TransformPoint(localItem);
    return palm.TransformPoint(localPalm)-from-(from-pivot)*(scale-1);
@@ -85,6 +87,34 @@ public sealed partial class Rig {
   public Quaternion Rotation=>palm? palm.rotation*localItemRotation : item?item.rotation:Quaternion.identity;
  }
  GripAnchor primaryGrip,offhandGrip,magazineGrip;
+ // A procedural weapon can be moving independently of the arm animation.
+ // Store only the displacement for this solve. Never edit EFT's bones.
+ Vector3 triggerShift,supportShift;
+ internal bool HasWeaponTargets {get;private set;}
+ internal bool UpdateFirearm(Transform item,Transform a,Transform b,float height,float size,
+                              HandValues hands,float dt,int detail,MotionContacts.Quality quality){
+  bool paired=TryWeaponTargets(item,a,b);
+  try{UpdateInteraction(item,HoldMotion.Firearm,height,size,hands,dt,detail,quality);}
+  finally{triggerShift=supportShift=default;}
+  HasWeaponTargets=paired&&Rifle;
+  return HasWeaponTargets;
+ }
+ bool TryWeaponTargets(Transform item,Transform a,Transform b){
+  if(Preview||!item||!a||!b||a==b||a==item||b==item||!a.IsChildOf(item)||!b.IsChildOf(item)||
+     !a.gameObject.activeInHierarchy||!b.gameObject.activeInHierarchy||
+     firstArm==null||secondArm==null||P.ik<=0)return false;
+  var l=firstArm.c.src.position;var r=secondArm.c.src.position;
+  var left=a.position;var right=b.position;
+  // Resolve by the two live wrists, not array order or translated bone names.
+  var span=right-left;
+  float dot=Vector3.Dot(r-l,span);
+  if(dot<0){(left,right)=(right,left);dot=-dot;}
+  float expected=(r-l).magnitude,actual=span.magnitude;
+  if(!(expected>.045f&&actual>.045f&&dot>.35f*expected*actual&&
+       Mathf.Abs(expected-actual)<.15f&&(right-r).sqrMagnitude<.09f&&(left-l).sqrMagnitude<.09f))return false;
+  triggerShift=right-r;supportShift=left-l;
+  return true;
+ }
  bool Anchored=>Rifle||Single;
  bool Rifle=>hold==HoldMotion.Firearm;
  bool SharedHold=>hold==HoldMotion.Shared||Rifle;
@@ -111,13 +141,15 @@ public sealed partial class Rig {
   supportDelta+=adjustment;
  }
  void CaptureGrip(){
-  primaryGrip.Capture(heldVisual,Primary,usePalm,contactDepth);
+  primaryGrip.Capture(heldVisual,Primary,usePalm,contactDepth,Rifle?triggerShift:default);
   if(hold==HoldMotion.Reload)magazineGrip.Capture(heldVisual,firstArm,usePalm,contactDepth);
  }
  Vector3 HeldOffset()=>primaryGrip.Offset(ItemPivot,Mathf.Lerp(1,ItemScale,P.ik));
  public bool MatchesGrip(Transform target)=>!Anchored||primaryGrip.Matches(target);
  public Vector3 ItemOffset=>Anchored?(primaryGrip.Matches(heldVisual)?HeldOffset():Vector3.zero):HandOffset*P.ik;
  public bool HasItemRotation=>Anchored&&primaryGrip.Matches(heldVisual);
+ internal Vector3 LocalGripPoint=>primaryGrip.LocalPoint;
+ internal Vector3 DisplayGripPoint=>primaryGrip.PalmPoint;
  public Quaternion ItemRotation=>Anchored&&primaryGrip.Matches(heldVisual)?primaryGrip.Rotation:Quaternion.identity;
 
  // Only an explicitly owned, separate left-hand prop can use this channel.
@@ -158,6 +190,7 @@ public sealed partial class Rig {
  }
 
  bool BeginHold(HoldMotion next,Transform visual,TreatmentSite treatment,bool reaching){
+  HasWeaponTargets=false;
   if(firstArm==null||secondArm==null||P.ik<=0||secondArm.c.src!=dominantWrist)next=HoldMotion.Shared;
   primaryGrip=offhandGrip=magazineGrip=default;
   bool reset=!visual||visual!=heldVisual||step>.2f||step<0;

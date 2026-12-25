@@ -87,6 +87,14 @@ internal sealed class PortraitRoleSettings
         bindings.Sync(materials, fx, true);
     }
 
+    // Face and PMX sliders are edited while the preview stage is already
+    // alive. Keep the active material and FacePose bindings in sync without
+    // requiring a role reload or an editing-state transition.
+    internal void Sync(Portrait fx)
+    {
+        bindings.Sync(materials, fx);
+    }
+
     internal void ApplyMotion(OverviewMotion motion)
     {
         motion.Cull = config.Cull;

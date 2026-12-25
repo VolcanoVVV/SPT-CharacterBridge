@@ -33,7 +33,13 @@ public sealed class RenderOffset {
  public void Apply(Camera cam,Transform item,Vector3 delta,Vector3 pivot,Quaternion rotation,float scale){
   ApplyCore(cam,item,delta,pivot,rotation,true,scale);
  }
- void ApplyCore(Camera cam,Transform item,Vector3 delta,Vector3 pivot,Quaternion rotation,bool applyRotation,float scale){
+ // Resolve the contact after both scale and rotation, in the actual parent
+ // space. Rotating around the controller origin otherwise sweeps a nonzero
+ // lever arm even if the unrotated offset matched the palm exactly.
+ internal void ApplyGrip(Camera cam,Transform item,Vector3 localGrip,Vector3 palm,Quaternion rotation,float scale){
+  ApplyCore(cam,item,palm,localGrip,rotation,true,scale,true);
+ }
+ void ApplyCore(Camera cam,Transform item,Vector3 delta,Vector3 pivot,Quaternion rotation,bool applyRotation,float scale,bool anchored=false){
   if(owner||!cam||!item||!(scale>0&&scale<=1)||
      (delta.sqrMagnitude<1e-10f&&scale==1&&!applyRotation))return;
   owner=cam;target=item;parent=item.parent;
@@ -41,7 +47,7 @@ public sealed class RenderOffset {
   var position=item.position;
   if(scale!=1)item.localScale=originalScale*scale;
   if(applyRotation)item.rotation=rotation;
-  item.position=position+delta+(position-pivot)*(scale-1);
+  item.position=anchored?position+(delta-item.TransformPoint(pivot)):position+delta+(position-pivot)*(scale-1);
   applied=item.localPosition;appliedScale=item.localScale;
   appliedRotation=item.localRotation;
  }

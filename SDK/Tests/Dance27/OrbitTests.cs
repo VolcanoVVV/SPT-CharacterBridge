@@ -75,20 +75,75 @@ public static class OrbitTests {
    snapshot.Clear();
    Check(snapshot.Read(cam,70)==null,"frustum release");
    Debug.Log("ORBIT VISIBILITY PASS native=culled orbit=visible stale=discarded");
-   // 5.0 ObjectCulling combines its view list restrictively. The hideout
-   // dance therefore uses a conservative world-sized view instead of adding
-   // the orbit frustum. Keep this geometry fixture independent of IL2CPP.
-   const float extent=100000f;
-   var broad=new Plane[]{
-    new Plane(Vector3.right,new Vector3(-extent,0,0)),
-    new Plane(Vector3.left,new Vector3(extent,0,0)),
-    new Plane(Vector3.up,new Vector3(0,-extent,0)),
-    new Plane(Vector3.down,new Vector3(0,extent,0)),
-    new Plane(Vector3.forward,new Vector3(0,0,-extent)),
-    new Plane(Vector3.back,new Vector3(0,0,extent))};
-   Check(GeometryUtility.TestPlanesAABB(broad,new Bounds(new Vector3(50000,-50000,-50000),Vector3.one)),"broad hideout view");
-   Check(!GeometryUtility.TestPlanesAABB(broad,new Bounds(new Vector3(extent+10,0,0),Vector3.one)),"broad view boundary");
-   Debug.Log("ORBIT CONSERVATIVE VIEW PASS extent=100000");
+   // Simulate a render stack caching a first-person frustum, followed by
+   // another write just before cull. Neither may hide the reverse shot.
+   var fps=cam.cullingMatrix;
+   var custom=Matrix4x4.Translate(new Vector3(.1f,0,0))*fps;
+   foreach(bool enabled in new[]{true,false}){
+    cam.useOcclusionCulling=enabled;cam.cullingMatrix=custom;
+    Check(!GeometryUtility.TestPlanesAABB(GeometryUtility.CalculateFrustumPlanes(cam.cullingMatrix),behind),"stale matrix fixture");
+    OrbitWitness.Stage(orbit,cam,pivot,dt,1);
+    cam.cullingMatrix=fps;
+    OrbitWitness.Stage(orbit,cam,pivot,dt,1);
+    Check(!cam.useOcclusionCulling&&GeometryUtility.TestPlanesAABB(GeometryUtility.CalculateFrustumPlanes(cam.cullingMatrix),behind),"cached FPS cull");
+    orbit.Restore();
+    Check(cam.useOcclusionCulling==enabled&&cam.cullingMatrix.Equals(custom),"visibility restore");
+    cam.ResetCullingMatrix();
+   }
+   OrbitWitness.Stage(orbit,cam,pivot,dt,1);
+   cam.cullingMatrix=custom;orbit.Restore();
+   Check(cam.cullingMatrix.Equals(custom),"new matrix owner");
+   cam.ResetCullingMatrix();
+   Debug.Log("ORBIT CACHED MATRIX PASS reverse=visible restore=exact takeover=preserved");
+   var eye=new OrbitEye();
+   var eyeTransform=new GameObject("ControllerEye").transform;
+   eyeTransform.SetParent(rig.transform,false);
+   eyeTransform.localPosition=home;eyeTransform.localRotation=rot;
+   OrbitWitness.Stage(orbit,cam,pivot,dt,1);
+   Check(eye.Apply(eyeTransform,cam),"controller eye unavailable");
+   Check(Vector3.Distance(eyeTransform.position,tr.position)<.0001f&&eyeTransform.rotation==tr.rotation,"controller pose");
+   var sampledPosition=tr.position;var sampledRotation=tr.rotation;
+   var parentRotation=rig.transform.rotation;
+   rig.transform.rotation=Quaternion.Euler(0,105,0);
+   OrbitWitness.Stage(orbit,cam,pivot,dt,1);
+   Check(Vector3.Distance(tr.position,sampledPosition)<.0001f&&tr.rotation==sampledRotation,"animated camera parent");
+   rig.transform.rotation=parentRotation;
+   eye.Restore();orbit.Restore();
+   Check(eyeTransform.localPosition==home&&eyeTransform.localRotation==rot&&tr.localPosition==home,"controller restore");
+   Check(!eye.Apply(rig.transform,cam),"moved camera root");
+   Check(eye.Apply(eyeTransform,cam),"controller reacquire");
+   eyeTransform.localPosition=Vector3.one;
+   eye.Restore();Check(eyeTransform.localPosition==Vector3.one,"controller takeover");
+   Debug.Log("ORBIT CONTROLLER PASS eye=aligned parent=stable release=exact");
+   // Verify actual pixels, not just the plane math. This prop is behind
+   // the native eye and inside the reversed camera's field of view.
+   var prop=GameObject.CreatePrimitive(PrimitiveType.Cube);
+   var mat=new Material(Shader.Find("Unlit/Color")){color=Color.red};
+   var pixels=new Texture2D(rt.width,rt.height,TextureFormat.RGB24,false);
+   var oldTarget=RenderTexture.active;
+   try{
+    prop.transform.position=behind.center;
+    prop.GetComponent<Renderer>().sharedMaterial=mat;
+    cam.clearFlags=CameraClearFlags.SolidColor;cam.backgroundColor=Color.black;
+    int RedPixels(){
+     cam.Render();RenderTexture.active=rt;
+     pixels.ReadPixels(new Rect(0,0,rt.width,rt.height),0,0);pixels.Apply();
+     int count=0;
+     foreach(var p in pixels.GetPixels32())if(p.r>150&&p.g<40&&p.b<40)count++;
+     return count;
+    }
+    OrbitWitness.Stage(orbit,cam,pivot,dt,1);
+    Camera.onPreCull-=Apply;
+    cam.cullingMatrix=fps;
+    int stale=RedPixels();
+    Camera.onPreCull+=Apply;
+    int fixedCount=RedPixels();
+    Debug.Log($"ORBIT PIXELS stale={stale} refreshed={fixedCount}");
+    Check(stale==0&&fixedCount>25,"reverse prop missing");
+   }finally{
+    orbit.Restore();RenderTexture.active=oldTarget;
+    Object.DestroyImmediate(prop);Object.DestroyImmediate(mat);Object.DestroyImmediate(pixels);
+   }
    // An interrupted draw, external pose takeover and camera reparenting.
    OrbitWitness.Stage(orbit,cam,pivot,dt,1);
    var replacement=new Vector3(.35f,1.44f,-1.3f);

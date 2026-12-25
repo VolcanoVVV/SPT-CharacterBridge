@@ -39,17 +39,30 @@ internal sealed class PreviewStage : IDisposable {
 #endif
         internal IEquipment equipment;
         internal Camera fittedCamera;
-        internal bool posed, pending, weatherFailed, firstPersonRoute;
+        internal bool posed, pending, waitForWorldCamera, weatherFailed, firstPersonRoute;
         internal float sampled, nextProbe;
         internal OverviewMotion motion;
         internal OverviewOptics optics;
         internal OverviewGaze gaze;
-        internal void Restore() {
+        internal bool reportedTurn, reportedMouth;
+        internal FacePose.Channel mouth;
+        bool deferredRestore;
+        internal void BeginFrame(bool deferPose) {
+            fittedCamera = null;
+            equipment?.Restore();
+            // Unity can skin between LateUpdate and onPreCull. Keep the last
+            // complete display pose until this actor can actually be sampled.
+            deferredRestore = deferPose && posed;
+            if (!deferredRestore) RestorePose();
+        }
+        internal void BeforePose() {
+            if (deferredRestore) RestorePose();
+        }
+        void RestorePose() {
+            deferredRestore = false;
 #if CB_IL2CPP
             speech?.Restore();
 #endif
-            fittedCamera = null;
-            equipment?.Restore();
             gaze.Restore();
             optics.Restore();
             motion.Restore();
@@ -84,6 +97,8 @@ internal sealed class PreviewStage : IDisposable {
     internal Action<Rig> UpdateBody, ReleaseBody;
     internal Func<Rig, float, bool> CanResize;
     internal Func<SkinnedMeshRenderer, bool> LocalFirstPerson;
+    internal Func<SkinnedMeshRenderer, bool> LateWorldPose;
+    internal Func<Camera,bool> PrimaryView;
     internal float ArmStrength = 1;
     internal MotionContacts.Quality Contacts = MotionContacts.Quality.High;
     internal int TerrainMask;
@@ -156,7 +171,7 @@ internal sealed class PreviewStage : IDisposable {
         this.log = log;
         this.tune = tune;
         this.allowFull = allowFull;
-        pose = Pose;
+        pose = TickPose;
         firstPose = FirstPose;
         bodies = new BodyBindings(profile, assets.Prefab, Bind, e => log?.Invoke("Preview rig " + profile.id + ": " + e), Release);
         bodies.RetainHidden = equipped;
@@ -286,6 +301,7 @@ internal sealed class PreviewStage : IDisposable {
         Effect.SetPreview(rig.Skin, !World);
         actor.motion.Attach(Effect);
         tune?.Invoke(actor.motion);
+        actor.mouth = actor.motion.Presentation.Face?.channels.Find(static channel => channel.key == "open");
         actor.optics = new OverviewOptics(rig, Effect, eyes, log, actor.motion.Performance);
 #if CB_IL2CPP
         actor.optics.PlayerOwner = PlayerOwner;
@@ -307,8 +323,18 @@ internal sealed class PreviewStage : IDisposable {
         finally { Effect.Untrack(rig.Skin); }
     }
 
+    void TickPose(Rig rig) {
+        var actor = actors[rig];
+        if (actor.waitForWorldCamera) {
+            actor.pending = pendingPose = true;
+            return;
+        }
+        actor.pending = false;
+        Pose(rig);
+    }
     void Pose(Rig rig) {
         var actor = actors[rig];
+        actor.BeforePose();
         if (World) {
             UpdateBody?.Invoke(rig);
             rig.SyncVisibility();
@@ -375,7 +401,29 @@ internal sealed class PreviewStage : IDisposable {
 
     internal void Restore() {
         RestoreAssembly();
-        foreach (var actor in actors.Values) actor.Restore();
+        bool deferred = !World && SamplePreviewAtCull;
+        foreach (var pair in actors) {
+            var actor = pair.Value;
+            // The local in-raid body can finish its native IK batch after
+            // BridgeDriver.LateUpdate. Sample once at the gameplay camera.
+            actor.waitForWorldCamera = World && actor.posed && pair.Key.Drivers[0] &&
+                LateWorldPose?.Invoke(pair.Key.Drivers[0]) == true;
+            actor.BeginFrame(deferred || actor.waitForWorldCamera);
+            if (!deferred || !actor.posed || log == null || (actor.reportedTurn && actor.reportedMouth)) continue;
+            // One sample per feature and actor, after the old eager-restore
+            // point. A sample inside Collect alone can hide a neutral frame.
+            var rig = pair.Key;
+            if (!rig.Skin || !rig.Showing) continue;
+            if (!actor.reportedTurn && actor.gaze.Held && actor.gaze.Turn > .1f) {
+                actor.reportedTurn = true;
+                log($"Portrait retained gaze {profile.id} turn={actor.gaze.Turn:F2}");
+            }
+            if (!actor.reportedMouth && actor.mouth is { value: > .01f } channel &&
+                rig.Skin.sharedMesh && (uint)channel.shape < (uint)rig.Skin.sharedMesh.blendShapeCount) {
+                actor.reportedMouth = true;
+                log($"Portrait retained mouth {profile.id} input={channel.value:F3} weight={rig.Skin.GetBlendShapeWeight(channel.shape):F2} pmx={channel.morph >= 0}");
+            }
+        }
     }
 
     void RestoreAssembly() {
@@ -465,16 +513,21 @@ internal sealed class PreviewStage : IDisposable {
     void FirstPose(Rig rig) {
         var actor = actors[rig];
         if (!actor.pending && actor.posed) return;
+        if (actor.waitForWorldCamera && !primaryPass) {
+            actor.pending = pendingPose = true;
+            return;
+        }
         // An earlier thumbnail/depth camera may not render this actor.
         // Do not consume another layer's only animation sample for this frame.
         if (!World && SamplePreviewAtCull && (poseMask & (1 << rig.Drivers[0].gameObject.layer)) == 0) {
             actor.pending = pendingPose = true;
             return;
         }
-        actor.pending = false;
+        actor.waitForWorldCamera = actor.pending = false;
         Pose(rig);
     }
 
+    bool primaryPass;
     internal void Tick(float dt) {
         if (disposed) return;
         RestoreAssembly();
@@ -526,6 +579,7 @@ internal sealed class PreviewStage : IDisposable {
         if ((pendingPose || changed) && bodies.Count != 0) {
             if (delta <= 0) delta = CharacterDetail.PresentationDelta(!World, Time.unscaledDeltaTime);
             poseMask = camera.cullingMask;
+            primaryPass = !World || PrimaryView == null || PrimaryView(camera);
             pendingPose = false;
             int count = bodies.Count;
             bodies.Update(firstPose);
@@ -538,35 +592,22 @@ internal sealed class PreviewStage : IDisposable {
             return false;
         }
         UpdateHands(camera);
-        // Sample the active camera before Portrait prepares its draw. The
-        // previous implementation sampled in Finish, after the camera had
-        // already rendered, so the next frame's Restore() cleared the target
-        // before it could influence the pose.
+        // Only the view drawing this display can supply its next lens.
         ObserveGaze(camera);
         GuardAssembly(camera);
         TrackVisible();
         return true;
     }
 
+    internal Func<Camera, SkinnedMeshRenderer, bool> OwnsView;
     void ObserveGaze(Camera camera) {
         foreach (var pair in actors) {
             var rig = pair.Key;
-            if (!rig.Showing || !rig.Skin ||
+            if (pair.Value.pending || !rig.Showing || !rig.Skin ||
                 (camera.cullingMask & (1 << rig.Skin.gameObject.layer)) == 0) continue;
+            if (OwnsView != null && !OwnsView(camera, rig.Drivers[0])) continue;
             pair.Value.gaze.Observed(camera);
         }
-    }
-
-    // Some menu screens composite the model directly into the backbuffer.
-    // They never enter Collect because there is no intermediate RenderTexture,
-    // but they are still the camera the player sees. Sample them without
-    // attaching a Portrait capture or changing the native render path.
-    internal void ObserveCamera(Camera camera) {
-        if (!camera || disposed) return;
-        // World previews use the actual game camera.  They must participate
-        // in the same final-camera observation as menu stages, otherwise the
-        // gaze solver keeps the last menu lens and appears disabled in raids.
-        ObserveGaze(camera);
     }
 
 #if CB_IL2CPP
@@ -619,6 +660,7 @@ internal sealed class PreviewStage : IDisposable {
             {
 #if CB_IL2CPP
                 var layer = pair.Value.motion.Layer;
+                if (World) pair.Value.speech?.BeforeRender();
                 if (layer != null && rig.Preview)
                     layer.target.ObservePrepared(camera, rig.Skin, rig.RootTarget + Vector3.up * .55f, rig.RootTarget, 4);
 #endif

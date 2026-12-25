@@ -331,6 +331,15 @@ internal sealed partial class OverviewRuntime : IDisposable
         rendering.Workshop is { } workshop ? workshop.Previews.FindView(source) :
             source.GetComponentInParent<EFT.UI.PlayerModelView>(true);
 
+    private bool OwnsPreview(Camera camera, SkinnedMeshRenderer driver)
+    {
+        // A compositing camera sees the finished image. The camera attached
+        // to the model view defines the viewing direction in model space.
+        var view = images.TryGetValue(camera, out var image) && image ? FindView(image) : null;
+        if (!view) view = FindView(camera);
+        return !view || view == FindView(driver);
+    }
+
     private bool? AllowRig(SkinnedMeshRenderer skin)
     {
         // PlayerIconCreatorModelView also has MenuPlayerPoser, a PlayerBody
@@ -403,16 +412,9 @@ internal sealed partial class OverviewRuntime : IDisposable
                 try { RenderLift(camera); }
                 catch (Exception error) { liftFailed = true; RestoreLift(); log("View offset skipped: " + error.Message); }
             if (worldCamera && pending.Count != 0) DrainSkins();
-            if (menusEnabled &&
-                (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.Preview))
+            if (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.Preview)
             {
-                // A loading screen can already be classified as a world
-                // camera while its PlayerModelView is still a menu preview.
-                // Keep discovery limited to non-world cameras, but let every
-                // menu stage observe the final camera so the all-scenes gaze
-                // option is not lost during that transition.
-                if (!worldCamera) Discover(camera);
-                foreach (var role in roles.Values) role.ObserveCamera(camera);
+                if (menusEnabled && !worldCamera) Discover(camera);
             }
             rendering.Workshop?.BeforeCamera(camera, vision);
             inspection.Stage(camera);
@@ -706,6 +708,7 @@ internal sealed partial class OverviewRuntime : IDisposable
                 owner.rendering.Gaze, player ? owner.players.Ready : owner.AllowRig, settings.ApplyMotion, owner.Report,
                 player ? owner.players.Owns : null);
             next.ActionModel = model;
+                if (!player) next.OwnsView = owner.OwnsPreview;
             next.Workshop = owner.rendering.Workshop;
             try
             {
@@ -718,6 +721,12 @@ internal sealed partial class OverviewRuntime : IDisposable
                     next.UpdateBody = owner.TickBody;
                     next.ReleaseBody = owner.RemoveBody;
                     next.LocalFirstPerson = owner.players.LocalFirstPerson;
+                    next.LateWorldPose = skin => {
+                        var local = owner.players.Actor(skin);
+                        return local && local.IsYourPlayer && local.PointOfView == EFT.EPointOfView.ThirdPerson &&
+                            owner.rendering.Workshop?.stage?.Showing(local) != true;
+                    };
+                    next.PrimaryView = static camera => camera == EFT.CameraControl.CameraManager.Instance?.Camera;
                     next.BindHands(owner.rendering.Workshop?.Hands(id));
                 }
                 if (player) next.Trace = owner.log;
@@ -793,15 +802,6 @@ internal sealed partial class OverviewRuntime : IDisposable
         }
         public void Detach(Camera camera) => Current.Effect.Detach(camera);
         public void Finish(Camera camera) => Current.Finish(camera);
-        // Menu and world previews have separate rigs.  The original call only
-        // observed the menu stage, so a raid/loading camera could never update
-        // the world rig's look-at target even when the global gaze option was
-        // enabled.
-        internal void ObserveCamera(Camera camera)
-        {
-            stage?.ObserveCamera(camera);
-            world?.ObserveCamera(camera);
-        }
 
         internal void After(Camera camera)
         {
@@ -845,6 +845,8 @@ internal sealed partial class OverviewRuntime : IDisposable
                     Apply(stage);
                     Apply(world);
                 }
+                if (stage != null) settings.Sync(stage.Effect);
+                if (world != null) settings.Sync(world.Effect);
                 if (workshop?.Dragging != true)
                 {
                     stage?.Resize(settings.Size);

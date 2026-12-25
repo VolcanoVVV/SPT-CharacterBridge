@@ -675,6 +675,11 @@ public static class InteractionTests {
    Check(frames==31,"incomplete body exercise");
    Debug.Log("BODY PROBE PASS "+id+" frames="+frames);
   }
+  if(rifles){
+   using var probe=new Rig(p,prefab,matcher.Groups(parts).Single());
+   probe.Show();probe.UpdatePose();
+   RoleQuality.Verify(p,probe,bones);
+  }
   using(var rig=new Rig(p,prefab,matcher.Groups(parts).Single())){
 
    rig.Show();rig.SetPreview(true);rig.UpdatePose();
@@ -819,10 +824,14 @@ public static class InteractionTests {
       rig.Model.transform.position+=Vector3.down*.045f;
       var localPos=item.localPosition;
       var localScale=item.localScale;
+      var localRot=item.localRotation;
       Check(HeldGrip.Apply(view,cam,rig,item,item.parent,item),"world firearm rejected");
+      Check(Quaternion.Angle(item.rotation,rig.ItemRotation)<.1f,"lost wrist rotation");
       maxLate=Mathf.Max(maxLate,Vector3.Distance(item.TransformPoint(localGrip),dst.TransformPoint(palm)));
       view.After(cam);
       Check(item.localPosition.Equals(localPos)&&item.localScale.Equals(localScale),"camera restore");
+      // Unity normalizes on assignment and q and -q represent the same pose.
+      Check(item.localRotation==localRot,"camera rotation restore");
       rig.Model.transform.position=prior;
      }
      // Free-camera body rendering uses the same late grip correction, but
@@ -844,6 +853,37 @@ public static class InteractionTests {
      Debug.Log($"WORLD GRIP PASS {id} hz={hz} late={maxLate*1000:F4}mm");
      Debug.Log($"RIFLE {id} hz={hz} pose={maxGrip*1000:F3} late={maxLate*1000:F3} support={maxSupport*1000:F3} mm");
      Check(maxGrip<.0001f&&maxLate<.0001f&&maxSupport<.001f,"shared grip "+id);
+     // Do not derive the expected weapon sockets from the corrected palm.
+     // Record the native contact once, then move both weapon targets away
+     // from the wrists with a different displacement for the support hand.
+     var socketL=new GameObject("Support").transform;
+     var socketR=new GameObject("Trigger").transform;
+     socketL.SetParent(item,false);socketR.SetParent(item,false);
+     var midpoint=chest.position+new Vector3(.1f,.02f,.29f);
+     SetArm(true,midpoint);SetArm(false,midpoint+new Vector3(-.17f,.01f,.17f));
+     item.SetPositionAndRotation(wrist.position,wrist.rotation);
+     rig.UpdateInteraction(item,HoldMotion.Firearm,1,1,settings,dt,0,q);
+     float socketScale=Mathf.Lerp(1,rig.ItemScale,p.ik);
+     Vector3 NativePoint(Vector3 point)=>rig.ItemPivot+(point-rig.ItemOffset-rig.ItemPivot)/socketScale;
+     var fromR=NativePoint(rig.RightContact.target);var fromL=NativePoint(rig.LeftContact.target);
+     float socketError=0;
+     for(int frame=0;frame<hz;frame++){
+      var common=new Vector3(.026f,-.064f,.039f);
+      var extra=Vector3.up*(.052f*Mathf.Cos(2*Mathf.PI*frame/hz));
+      socketL.position=left.position+common+extra;socketR.position=wrist.position+common;
+      var anchorR=item.InverseTransformPoint(fromR+common);
+      var anchorL=item.InverseTransformPoint(fromL+common+extra);
+      Check(rig.UpdateFirearm(item,socketR,socketL,1,1,settings,dt,0,q),"valid reversed weapon sockets");
+      Check(HeldGrip.Apply(view,cam,rig,item,item.parent,item),"weapon render rejected");
+      socketError=Mathf.Max(socketError,Vector3.Distance(item.TransformPoint(anchorR),rig.RightContact.actual),
+        Vector3.Distance(item.TransformPoint(anchorL),rig.LeftContact.actual));
+      view.After(cam);
+     }
+     Debug.Log($"WORLD SOCKET {id} hz={hz} residual={socketError*1000:F3}mm");
+     Check(socketError<.001f,"independent socket alignment "+id);
+     socketL.SetParent(root.transform,true);
+     Check(!rig.UpdateFirearm(item,socketL,socketR,1,1,settings,dt,0,q)&&!rig.HasWeaponTargets,"pooled grip leaked");
+     Object.DestroyImmediate(socketL.gameObject);Object.DestroyImmediate(socketR.gameObject);
      // Simulate MenuPlayerPoser switching from patrol to an inspection,
      // raising the trigger hand, dropping the support and returning to grip.
      rig.SetPreview(true);

@@ -123,11 +123,9 @@ namespace CharacterBridge
                         previousOperation = op;
                         operationMotion = Classify(op);
                     }
-                    if (operationMotion == HoldMotion.Reload) return operationMotion;
-                    // The native firearm animator already moves both wrists
-                    // during inspection. Preserve those source transforms so
-                    // the custom body and held visual stay phase-locked.
-                    if (operationMotion == HoldMotion.Inspect) return HoldMotion.Firearm;
+                    // The support wrist is free during a live weapon check.
+                    // Only the trigger hand may drive the controller visual.
+                    if (operationMotion is HoldMotion.Reload or HoldMotion.Inspect) return operationMotion;
                     if (Reaching(actor) || actor.LeftHandController?.InAction == true || gun.CompassState?.Value == true || gun.FirearmsAnimator?.Animator != null && gun.IsInInteraction())
                         return HoldMotion.Interact;
                     return HoldMotion.Firearm;
@@ -157,8 +155,39 @@ namespace CharacterBridge
             EPointOfView reportedView;
             HoldMotion reportedMotion;
 
+            // Accept only wrist sockets owned by the current held visual.
+            // A world reach, a loose magazine or a pooled item is not a grip.
+            static bool Paired(Transform item, Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Transform> targets,
+                out Transform a, out Transform b)
+            {
+                a = b = null;
+                if (targets == null || targets.Length < 2) return false;
+                for (int i = 0; i < targets.Length; i++)
+                {
+                    var t = targets[i];
+                    if (!t || t == item || !t.IsChildOf(item) || !t.gameObject.activeInHierarchy) continue;
+                    if (!a) a = t;
+                    else if (t != a && t != b)
+                    {
+                        if (b) return false;
+                        b = t;
+                    }
+                }
+                return a && b;
+            }
+
             void PlayerPose(float dt)
             {
+                if (owner.Dancing(rig))
+                {
+                    // Body clips own the arms. Do not carry a weapon anchor or
+                    // a walking cycle across the transition back to locomotion.
+                    left = held = heldParent = reportedItem = null;
+                    walk = default;
+                    rig.WalkWeight = 0;
+                    rig.UpdatePose(0);
+                    return;
+                }
                 left = LeftVisual(actor);
                 var nextController = actor.HandsController;
                 if (controller != nextController)
@@ -194,9 +223,16 @@ namespace CharacterBridge
                         if (left && motion == HoldMotion.Firearm) motion = HoldMotion.Interact;
                         bool reaching = (motion is HoldMotion.Melee or HoldMotion.Throwable or HoldMotion.Device or HoldMotion.QuickUse) &&
                          (left || Reaching(actor));
-                        rig.UpdateInteraction(item, motion, motion == HoldMotion.Shared && !resize ? 0 : height,
-                         resize && rig.ArmRatio < 1 ? owner.gunScale.Value : 0, values.hands, dt,
-                         owner.Rendering.Cull && !rig.Skin.isVisible ? 2 : (int)rig.Detail, owner.Rendering.Contacts, site, reaching);
+                        int detail = !actor.IsYourPlayer && owner.Rendering.Cull && !rig.Skin.isVisible ? 2 : (int)rig.Detail;
+                        float scale = resize && rig.ArmRatio < 1 ? owner.gunScale.Value : 0;
+                        if (motion == HoldMotion.Firearm && actor.IsYourPlayer &&
+                            actor.PointOfView == EPointOfView.ThirdPerson &&
+                            (Paired(item, actor._ikTargets, out var a, out var b) ||
+                             Paired(item, actor._gripReferences, out a, out b)))
+                            rig.UpdateFirearm(item, a, b, height, scale, values.hands, dt, detail, owner.Rendering.Contacts);
+                        else
+                            rig.UpdateInteraction(item, motion, motion == HoldMotion.Shared && !resize ? 0 : height,
+                                scale, values.hands, dt, detail, owner.Rendering.Contacts, site, reaching);
                         if (left && !rig.CaptureOffhand(left)) left = null;
                         return;
                     }
@@ -230,7 +266,7 @@ namespace CharacterBridge
                     reportedItem = held;
                     reportedView = actor.PointOfView;
                     reportedMotion = rig.CurrentHold;
-                    owner.log($"Player grip {rig.P.id} view={reportedView} motion={reportedMotion} camera={camera.name} scale={Mathf.Lerp(1, rig.ItemScale, rig.P.ik):F3}");
+                    owner.log($"Player grip {rig.P.id} view={reportedView} motion={reportedMotion} camera={camera.name} scale={Mathf.Lerp(1, rig.ItemScale, rig.P.ik):F3} sockets={rig.HasWeaponTargets} supportMm={rig.LeftContact.after*1000:F2} reachMm={rig.MaxUnreachable*1000:F2}");
                 }
                 if (rig.CurrentHold == HoldMotion.Reload && controller.TryCast<Gun>() is { } gun && MagInHand(gun))
                     magazine.Apply(camera, held, rig);

@@ -75,6 +75,9 @@ public interface FirstPersonPose : IDisposable {
   }
  }
  public Side[] sides;
+ internal const float PadExtension=.68f;
+ internal static Vector3 ContactCenter(Vector3 forward,Vector3 across,int side,float depth)=>
+  forward*.78f+PadFit.Normal(forward,across,side)*depth;
  internal static string Prefix(int h)=>h==0?"Base HumanL":"Base HumanR";
  public bool Valid(Profile p,int count)=>version==2&&p.id==role&&vertices==count&&Math.Abs(scale-p.scale)<1e-5f&&
   sides?.Length==2&&sides[0]!=null&&sides[1]!=null&&sides[0].Valid()&&sides[1].Valid();

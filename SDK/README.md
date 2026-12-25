@@ -1,6 +1,21 @@
 # Volcano-CharacterBridge 开发套件 · 0.9.0 · SPT 5.0.0 IL2CPP
 
-P3 已验证独立的 Unity 6 资源构建与角色回读，入口为 Tools/TestUnity6.ps1 和 Tools/New-Unity6RoleCheck.ps1。运行 `./Kit.ps1 -Step Client -GameDir $env:CB_GAME` 构建诊断插件、API 与独立服务端。见[构建与验证](../VERIFY.md)。当前 P2 客户端仅验证角色注册、清单及文件，尚不包含角色替换或 Unity 6 资源。请保留原有 Unity 2022 工程，继续使用 4.1-legacy 制作旧版角色。
+5.0 main 使用 Unity 6000.5.7f1。客户端及资源构建见[构建与验证](../VERIFY.md)。请保留原有 Unity 2022 工程，旧版制作流程见 [4.1.6 历史版本](https://github.com/VolcanoVVV/Volcano-CharacterBridge/tree/fd2d39a0b66a05e521c6339158fd0f140eb9e8c9)。
+
+## 5.0 角色映射与质量检查
+
+1. 在独立角色工作区执行 Scan，用 [Mapping.html](Mapping.html) 同时打开 Mapping.json 和 Inspection.json。扫描保留 PMX 原名和原始索引，识别 52 个主体与手指关节、左右眼和常用 Humanoid、Mixamo 别名。重名候选列在 `semantics.ambiguous`。只有中间脊柱 spine_03 允许留空插值。眼骨单独由 PerformancePlan.json 的 eyes 指定，-1 表示缺失。
+2. 新工程会建议五元音、眨眼、嘴角、眉毛及唇宽通道。旧工程可以点「补充旧配置未定义的表情」，保留已填值和显式留空项。检查后保存，再扫描一次。已指定却重名、越界、含非有限值或没有位移的表情会阻止导出，缺少的可选通道可以留空。左右眨眼共用同一来源时按中线拆分。组合形变继续在表演配方中管理。
+3. Unity 的 Starter.ValidateRole 和交互测试 Rifles 会从成品包的绑定姿势计算左右手掌心与五指指腹估计点（手腕局部坐标，米），并记录掌宽、上臂长、前臂长和肩至腕的理论距离范围。指腹估计沿末节方向延长 68%，与游戏握持求解一致。整个过程不改变模型比例。
+4. 检查结果在 Unity 工程同级的 `Build/Validation/<角色编号>.json`。检查器逐个将 FacePose 通道从 0 设为 100，用 BakeMesh 测量最大顶点位移，结束时恢复权重。已映射通道低于 0.001 毫米、主手误差达到 0.1 毫米、副手达到 1 毫米、释放后骨骼位置误差达到 0.1 毫米或缩放未恢复都会失败。unavailable 表示未识别的可选通道。unreachableMm 是求解前超出手臂可达范围的距离。静态握持检查之外，Rifles 还会以 30、60、120 Hz 检查动态握持和镜头恢复。
+
+从仓库根执行 `python -B SDK/Tests/TestSemantics.py` 可测试映射。完整双角色回归用 PowerShell 7 执行以下命令。工作区需包含 Profiles、ServerStage 和 role-bundles.sha256。
+
+```powershell
+./SDK/Tools/TestUnity6Interactions.ps1 -Editor $env:CB_UNITY -Workspaces @($daniya, $perlica) -VerifyInputs -ManagedCloth -WithRoles
+```
+
+编辑器回读验证接口和资源。台词播放时的实际口型、地图遮挡及持枪外观仍需在客户端验收。
 
 ## 4.1.6 历史说明 · 0.8.68.34
 

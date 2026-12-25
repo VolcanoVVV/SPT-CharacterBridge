@@ -23,7 +23,7 @@ internal sealed class PerlicaCloth : RoleMotion {
    mid=t;end=t.GetChild(0);bind=inverse;
   }
   public void Save(){before=mid.localRotation;position=mid.localPosition;}
-  public void Restore(){mid.localRotation=before;mid.localPosition=position;}
+  public void Restore(){if(mid){mid.localRotation=before;mid.localPosition=position;}}
   public Vector3 Surface(Vector3 v)=>mid.TransformPoint(bind.MultiplyPoint3x4(v));
   // Keep the upper seam on the outside of the moving thigh, including
   // the few millimetres recessed from the control chain by skin weights.
@@ -111,7 +111,8 @@ internal sealed class PerlicaCloth : RoleMotion {
   if(!applied)return;
   jacket?.Restore();
   foreach(var panel in panels)panel.Restore();
-  left.twist.localRotation=left.before;right.twist.localRotation=right.before;
+  if(left.twist)left.twist.localRotation=left.before;
+  if(right.twist)right.twist.localRotation=right.before;
   applied=false;
  }
  public override void AfterSprings(bool accessories){

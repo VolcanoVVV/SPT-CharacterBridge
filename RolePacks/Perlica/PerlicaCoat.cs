@@ -11,7 +11,7 @@ public sealed class PerlicaCoat {
   public Vector3 before;
   public Vector3 Point(Vector3 p)=>t.TransformPoint(bind.MultiplyPoint3x4(p));
   public void Save()=>before=t.localPosition;
-  internal void Restore()=>t.localPosition=before;
+  internal void Restore(){if(t)t.localPosition=before;}
   public void Separate(Vector3 probe,Vector3 wall,Vector3 n,float limit){
    var penetration=Vector3.Dot(wall-Point(probe),n);
    if(penetration>0)t.position+=n*Mathf.Min(limit,penetration);

@@ -31,6 +31,9 @@ public sealed partial class DancePlugin {
  Player dancer;
  PlayerBody body;
  EPointOfView previousView;
+ bool ownsThirdPerson;
+ EPointOfView ExpectedView=>ownsThirdPerson?EPointOfView.ThirdPerson:previousView;
+ int orbitFrame=-1;
  Vector3 origin;
  bool observing,returning,previewOnly;
  float progress;
@@ -39,7 +42,6 @@ public sealed partial class DancePlugin {
  Camera danceCamera,lastView;
  int viewFrame=-2;
  float viewHeading;
- bool perfectCullingLease;
  void RememberView(Camera cam){
   if(!core.Enabled||!cam||cam.cameraType!=CameraType.Game||cam!=CameraManager.Instance?.Camera)return;
   lastView=cam;viewFrame=Time.frameCount;
@@ -94,7 +96,7 @@ public sealed partial class DancePlugin {
   heading=Facing(p,heading);
   // The return blend owns the old camera and its hidden renderers, never
   // the next playback. Resume only when all owners still match.
-  if(returning&&(p!=dancer||p.PlayerBody!=body||camera!=danceCamera||dancer.PointOfView!=previousView))
+  if(returning&&(p!=dancer||p.PlayerBody!=body||camera!=danceCamera||dancer.PointOfView!=ExpectedView))
    FinishView();
   if(returning){
    returning=false;observing=true;origin=p.Position;
@@ -109,10 +111,17 @@ public sealed partial class DancePlugin {
    if(previousView==EPointOfView.FreeCamera){body=null;dancer=null;return;}
    observing=true;startFrame=Time.frameCount;startedDance=Time.unscaledTime;
    try{
-    origin=p.Position;danceCamera=CameraManager.Instance.Camera;
+    origin=p.Position;
+    // Request a real local third-person render route. Do not change an
+    // already external view or write the original value over a takeover.
+    if(previousView==EPointOfView.FirstPerson){
+     ownsThirdPerson=true;
+     p.PointOfView=EPointOfView.ThirdPerson;
+     if(p.PointOfView!=ExpectedView||p.PlayerBody!=body){FinishView();return;}
+    }
+    danceCamera=CameraManager.Instance.Camera;
+    if(!danceCamera){FinishView();return;}
 
-    hideout=IsHideoutWorld();
-    SetPerfectCullingLease(hideout);
     orbit.Start(heading);
     foreach(var part in body.BodySkins){
      if(part.Key!=EBodyModelPart.Body&&part.Key!=EBodyModelPart.Head&&part.Key!=EBodyModelPart.Hands)continue;
@@ -120,7 +129,7 @@ public sealed partial class DancePlugin {
     }
     stowed.Set(p.HandsController?.ControllerGameObject);
 
-    Log.LogInfo("Emote orbit start from "+previousView);
+    Log.LogInfo($"Emote orbit start from {previousView} active={p.PointOfView} owned={ownsThirdPerson}");
    }catch(Exception error){EndDance();Note(error);return;}
   }
   if(native){
@@ -133,12 +142,19 @@ public sealed partial class DancePlugin {
  void FinishView(){
   if(observing||returning){
    observing=returning=false;progress=0;lastView=null;
-   body=null;dancer=null;danceCamera=null;
+   var player=dancer;
+   bool release=ownsThirdPerson;
+   ownsThirdPerson=false;
    try{StopRenderedView();}catch(Exception e){Note(e);}
    try{stowed.Restore();}catch(Exception e){Note(e);}
    try{
     visibility.Restore();
    }catch(Exception e){Note(e);}
+   try{
+    if(release&&player&&player==Local&&player.PlayerBody==body&&Alive(player)&&player.PointOfView==EPointOfView.ThirdPerson)
+     player.PointOfView=previousView;
+   }catch(Exception e){Note(e);}
+   finally{body=null;dancer=null;danceCamera=null;}
    Log.LogInfo("Emote orbit end");
   }
  }
@@ -149,7 +165,7 @@ public sealed partial class DancePlugin {
   try{ReleaseHost();}catch(Exception ex){Note(ex);}
   try{
    if(ease&&observing&&progress>0&&transition.Value>0&&dancer&&danceCamera){
-    observing=false;returning=true;orbit.Restore();
+     observing=false;returning=true;RestoreFrame();
    }else FinishView();
   }finally{
    // Stop clears the run before notifying peers. Never keep an old wheel
@@ -194,7 +210,7 @@ public sealed partial class DancePlugin {
   }
   if(returning){
    if(!core.Enabled||!Application.isFocused||!body||!danceCamera||dancer!=Local||!Alive(dancer)||
-      Busy(dancer)||danceCamera!=CameraManager.Instance?.Camera||dancer.PointOfView!=previousView||
+      Busy(dancer)||danceCamera!=CameraManager.Instance?.Camera||dancer.PointOfView!=ExpectedView||
       Time.timeScale<=0||Input.GetMouseButton(0)||Input.GetMouseButton(1)){FinishView();return;}
    progress=DanceOrbit.Progress(progress,false,Time.unscaledDeltaTime,transition.Value);
    if(progress<=0)FinishView();
@@ -202,7 +218,6 @@ public sealed partial class DancePlugin {
   }
   if(!observing)return;
   progress=DanceOrbit.Progress(progress,true,Time.unscaledDeltaTime,transition.Value);
-  orbit.Restore();
   if(!core.Enabled||!ActionBus.Active||dancer!=Local||!Alive(dancer)||!body||!danceCamera){
    EndDance();return;
   }
@@ -210,7 +225,7 @@ public sealed partial class DancePlugin {
   if(dancer.IsInventoryOpened||danceCamera!=CameraManager.Instance?.Camera||(origin-dancer.Position).sqrMagnitude>.16f){
    EndDance();return;
   }
-  if(dancer.PointOfView!=previousView){previousView=dancer.PointOfView;EndDance(previousView!=EPointOfView.FreeCamera);return;}
+  if(dancer.PointOfView!=ExpectedView){ownsThirdPerson=false;EndDance();return;}
   if(!FollowNative&&!ConfigShown&&!PanelBlocks&&!pressing&&blockFrame!=Time.frameCount&&Time.frameCount!=startFrame)
    orbit.Zoom(Input.mouseScrollDelta.y);
   stowed.Refresh(dancer.HandsController?.ControllerGameObject);
@@ -221,39 +236,24 @@ public sealed partial class DancePlugin {
  }
  bool FollowNative=>previousView==EPointOfView.ThirdPerson&&nativeDanceView?.Value==true;
  void StopRenderedView(){
-  hideout=false;
-  SetPerfectCullingLease(false);
-  orbit.Restore();
+  RestoreFrame();
   ReleaseFrustum();
  }
- void SetPerfectCullingLease(bool enabled){
-  if(enabled==perfectCullingLease)return;
-  perfectCullingLease=enabled;
-  if(enabled)PerfectCullingVisibility.Enter();
-  else PerfectCullingVisibility.Exit();
- }
- static bool IsHideoutWorld(){
-  var world=Comfort.Common.Singleton<GameWorld>.Instance;
-  return world&&(world is HideoutGameWorld||world.TryCast<HideoutGameWorld>()!=null);
+ void RestoreFrame(){
+  orbitFrame=-1;
+  try{eye.Restore();}finally{orbit.Restore();}
  }
  void StageDanceView(){
-  if((!observing&&!returning)||!dancer||!danceCamera||FollowNative)return;
-  if(!danceCamera.isActiveAndEnabled||danceCamera!=CameraManager.Instance?.Camera)return;
+  if(!OwnsOrbit)return;
+  if(orbitFrame!=Time.frameCount){RestoreFrame();orbitFrame=Time.frameCount;}
   float ratio=core.ViewRatio(dancer);
-
-  orbit.Stage(danceCamera,dancer.Position+Vector3.up*(.93f*ratio),occlusionMask,Time.unscaledDeltaTime,progress,ratio);
-   // HideoutGameWorld can finish its scene handoff one frame after the
-   // player becomes available. Re-evaluate here so the orbit culler starts
-   // in the same camera frame instead of leaving props on the native view.
-   if(!hideout&&IsHideoutWorld()){hideout=true;SetPerfectCullingLease(true);}
+  if(orbit.Stage(danceCamera,dancer.Position+Vector3.up*(.93f*ratio),occlusionMask,Time.unscaledDeltaTime,progress,ratio))
+   frustum.Capture(danceCamera,Time.frameCount);
+  else frustum.Clear();
  }
  void OrbitCamera(Camera cam){
   try{
-   if(cam==danceCamera){
-    StageDanceView();
-    if(hideout&&!FollowNative&&cam.isActiveAndEnabled&&cam==CameraManager.Instance?.Camera)
-     frustum.Capture(cam,Time.frameCount);
-   }
+   if(cam==danceCamera)StageDanceView();
   }
   catch(Exception e){EndDance();Note(e);}
  }

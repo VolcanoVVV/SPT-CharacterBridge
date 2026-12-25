@@ -92,6 +92,7 @@ public static class Starter {
   if(matcher.Groups(parts.Take(2)).Any())throw new Exception("不完整套装被错误识别");
   using(var rig=new Rig(p,prefab,matcher.Groups(parts).Single())){
    rig.Show();rig.UpdatePose();var skin=rig.Skin;
+   RoleQuality.Verify(p,rig,bones);
    var shader=CharacterAsset.ResolveRenderer(p,pack,shared,skin);
    if(CBRestStream.Enabled(p.id))CBRestStream.CheckPair(skin,shader);
    ValidateMaterials(skin,shader,id);

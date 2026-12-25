@@ -22,9 +22,10 @@ namespace CharacterBridge
         readonly SpeechPose pose;
         readonly SpeechSpectrum spectrum = new SpeechSpectrum();
         internal bool Available => pose.Available;
+        internal float Contribution => pose.Contribution;
         internal SceneSpeech(SkinnedMeshRenderer skin, PmxPerformance data)
         {
-            pose = new SpeechPose(skin, new FacePose(skin.sharedMesh, data));
+            pose = new SpeechPose(skin, new FacePose(skin.sharedMesh, data), data);
         }
         internal SpeechSpectrum.Vowels Analyze(float[] pcm, int hz, float gain) =>
             spectrum.Analyze(pcm, pcm.Length, hz, gain);

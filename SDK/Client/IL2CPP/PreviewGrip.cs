@@ -87,7 +87,7 @@ internal static class HeldGrip {
             camera.transform.IsChildOf(current) || rig.Anchor.IsChildOf(current) || !rig.MatchesGrip(current)) return false;
         float scale = Mathf.Lerp(1, rig.ItemScale, rig.P.ik);
         if (rig.HasItemRotation)
-            offset.Apply(camera, current, rig.ItemOffset, rig.ItemPivot, rig.ItemRotation, scale);
+            offset.ApplyGrip(camera, current, rig.LocalGripPoint, rig.DisplayGripPoint, rig.ItemRotation, scale);
         else
             offset.Apply(camera, current, rig.ItemOffset, rig.ItemPivot, scale);
         return true;

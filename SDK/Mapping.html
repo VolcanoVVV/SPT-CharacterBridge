@@ -58,7 +58,17 @@ function render(){
   select({Auto:'跟随 PMX',Double:'双面',Front:'正面'},m.side??'Auto','side')
  }
  b=block('04　表情','仅使用顶点表情。左右眼选同一个眨眼表情时，工具按模型中线拆分。没有来源时可留空。');t=table(b,['目标名','PMX 顶点表情']);
- for(let k of Object.keys(c.morphs)){let r=add(t,'tr');add(r,'td',k);choose(r,[['','留空'],...a.vertexMorphs.map(v=>[v,v])],c.morphs[k],v=>c.morphs[k]=v)}
+ const audit=a.semantics,suggest=audit?.morphs??{};
+ if(audit){
+  add(b,'p','上次扫描的眼骨索引（-1 表示缺失） '+audit.activeEyes.join(' / '));
+  for(const [k,ids] of Object.entries(audit.ambiguous))add(b,'p','同名候选，请核对 '+k+' · '+ids.join(' / '));
+  for(const issue of audit.errors)add(b,'p','上次扫描 · '+issue).style.color='#a73117';
+  const use=add(b,'button','补充旧配置未定义的表情');
+  use.onclick=()=>{for(const [k,v] of Object.entries(suggest))if(!(k in c.morphs)&&v)c.morphs[k]=v;$('output').replaceChildren();render()};
+ }
+ for(let k of new Set([...Object.keys(c.morphs),...Object.keys(suggest)])){
+  let r=add(t,'tr');add(r,'td',k+(suggest[k]?' · 建议 '+suggest[k]:''));choose(r,[['','留空'],...a.vertexMorphs.map(v=>[v,v])],c.morphs[k],v=>c.morphs[k]=v)
+ }
  validate()
 }
 $('files').onchange=async e=>{

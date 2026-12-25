@@ -47,7 +47,9 @@ public sealed partial class Plugin {
   readonly ConfigEntry<float>[] entries;
   readonly PmxPerformance performance;
   readonly ConfigEntry<float>[] stage;
+#if !CB_IL2CPP
   volatile bool changed=true;
+#endif
   public float AmbientRotation {get;private set;}=1f;
   public float EyeMotion {get;private set;}=1f;
   public RoleBindings(ConfigFile cfg,string id,RoleSettings role):this(cfg,id,role,null){}
@@ -137,8 +139,16 @@ public sealed partial class Plugin {
     p.renderApi,names),Read,Write);
   }
   public void Sync(Material[] materials,Portrait fx,bool force=false){
+#if CB_IL2CPP
+   // BepInEx Configuration callbacks are not wired into the IL2CPP build.
+   // Keep reading the live entries so Workshop sliders reach FacePose and
+   // Performance without requiring a role rebuild or scene reload.
+#else
    if(!changed&&!force)return;
+#endif
+#if !CB_IL2CPP
    changed=false;
+#endif
    SyncModule();
    if(stage!=null)for(int i=0;i<stage.Length;i++)performance.Set(performance.sliders[i].id,stage[i].Value);
    SyncEyeTiming();SyncFace();

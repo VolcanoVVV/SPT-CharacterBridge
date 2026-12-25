@@ -166,7 +166,7 @@ try {
         if ($mode -eq 'Run' -and $WithRoles) {
             foreach ($id in $ids) { $markers += "WORKSHOP EXTENSION PASS $id" }
         }
-        if ($mode -eq 'Run') { $markers += 'GEAR VISIBILITY PASS','GRIP complete','CB MENU PASS original flags/late child/replacement/nested view/cleanup/offset' }
+        if ($mode -eq 'Run') { $markers += 'GEAR VISIBILITY PASS','GRIP complete','CB MENU PASS original flags/late child/replacement/nested view/cleanup/offset/rotation' }
         Invoke-CbUnity6 @run -Step $mode -Method "InteractionTests.$mode" -Expected $markers
         $lines = Get-Content -LiteralPath "$trial/$mode.log"
         if ($lines -match 'Dimensions of color surface .*do not match dimensions of depth surface') {
@@ -222,7 +222,7 @@ try {
                     "ALLOC $id 120 updates=0"
                     foreach ($rate in 30,60,120) { "CHECK $id fps=$rate "; "GRIP $id fps=$rate " }
                 }
-                Rifles { foreach ($rate in 30,60,120) { "RIFLE $id hz=$rate "; "WORLD GRIP PASS $id hz=$rate "; "PREVIEW INSPECT PASS $id hz=$rate "; "WORKSHOP SCALE PASS $id hz=$rate " } }
+                Rifles { "KIT QUALITY PASS $id "; foreach ($rate in 30,60,120) { "RIFLE $id hz=$rate "; "WORLD GRIP PASS $id hz=$rate "; "PREVIEW INSPECT PASS $id hz=$rate "; "WORKSHOP SCALE PASS $id hz=$rate " } }
                 Props { foreach ($rate in 30,60,120) { "PROPS $id hz=$rate " } }
                 Wrists { "WRIST $id seam=" }
             }

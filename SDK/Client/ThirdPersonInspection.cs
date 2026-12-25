@@ -138,6 +138,10 @@ internal sealed class ThirdPersonInspection
             if (workshop != null && !workshop.EnsureInspectionInput())
                 throw new InvalidOperationException("检查相机输入补丁未就绪");
             EnableCulling();
+            // Inspection can be entered before the overview has discovered a
+            // role. Install the optional bridge here as well so PerfectCulling
+            // cannot keep the old native frustum for the new camera.
+            PerfectCullingVisibility.Install(log);
             PerfectCullingVisibility.Enter();
             // This is the same native render transition used by EFT's own
             // third-person switch. It only changes the local presentation.
@@ -199,7 +203,8 @@ internal sealed class ThirdPersonInspection
         // the actor's own chest as the first obstruction and collapse the
         // camera into the model.
         orbit.Stage(camera, pivot, mask?.Invoke() ?? 0, Time.unscaledDeltaTime,
-            player ? player.transform : null, body ? body.transform : null);
+            player ? player.transform : null, body ? body.transform : null,
+            player?.PlayerBones?.HeadCameraCollider);
         staged = true;
         stagedFrame = Time.frameCount;
         stagedCamera = camera;
@@ -371,14 +376,14 @@ internal sealed class ThirdPersonInspection
         internal void Zoom(float wheel) => targetDistance = Mathf.Clamp(targetDistance * Mathf.Exp(-.155f * wheel), .8f, 8);
 
         internal void Stage(Camera camera, Vector3 pivot, int mask, float dt,
-            Transform ignored, Transform ignoredSecondary)
+            Transform ignored, Transform ignoredSecondary, Collider headCollider)
         {
             Restore();
             var rot = Quaternion.Euler(pitch, yaw, 0);
             distance = Mathf.Lerp(distance, targetDistance, 1 - Mathf.Exp(-12 * Mathf.Max(0, dt)));
             float radius = Mathf.Max(.14f, camera.nearClipPlane * 1.15f);
             var desired = pivot + rot * Vector3.back * distance;
-            var resolved = ResolveCollision(pivot, desired, radius, mask, ignored, ignoredSecondary);
+            var resolved = ResolveCollision(pivot, desired, radius, mask, ignored, ignoredSecondary, headCollider);
             saved = camera;
             var transform = camera.transform;
             position = transform.position;
@@ -387,7 +392,7 @@ internal sealed class ThirdPersonInspection
         }
 
         Vector3 ResolveCollision(Vector3 from, Vector3 to, float radius, int mask,
-            Transform ignored, Transform ignoredSecondary)
+            Transform ignored, Transform ignoredSecondary, Collider headCollider)
         {
             if (mask == 0) return to;
             var position = from;
@@ -426,7 +431,21 @@ internal sealed class ThirdPersonInspection
                 var rest = to - position;
                 to = position + Vector3.ProjectOnPlane(rest, hit.normal);
             }
-            return position;
+            return KeepHeadOutside(from, position, headCollider);
+        }
+
+        static Vector3 KeepHeadOutside(Vector3 pivot, Vector3 camera, Collider head)
+        {
+            if (!head || !head.enabled || !head.gameObject.activeInHierarchy || !head.bounds.Contains(camera))
+                return camera;
+            var bounds = head.bounds;
+            var direction = camera - pivot;
+            if (direction.sqrMagnitude < .0001f) direction = -head.transform.forward;
+            direction.Normalize();
+            float radius = Mathf.Max(.12f, Mathf.Max(bounds.extents.x, Mathf.Max(bounds.extents.y, bounds.extents.z)) * 1.12f);
+            float along = Vector3.Dot(bounds.center - pivot, direction) + radius;
+            float distance = Vector3.Distance(pivot, camera);
+            return pivot + direction * Mathf.Max(distance + .04f, along);
         }
 
         internal void After(Camera camera)

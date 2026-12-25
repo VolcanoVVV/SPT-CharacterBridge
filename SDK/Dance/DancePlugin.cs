@@ -47,6 +47,7 @@ public sealed partial class DancePlugin:BasePlugin,IPerformance {
   occlusionMask=LayerMask.GetMask("HighPolyCollider","LowPolyCollider","Terrain","Default");
   actionFiles=new RoleDiscovery(message=>Log.LogInfo("Dance "+message),Library.IsKey);
   host.RegisterPerformance(this,BindControls);
+  // Keep native scene visibility updating as the camera orbits.
   EnableCulling();
   Log.LogInfo("Dance add-on ready");
  }
@@ -136,7 +137,7 @@ public sealed partial class DancePlugin:BasePlugin,IPerformance {
  void IPerformance.OrbitCamera(Camera cam)=>OrbitCamera(cam);
  void IPerformance.Background(Camera cam,RenderTexture resolved)=>Background(cam,resolved);
  void IPerformance.AfterCamera(Camera cam)=>orbit.After(cam);
- void IPerformance.RestoreOrbit()=>orbit.Restore();
+ void IPerformance.RestoreOrbit()=>RestoreFrame();
  float Facing(Player actor,float cameraHeading){
   if(facingMode.Value==CameraFacing)return cameraHeading;
   foreach(var pair in core.targets)

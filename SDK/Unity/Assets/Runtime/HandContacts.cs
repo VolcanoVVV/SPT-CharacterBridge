@@ -47,7 +47,7 @@ public sealed partial class Rig {
    Vector3 At(Link j)=>native?j.src.position:j.dst.position;
    var first=At(digits[3]);var fourth=At(digits[12]);
    var forward=(first+At(digits[6])+At(digits[9])+fourth)*.25f-At(wrist);
-   return forward*.78f+PadFit.Normal(forward,first-fourth,side)*depth;
+   return HandProfile.ContactCenter(forward,first-fourth,side,depth);
   }
   readonly Vector3[] pads=new Vector3[5];
   // Rotate about the palm anchor, never the wrist pivot alone. A single
@@ -147,8 +147,8 @@ public sealed partial class Rig {
     if(!drivers.ContainsKey(key+"Digit"+k+j))return;
    for(int i=1;i<=5;i++){
     var b=drivers[key+"Digit"+i+"2"];var c=drivers[key+"Digit"+i+"3"];
-    c.pad=Quaternion.Inverse(refs[c.src.name].Item2.rotation)*(c.bind-b.bind)*.68f;
-    c.padLocal=Quaternion.Inverse(c.dst.rotation)*(c.dst.position-b.dst.position)*.68f;
+    c.pad=Quaternion.Inverse(refs[c.src.name].Item2.rotation)*(c.bind-b.bind)*HandProfile.PadExtension;
+    c.padLocal=Quaternion.Inverse(c.dst.rotation)*(c.dst.position-b.dst.position)*HandProfile.PadExtension;
    }
   }
   for(int h=0;h<2;h++)arms[h].contact=new Grip(h,arms[h].c,drivers,data.sides[h]);

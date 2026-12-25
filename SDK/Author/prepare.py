@@ -1,5 +1,5 @@
 """PMX -> CharacterBridge. Run inside Blender with factory startup, no add-ons."""
-import sys, json, shutil, struct, re, hashlib, unicodedata
+import sys, json, shutil, struct, re, hashlib
 from pathlib import Path
 import numpy as np
 from mathutils import Vector
@@ -21,41 +21,16 @@ require(not any(p.stem!=role for p in (W/'Profiles').glob('*.json')),'每份 SDK
 import pmx as m
 import performance as perf
 import materials as surfaces
-def norm(x):return unicodedata.normalize('NFKC',x).strip().lower()
-bones={}
-for i,b in enumerate(m.B):bones.setdefault(norm(b[0]),i)
-def pick(*names):return next((bones[norm(s)] for s in names if norm(s) in bones),None)
+import semantics
 profile=read(A/'binding.json')
 axes=read(A/'axes.json')
-parent={};names={}
-def add(name,p,*aliases):
- parent[name]=p
- names[name]=pick(name,*aliases)
-add('pelvis','root','下半身','腰','Hips')
-add('spine_01','pelvis','上半身','Spine')
-add('spine_03','spine_01','上半身1','Chest')
-add('spine_05','spine_03','上半身2','UpperChest')
-add('neck_01','spine_05','首','Neck')
-add('head','neck_01','頭')
-for side,lr in [('l','左'),('r','右')]:
- for keys,jp,p in [(['clavicle','upperarm','lowerarm','hand'],['肩','腕','ひじ','手首'],'spine_05'),(['thigh','calf','foot','ball'],['足','ひざ','足首','つま先'],'pelvis')]:
-  for k,j in zip(keys,jp):
-   a=k+'_'+side
-   extra={'ball':['足先EX','つま先EX'],'calf':['ひざD','膝D','膝'],'thigh':['足D'],'foot':['足首D'],'lowerarm':['肘']}.get(k,[])
-   add(a,p,*[lr+t for t in extra+[j]])
-   p=a
- for finger,jp in [('thumb','親'),('index','人'),('middle','中'),('ring','薬'),('pinky','小')]:
-  p='hand_'+side
-  for k in range(1,4):
-   a=f'{finger}_0{k}_{side}'
-   n=k-1 if finger=='thumb' and pick(lr+'親指0')!=None else k
-   add(a,p,lr+jp+'指'+str(n),lr+jp+'差指'+str(n))
-   p=a
+parent,names,eyes,conflicts=semantics.skeleton(m.B,perf.standard,m.boneInfo)
+suggestions=semantics.expressions(m.morphs,conflicts)
 cfg=W/'Mapping.json'
 if not cfg.exists():
  save(cfg,dict(id=role,label=role,namespace="local.characterbridge",scale=0.08,rootLift=None,armReach=0,privateShaders=True,performance=True,bones=names,
   materials=[dict(index=i,name=r[0],texture=r[1],part='auto',face=False,surface='Auto',opacity=None,cutoff=.35,side='Auto',textureAlpha=True) for i,r in enumerate(m.materials)],
-  morphs={'L_blink_pose':'まばたき','R_blink_pose':'まばたき','jaw_open_pose':'あ','smile':'笑い'}))
+  morphs=suggestions))
 conf=read(cfg)
 rich=conf.get('performance',False)
 planfile=W/'PerformancePlan.json'
@@ -64,14 +39,21 @@ if rich:
  if planfile.exists():
   require(read(planfile).get('source')==hashlib.sha256(src.read_bytes()).hexdigest(),'配方来源不符，已保留原清单。请为新模型创建独立工程。')
  digest=perf.archive(m,W)
- if not planfile.exists():perf.write(planfile,perf.defaults(m,digest))
+ if not planfile.exists():
+  initial=perf.defaults(m,digest)
+  initial['eyes']=eyes
+  perf.write(planfile,initial)
  plan=read(planfile)
  perf.validate(m,plan)
 require(conf['id']==role,'Mapping.json 中的角色编号与本次命令不一致')
 report=surfaces.inspect(m,conf,src.parent,'--scan' in args)
-save(W/'Inspection.json',dict(surfaces=report,bones=[dict(index=i,name=b[0],parent=b[2]) for i,b in enumerate(m.B)],materials=m.materials,vertexMorphs=[k for k,v in m.shapes.items() if v[0]==1]))
+errors=semantics.inspect(conf,m.B,m.morphs,len(m.V))
+audit=dict(bones=names,eyes=eyes,activeEyes=plan['eyes'] if rich else [],morphs=suggestions,ambiguous=conflicts,
+           unavailable=[k for k in suggestions if not conf['morphs'].get(k)],errors=errors)
+save(W/'Inspection.json',dict(semantics=audit,surfaces=report,bones=[dict(index=i,name=b[0],parent=b[2]) for i,b in enumerate(m.B)],materials=m.materials,vertexMorphs=[k for k,v in m.shapes.items() if v[0]==1]))
 if '--scan' in args:
  print('KIT SCAN',role,'未映射的骨骼',[k for k,v in conf['bones'].items() if v==None]);sys.exit(0)
+require(not errors,'请核对 Mapping.json 和 Inspection.json 的映射 '+str(errors))
 names=conf['bones']
 require(set(names)==set(parent),'请保留全部 52 个标准关节键名')
 scale=float(conf['scale']);require(0.001<scale<2,'模型缩放 scale 必须大于 0.001 且小于 2')
@@ -162,11 +144,12 @@ faces={}
 for k,shape in conf['morphs'].items():
  if not shape:continue
  if shape not in m.shapes or m.shapes[shape][0]!=1:
-  print('KIT 跳过非顶点形变',k,shape);continue
+  raise ValueError('无效的顶点形变 '+k+' / '+shape)
  delta=np.zeros_like(V)
  for i,x,y,z in m.shapes[shape][1]:delta[i]=np.array([x,y,z])*factor
  if k in ('L_blink_pose','R_blink_pose') and conf['morphs'].get('L_blink_pose')==conf['morphs'].get('R_blink_pose'):
   delta[V[:,0]>=0 if k.startswith('L') else V[:,0]<0]=0
+ require(np.any(delta[used]),'表情在保留网格中没有位移 '+k+' / '+shape)
  faces[k]=delta
 sparse={}
 displayWeights=G;secondary=[]

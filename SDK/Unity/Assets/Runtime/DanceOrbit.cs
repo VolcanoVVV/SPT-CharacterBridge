@@ -5,7 +5,7 @@ using UnityEngine;
 namespace CharacterBridge {
 // EFT can collect visibility before LateUpdate, when the FPS camera has been
 // restored. Retain only the last rendered frustum for that intervening tick.
-// Never read or overwrite the FPS camera's native culling matrix.
+// Derive planes from the rendered pose, independent of a stale FPS override.
 public sealed class OrbitFrustum {
  readonly Plane[] planes=new Plane[6];
  int stamp;
@@ -27,6 +27,29 @@ public sealed class OrbitFrustum {
    planes[i]=new Plane(n/length,v.w/length);
   }
   Position=camera.transform.position;stamp=frame;owner=camera;
+ }
+}
+
+// The controller's eye can be a separate transform. Borrow only that leaf,
+// never a camera ancestor, and yield to a new parent or animation owner.
+internal sealed class OrbitEye {
+ Transform target,parent;
+ Vector3 prior,applied;
+ Quaternion priorRotation,appliedRotation;
+ internal bool Apply(Transform eye,Camera camera){
+  Restore();
+  if(!eye||!camera||camera.transform.IsChildOf(eye))return false;
+  target=eye;parent=eye.parent;
+  prior=eye.localPosition;priorRotation=eye.localRotation;
+  eye.SetPositionAndRotation(camera.transform.position,camera.transform.rotation);
+  applied=eye.localPosition;appliedRotation=eye.localRotation;
+  return true;
+ }
+ internal void Restore(){
+  var eye=target;target=null;
+  if(!eye||eye.parent!=parent)return;
+  if(eye.localPosition==applied)eye.localPosition=prior;
+  if(eye.localRotation==appliedRotation)eye.localRotation=priorRotation;
  }
 }
 
@@ -57,6 +80,26 @@ public sealed class DanceOrbit {
  Transform parent;
  Vector3 appliedPosition;
  Quaternion appliedRotation;
+ Vector3 worldPosition;
+ Quaternion worldRotation;
+ Matrix4x4 priorMatrix;
+ bool priorOcclusion,customMatrix,visibilityOwned;
+ internal Vector3 NativePosition {get;private set;}
+ void BeginVisibility(Camera camera){
+  NativePosition=camera.transform.position;
+  priorOcclusion=camera.useOcclusionCulling;
+  priorMatrix=camera.cullingMatrix;
+  camera.ResetCullingMatrix();
+  customMatrix=!camera.cullingMatrix.Equals(priorMatrix);
+  visibilityOwned=true;
+ }
+ // Let Unity derive the frustum from the orbit, including any later FOV
+ // adjustments. The baked first-person occlusion cells are not authoritative
+ // for a reverse shot from the other side of the player.
+ static void RefreshVisibility(Camera camera){
+  camera.useOcclusionCulling=false;
+  camera.ResetCullingMatrix();
+ }
  internal bool Stage(Camera cam,Vector3 pivot,int mask,float dt,float weight,float stature){
   if(!cam)return false;
   if(staged&&saved==cam){
@@ -68,12 +111,17 @@ public sealed class DanceOrbit {
    bool turned=tr.localRotation!=appliedRotation;
    if(moved)position=tr.localPosition;
    if(turned)rotation=tr.localRotation;
-   if(moved||turned)tr.SetLocalPositionAndRotation(appliedPosition,appliedRotation);
+   if(tr.position!=worldPosition||tr.rotation!=worldRotation){
+    tr.SetPositionAndRotation(worldPosition,worldRotation);
+    appliedPosition=tr.localPosition;appliedRotation=tr.localRotation;
+   }
+   RefreshVisibility(cam);
    return true;
   }
   Render(cam,pivot,mask,dt,weight,stature);
   parent=cam.transform.parent;
   appliedPosition=cam.transform.localPosition;appliedRotation=cam.transform.localRotation;
+  worldPosition=cam.transform.position;worldRotation=cam.transform.rotation;
   staged=true;
   return true;
  }
@@ -118,6 +166,7 @@ public sealed class DanceOrbit {
    aim=Mathf.Max(.04f,hit.distance-.06f);
   distance=distance<=0||aim<distance?aim:Mathf.MoveTowards(distance,aim,Mathf.Max(0,dt)*5);
   var tr=camera.transform;position=tr.localPosition;rotation=tr.localRotation;saved=camera;
+  BeginVisibility(camera);
   // Keep the same side of the arc when the user looks across 180 degrees
   // during the transition. A shortest-path slerp would flip sides mid-frame.
   if(weight>=1)yawSpan=null;
@@ -126,12 +175,24 @@ public sealed class DanceOrbit {
    yawSpan=yawSpan.HasValue?yawSpan.Value+Mathf.DeltaAngle(yawSpan.Value,offset):offset;
   }
   Blend(camera,pivot,tr.position,tr.rotation,pivot+back*distance,rot,weight,mask,yawSpan);
+  RefreshVisibility(camera);
  }
  public void After(Camera cam){if(!staged&&cam==saved)Restore();}
  public void Restore(){
   var cam=saved;saved=null;
   var originalParent=parent;parent=null;
   bool owned=staged;staged=false;
+  if(visibilityOwned){
+   visibilityOwned=false;
+   if(cam){
+    if(!cam.useOcclusionCulling)cam.useOcclusionCulling=priorOcclusion;
+    // Respect a new explicit matrix supplied after our last render.
+    var current=cam.cullingMatrix;
+    cam.ResetCullingMatrix();
+    if(!current.Equals(cam.cullingMatrix))cam.cullingMatrix=current;
+    else if(customMatrix)cam.cullingMatrix=priorMatrix;
+   }
+  }
   if(!cam)return;
   var tr=cam.transform;
   if(owned&&tr.parent!=originalParent)return;
