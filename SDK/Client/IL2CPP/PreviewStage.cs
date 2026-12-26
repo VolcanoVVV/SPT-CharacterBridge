@@ -36,6 +36,8 @@ internal sealed class PreviewStage : IDisposable {
     sealed class Actor : IDisposable {
 #if CB_IL2CPP
         internal PlayerSpeech speech;
+        internal Vector3 earlyWrist;
+        internal bool sampledWrist;
 #endif
         internal IEquipment equipment;
         internal Camera fittedCamera;
@@ -326,6 +328,9 @@ internal sealed class PreviewStage : IDisposable {
     void TickPose(Rig rig) {
         var actor = actors[rig];
         if (actor.waitForWorldCamera) {
+#if CB_IL2CPP
+            actor.sampledWrist = Diagnostics.FrameTrace.Current != null && rig.TryWristSample(out actor.earlyWrist);
+#endif
             actor.pending = pendingPose = true;
             return;
         }
@@ -333,12 +338,22 @@ internal sealed class PreviewStage : IDisposable {
         Pose(rig);
     }
     void Pose(Rig rig) {
+#if CB_IL2CPP
+        var trace = World ? Diagnostics.FrameTrace.Current : null;
+        long poseStart = trace != null ? Diagnostics.FrameTrace.Start() : 0;
+#endif
         var actor = actors[rig];
         actor.BeforePose();
         if (World) {
             UpdateBody?.Invoke(rig);
             rig.SyncVisibility();
             bool firstPerson = LocalFirstPerson?.Invoke(rig.Drivers[0]) == true;
+#if CB_IL2CPP
+            if (trace != null) {
+                trace.Work.Hands |= firstPerson;
+                trace.Work.Body |= !firstPerson;
+            }
+#endif
             var lower = rig.UpdateLower(firstPerson);
             if (lower) ChangedMesh(lower);
             if (actor.firstPersonRoute != firstPerson) {
@@ -352,26 +367,46 @@ internal sealed class PreviewStage : IDisposable {
                 rig.ClearContacts();
                 if (actor.posed) actor.equipment?.Pose(0);
                 actor.posed = false;
+#if CB_IL2CPP
+                if (trace != null) trace.Work.Pose += Diagnostics.FrameTrace.Since(poseStart);
+#endif
                 return;
             }
         }
         actor.motion.PrepareDetail(delta);
+#if CB_IL2CPP
+        long fitStart = trace != null ? Diagnostics.FrameTrace.Start() : 0;
+#endif
         if (actor.equipment == null) rig.UpdatePose();
         else actor.equipment.Pose(delta);
+#if CB_IL2CPP
+        if (trace != null) trace.Work.Fit += Diagnostics.FrameTrace.Since(fitStart);
+#endif
         actor.motion.TerrainMask = TerrainMask;
         actor.motion.Tick(delta, actor.optics, actor.gaze);
 #if CB_IL2CPP
+        long speechStart = trace != null ? Diagnostics.FrameTrace.Start() : 0;
         if (actor.motion.Far) actor.speech?.Stop();
         else actor.speech?.Step(PlayerOwner?.Invoke(rig.Drivers[0]), delta);
+        if (trace != null) trace.Work.Speech += Diagnostics.FrameTrace.Since(speechStart);
 #endif
         if (World && Weather != null && !actor.weatherFailed) {
+#if CB_IL2CPP
+            long weatherStart = trace != null ? Diagnostics.FrameTrace.Start() : 0;
+#endif
             try { EnvironmentStep(rig, actor); }
             catch (Exception error) {
                 actor.weatherFailed = true;
                 log?.Invoke("Actor weather disabled: " + error);
             }
+#if CB_IL2CPP
+            if (trace != null) trace.Work.Weather += Diagnostics.FrameTrace.Since(weatherStart);
+#endif
         }
         actor.posed = true;
+#if CB_IL2CPP
+        if (trace != null) trace.Work.Pose += Diagnostics.FrameTrace.Since(poseStart);
+#endif
     }
 
     void EnvironmentStep(Rig rig, Actor actor) {
@@ -523,6 +558,14 @@ internal sealed class PreviewStage : IDisposable {
             actor.pending = pendingPose = true;
             return;
         }
+#if CB_IL2CPP
+        if (actor.waitForWorldCamera && actor.sampledWrist && Diagnostics.FrameTrace.Current is { } trace &&
+            rig.TryWristSample(out var finalWrist)) {
+            trace.Work.WristSamples++;
+            trace.Work.WristDelta = Math.Max(trace.Work.WristDelta, Vector3.Distance(actor.earlyWrist, finalWrist) * 1000);
+        }
+        actor.sampledWrist = false;
+#endif
         actor.waitForWorldCamera = actor.pending = false;
         Pose(rig);
     }
@@ -556,7 +599,16 @@ internal sealed class PreviewStage : IDisposable {
     void UpdateHands(Camera camera) {
         if (Hands == 0) return;
         int count = hands.Count;
+#if CB_IL2CPP
+        long start = Diagnostics.FrameTrace.Start();
+#endif
         hands.Update(ArmStrength, Contacts, camera);
+#if CB_IL2CPP
+        if (World && Diagnostics.FrameTrace.Current is { } trace) {
+            trace.Work.Hands |= hands.Count > 0;
+            trace.Work.HandsTime += Diagnostics.FrameTrace.Since(start);
+        }
+#endif
         if (count != hands.Count) dirty = true;
     }
 
@@ -593,7 +645,14 @@ internal sealed class PreviewStage : IDisposable {
         }
         UpdateHands(camera);
         // Only the view drawing this display can supply its next lens.
+#if CB_IL2CPP
+        long gazeStart = Diagnostics.FrameTrace.Start();
+#endif
         ObserveGaze(camera);
+#if CB_IL2CPP
+        if (World && Diagnostics.FrameTrace.Current is { } trace)
+            trace.Work.Gaze += Diagnostics.FrameTrace.Since(gazeStart);
+#endif
         GuardAssembly(camera);
         TrackVisible();
         return true;
@@ -633,7 +692,19 @@ internal sealed class PreviewStage : IDisposable {
 #endif
 
     internal bool Draw(Camera camera, Portrait.Batch batch, Portrait.Vision mode = Portrait.Vision.Visible) {
-        bool accepted = World ? Effect.PreparePlayer(camera, batch, mode)
+        SkinnedMeshRenderer dancer = null;
+#if CB_IL2CPP
+        if (World && Workshop?.stage?.Observing == true && PrimaryView?.Invoke(camera) == true) {
+            foreach (var pair in actors) {
+                var actor = pair.Value.motion.Layer?.actor;
+                if (actor && actor.IsYourPlayer && Workshop.stage.Showing(actor)) {
+                    dancer = pair.Key.Skin;
+                    break;
+                }
+            }
+        }
+#endif
+        bool accepted = World ? Effect.PreparePlayer(camera, batch, mode, dancer)
                               : Effect.PrepareOverview(camera, batch);
         if (!accepted) {
             if (Trace != null && rejected.Count < 16 && !rejected.Contains(camera)) {
@@ -701,7 +772,7 @@ internal sealed class PreviewStage : IDisposable {
         if (finished.Contains(camera) || !cameras.Contains(camera)) return;
         if (!Effect.ReadWork(camera, out var bytes, out var pixels) || pixels <= 0) return;
         finished.Add(camera);
-        log?.Invoke($"Portrait post-render {profile.id} camera={camera.name} pixels={pixels} bufferBytes={bytes}");
+        log?.Invoke($"Portrait post-render {profile.id} camera={camera.name} pixels={pixels} bufferBytes={bytes} resolve={Effect.ResolveFor(camera)}");
         if (!World && Trace != null && (AcquireSample == null || AcquireSample())) Inspect(camera);
     }
 

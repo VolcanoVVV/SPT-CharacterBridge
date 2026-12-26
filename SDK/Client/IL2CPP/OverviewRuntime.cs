@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using CharacterBridge.Diagnostics;
 using SPTushonka.Reflection.Patching;
 using Il2CppInterop.Runtime;
 using UnityEngine;
@@ -102,7 +103,7 @@ internal sealed partial class OverviewRuntime : IDisposable
     private void Start()
     {
         if (!PortraitPlatform.Scissor)
-            log("Portrait scissor unavailable in this player. Using full-target composite, sharing unchanged.");
+            log("Portrait native scissor unavailable. Eligible D3D11 views can use shader clipping.");
         PerfectCullingVisibility.Install(log);
         occlusionMask = LayerMask.GetMask("HighPolyCollider","LowPolyCollider","Terrain","Default");
         terrainMask = LayerMask.GetMask("HighPolyCollider", "Terrain", "LowPolyCollider", "Default", "StaticObject");
@@ -420,7 +421,11 @@ internal sealed partial class OverviewRuntime : IDisposable
             inspection.Stage(camera);
             var workshop = rendering.Workshop;
             long started = workshop?.ObserveFrames == true ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+            var comparison = workshop?.Comparison;
             batch.LocalComposite = workshop?.UseLocal ?? rendering.Local;
+            batch.Transient = (comparison?.UsePool(rendering.Transient) ?? rendering.Transient) && (worldCamera || !diagnostic);
+            batch.Partition = comparison?.UsePartition(rendering.Partition) ?? rendering.Partition;
+            batch.ShadowOverride = comparison?.ShadowOverride;
             bool shared = !rendering.SharingFailed && (workshop?.UsePortrait2 ?? rendering.Shared);
             pass.Run(roles, camera, shared ? batch : null, fallback);
             // A verified host can appear before its asynchronous bundle has
@@ -792,16 +797,27 @@ internal sealed partial class OverviewRuntime : IDisposable
             }
             var other = owner.worldCamera ? stage : world;
             if (other != null && other.Effect.HasCapture(camera)) other.Effect.Detach(camera);
-            return Current?.Collect(camera) == true;
+            long start = FrameTrace.Start();
+            bool accepted = Current?.Collect(camera) == true;
+            if (FrameTrace.Current is { } trace) trace.Work.Collect += FrameTrace.Since(start);
+            return accepted;
         }
 
         public bool Draw(Camera camera, Portrait.Batch group)
         {
+            long start = FrameTrace.Start();
             if (Current.World) Current.PerformanceLighting(owner.performanceLighting);
-            return Current.Draw(camera, group, owner.vision);
+            bool result = Current.Draw(camera, group, owner.vision);
+            if (FrameTrace.Current is { } trace) trace.Work.Draw += FrameTrace.Since(start);
+            return result;
         }
         public void Detach(Camera camera) => Current.Effect.Detach(camera);
-        public void Finish(Camera camera) => Current.Finish(camera);
+        public void Finish(Camera camera)
+        {
+            long start = FrameTrace.Start();
+            Current.Finish(camera);
+            if (FrameTrace.Current is { } trace) trace.Work.Finish += FrameTrace.Since(start);
+        }
 
         internal void After(Camera camera)
         {
@@ -856,7 +872,9 @@ internal sealed partial class OverviewRuntime : IDisposable
                 if (world != null)
                 {
                     world.Probe = owner.environment.Water;
+                    long start = FrameTrace.Start();
                     world.Tick(Time.deltaTime);
+                    if (FrameTrace.Current is { } trace) trace.Work.World += FrameTrace.Since(start);
                 }
                 if (world != null && (reportedActors != world.Actors || reportedHosts != world.Hosts || reportedHands != world.Hands))
                 {

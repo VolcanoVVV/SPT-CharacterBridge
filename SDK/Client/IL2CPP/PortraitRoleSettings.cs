@@ -99,6 +99,7 @@ internal sealed class PortraitRoleSettings
     {
         motion.Cull = config.Cull;
         motion.DistanceLod = config.Style.lod;
+        motion.AdaptiveContacts = config.AdaptiveContacts;
         motion.Quality = config.Contacts;
         if (motion.Secondary is { } secondary)
         {

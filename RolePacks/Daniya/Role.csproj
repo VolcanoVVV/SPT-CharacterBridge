@@ -7,5 +7,7 @@
   <ItemGroup>
     <Reference Include="$(Interop)/CoreServices.dll" Private="false" />
     <EmbeddedResource Include="Physics.json" LogicalName="Physics.json" />
+    <!-- Compile the value-only helpers locally. The editor fixture already includes them. -->
+    <Compile Include="../../SDK/Unity/Assets/Runtime/MotionMath.cs" Link="MotionMath.cs" />
   </ItemGroup>
 </Project>

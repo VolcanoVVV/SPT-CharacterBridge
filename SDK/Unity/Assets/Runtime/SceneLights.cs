@@ -46,9 +46,10 @@ public sealed partial class Portrait {
  }
  static void DrawResponse(CommandBuffer cmd,Surface draw,int pass){
   if(!receiver)return;
+  var regionState=default(VectorBinding);
   for(int i=0;i<draw.paint.Length;i++){
    if(draw.glass!=null&&draw.glass[i])continue;
-   cmd.SetGlobalVector(Receiver,draw.regions[i]);
+   regionState.Write(cmd,Receiver,draw.regions[i]);
    if(pass==1){
     cmd.SetGlobalTexture(ThermalAtlas,draw.pens[i].atlas);
     cmd.SetGlobalVector(ThermalST,draw.pens[i].st);

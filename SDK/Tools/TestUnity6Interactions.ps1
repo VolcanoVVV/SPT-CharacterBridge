@@ -37,6 +37,8 @@ $inputs = @{
     'Tests/InteractionTests.cs'='Unity/Assets/InteractionTests.cs'
     'Tests/LiveOverviewTests.cs'='Unity/Assets/LiveOverviewTests.cs'
     'Tests/PreviewStageTests.cs'='Unity/Assets/PreviewStageTests.cs'
+    'Tests/RenderBudgetTests.cs'='Unity/Assets/RenderBudgetTests.cs'
+    'Tests/MotionStudy.cs'='Unity/Assets/MotionStudy.cs'
     'Tests/OverviewMotionTests.cs'='Unity/Assets/OverviewMotionTests.cs'
     'Tests/NativeRig/BodyExercise.cs'='Unity/Assets/BodyExercise.cs'
     'Tests/NativeRig/LiveOverview.cs'='Unity/Assets/LiveOverview.cs'
@@ -153,6 +155,12 @@ try {
     [IO.File]::Copy($shared,"$plugins/characterbridge-render.bundle",$false)
     $ink = @('GENERAL INK PASS') + @(foreach ($id in $ids) { "CB EYES VERIFIED $id" })
     Invoke-CbUnity6 @run -Step Ink -Method 'GeneralInkTests.Run' -Expected $ink
+    if ($ids -contains 'Daniya' -and $ids -contains 'Perlica') {
+        Invoke-CbUnity6 @run -Step Budget -Method 'RenderBudgetTests.Run' -Expected @(
+            'DUAL CAPTURE PASS 1920x1080','DUAL CAPTURE PASS 3840x2160','DUAL CAPTURE PASS 5420x2464',
+            'DUAL CAPTURE PASS 1280x720','OVERLAP RESTORE PASS 1280',
+            'SHADOW PASS','RENDER BUDGET PASS')
+    }
     $lines = Get-Content -LiteralPath "$trial/Ink.log"
     foreach ($id in $ids) {
         $priority = @($lines -clike "CB PRIORITY $id|*")
@@ -161,7 +169,7 @@ try {
     }
     foreach ($mode in 'Run','Rifles','Props','Wrists') {
         $markers = @('INTERACTION complete')
-        if ($mode -eq 'Rifles') { $markers += 'ANIMATOR STATE PASS reads=1000 bytes=0' }
+        if ($mode -eq 'Rifles') { $markers += 'ANIMATOR STATE PASS reads=1000 bytes=0','MOTION MATH PASS samples=12288','PMX MATERIAL MATH PASS samples=8192','HAND MATH PASS samples=4096' }
         if ($mode -eq 'Run') { $markers += 'WORKSHOP GEAR PASS', 'WORKSHOP LENS PASS' }
         if ($mode -eq 'Run' -and $WithRoles) {
             foreach ($id in $ids) { $markers += "WORKSHOP EXTENSION PASS $id" }
@@ -189,7 +197,7 @@ try {
                     "PREVIEW SURFACES PASS $id"
                     "PORTRAIT RECOVERY PASS $id differences=0"
                     "SIZE PASS native/view/restore/ownership"
-                    if ($id -in 'Daniya','Perlica') { "HAND VOLUME $id " }
+                    if ($id -in 'Daniya','Perlica') { "HAND VOLUME $id "; "HAND SAMPLE PASS $id" }
                     "PREVIEW LATE POSE PASS $id"
                     "PREVIEW HANDOFF PASS $id"
                     "WORLD REBIND PASS $id"
@@ -209,10 +217,24 @@ try {
                     "WORKSHOP FIT PASS $id"
                     "WORKSHOP FIRST CAMERA PASS $id"
                     "PORTRAIT SCISSOR PASS $id"
+                    "LOCAL RESOLVE PASS $id coverage=3840/12288"
+                    foreach ($size in '3840x2160','5420x2464') {
+                        "PORTRAIT RESOLVE PASS $id $size"
+                        if ($id -in 'Daniya','Perlica') { "PORTRAIT POOL PASS $id $size" }
+                        "CB VECTOR PASS $id $size"
+                    }
                     "DETAIL PASS $id "
                     if ($WithDance) { "PLAYBACK PASS $id " }
                     if ($TravelDirectory) { "TRAVEL PASS $id " }
                     "WORKSHOP MOTION PASS $id"
+                    if ($id -in 'Daniya','Perlica') {
+                        foreach ($rate in 30,60,120) {
+                            "MOTION COST $id hz=$rate "
+                            "MOTION TRIAL $id hz=$rate "
+                            "MOTION ADAPT $id hz=$rate "
+                            "SPRING TRACE $id hz=$rate "
+                        }
+                    }
                     "PORTRAIT EYES PASS $id"
                     "EYE SIGNALS PASS $id"
                     "PORTRAIT GAZE PASS $id"

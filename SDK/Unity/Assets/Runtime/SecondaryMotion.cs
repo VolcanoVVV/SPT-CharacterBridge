@@ -2,8 +2,30 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using M=CharacterBridge.MotionMath;
 
 namespace CharacterBridge {
+ // Reused by the benchmark and SDK. No clock reads during ordinary playback.
+ internal sealed class MotionProfile {
+  long mark;
+  public double Setup,Chains,Fit,Panels,Contacts,Arms,Write;
+  public double Before,After,Upper,Hem;
+  public long FitCycles;
+  internal Func<long> ReadCycles {get;set;}
+  public int Nodes,Candidates,Pushes,Sweeps,Pairs,Passes;
+  public void Begin(int nodes){
+   Nodes=nodes;Setup=Chains=Fit=Panels=Contacts=Arms=Write=0;
+   Before=After=Upper=Hem=0;FitCycles=0;
+   Candidates=Pushes=Sweeps=Pairs=Passes=0;
+   mark=Now();
+  }
+  public static long Now()=>System.Diagnostics.Stopwatch.GetTimestamp();
+  public static double Ms(long ticks)=>ticks*1000d/System.Diagnostics.Stopwatch.Frequency;
+  public double Lap(){
+   long next=Now();double cost=Ms(next-mark);mark=next;
+   return cost;
+  }
+ }
 [Serializable] public class MotionNode { public string bone,group;public float[] tip;public string guide;public float follow; }
 
 // One instance per displayed outfit. Input is the final animated body, never the game skeleton.
@@ -15,7 +37,35 @@ public sealed class SecondaryMotion {
   public PmxPerformance.Ball data;
  }
  readonly BoundBall[] balls=Array.Empty<BoundBall>();
+ // Shared only inside this rig. Recompute once per tuning per step, after
+ // extensions supply the actual dt, frequency and damping for this frame.
+ sealed class Coefficients {
+  public float omega,drag,k,d,decay,c,s;
+  public void Update(float dt,float frequencyScale,float dampingScale){
+   k=omega*frequencyScale;
+   d=k*(dampingScale==1?drag:Mathf.Clamp(drag*dampingScale,.01f,.999f));
+   float w=Mathf.Sqrt(k*k-d*d);
+   decay=Mathf.Exp(-d*dt);c=Mathf.Cos(w*dt);s=Mathf.Sin(w*dt)/w;
+  }
+ }
+ readonly Coefficients[] tunings;
+ // Resolve each parent at first use *after* its ancestors have moved.
+ // A full pre-step snapshot would give children last frame's rotations.
+ sealed class RotationSample {
+  public Transform bone;
+  Quaternion value;
+  long stamp=-1;
+  public Quaternion Read(long step){
+   if(stamp!=step){value=bone.rotation;stamp=step;}
+   return value;
+  }
+ }
+ long generation;
  sealed class JointState {
+  public RotationSample parent,reference;
+  public BoundBall[] tests=Array.Empty<BoundBall>();
+  public bool scalpChild;
+  public float limitCos;
   public string name;
   public PmxPerformance.Spring pmx;
   public Transform bone,guide,frame;
@@ -35,6 +85,8 @@ public sealed class SecondaryMotion {
   public float gearWeight;
   public Vector3 tip,offset,velocity,lastAnchor;
   public float omega,drag,limit,inertia,ear;
+  public float length;
+  public Coefficients coefficients;
   public void Tune(float frequency,float damping,float degrees,float coupling){
    omega=frequency*2*Mathf.PI;drag=damping;limit=degrees*Mathf.Deg2Rad;inertia=coupling;
   }
@@ -42,13 +94,9 @@ public sealed class SecondaryMotion {
  struct Capsule {
   public Vector3 a,b;
   public float radius;
-  public void Push(ref Vector3 p){
-   var dir=b-a;
-   var line=a+dir*Mathf.Clamp01(Vector3.Dot(p-a,dir)/Mathf.Max(.00001f,dir.sqrMagnitude));
-   var d=p-line;float q=d.sqrMagnitude;
-   if(q<radius*radius && q>1e-9f)p=line+d*(radius/Mathf.Sqrt(q));
-  }
+  public void Push(ref Vector3 p)=>MotionMath.Push(ref p,a,b,radius);
  }
+ internal bool ReducePasses;
  public bool FitClothing {get;set;}=true;
  public MotionContacts.Quality CollisionQuality {get;set;}=MotionContacts.Quality.High;
  public RoleMotion Extension=>rig.motion;
@@ -197,6 +245,32 @@ public sealed class SecondaryMotion {
     j.cone=settings.cone;j.gravity=settings.gravity;
    }
   }
+  // Group only after both the authored PMX settings and role overrides.
+  var sampled=new Dictionary<Transform,RotationSample>();
+  RotationSample Sample(Transform t){
+   if(!sampled.TryGetValue(t,out var slot))sampled.Add(t,slot=new RotationSample{bone=t});
+   return slot;
+  }
+  var tuned=new Dictionary<(float,float),Coefficients>();
+  foreach(var j in joints){
+   j.parent=Sample(j.bone.parent);
+   if(j.group==Group.Ear)continue;
+   if(j.frame)j.reference=Sample(j.frame);
+   j.scalpChild=j.parent.bone==head;
+   j.limitCos=Mathf.Cos(j.limit);
+   if(j.pmx!=null&&balls.Length!=0){
+    var a=j.pmx;
+    j.tests=Array.FindAll(balls,ball=>ball.t!=j.bone&&
+     (a.mask&(1<<ball.data.group))==0&&(ball.data.mask&(1<<a.group))==0);
+   }
+   j.length=j.tip.magnitude;
+   var key=(j.omega,j.drag);
+   if(!tuned.TryGetValue(key,out j.coefficients)){
+    j.coefficients=new Coefficients{omega=j.omega,drag=j.drag};
+    tuned.Add(key,j.coefficients);
+   }
+  }
+  tunings=tuned.Values.ToArray();
   if(rig.motion?.Contacts==null&&performance?.panels?.Length>0)
    clothContacts=BindPanels(r,performance,map);
   body=new BodyResponse(p,r.Skin,map);
@@ -246,8 +320,11 @@ public sealed class SecondaryMotion {
   foreach(var j in joints)if(j.bone)j.Restore();
   if(rig.Skin)foreach(int eye in eyes)rig.Skin.SetBlendShapeWeight(eye,0);
  }
- public void Step(float dt,float hair,float cloth,float ornaments,bool blink,bool ears){
+ public void Step(float dt,float hair,float cloth,float ornaments,bool blink,bool ears)=>
+  Step(dt,hair,cloth,ornaments,blink,ears,null);
+ internal void Step(float dt,float hair,float cloth,float ornaments,bool blink,bool ears,MotionProfile trace){
   if(dead||dt<=0)return;
+  trace?.Begin(joints.Length);
   var center=hip.position;
   var travel=center-lastRoot;
   bool jump=reset||dt>.12f||(center-lastRoot).sqrMagnitude>.36f;
@@ -271,7 +348,9 @@ public sealed class SecondaryMotion {
   if(jump||hair<=0||HairDrag<=0)slip=Vector3.zero;
   else slip=Vector3.Lerp(slip,Vector3.ClampMagnitude(-travel/dt,8),1-Mathf.Exp(-14*dt));
   Contacts?.Begin(FitClothing?CollisionQuality:MotionContacts.Quality.Legacy,jump);
+  long beforeStart=trace==null?0:MotionProfile.Now();
   if(FitClothing)rig.motion?.BeforeSprings(dt,cloth,jump);
+  if(trace!=null)trace.Before=MotionProfile.Ms(MotionProfile.Now()-beforeStart);
   if(rig.P.outfit==null)Expressions(Mathf.Min(.05f,dt),blink,ears);
   var earAxis=head?head.rotation*headAxis:Vector3.forward;
   float scale=rig.VisualScale;
@@ -292,70 +371,73 @@ public sealed class SecondaryMotion {
    sphere.center=sphere.t.TransformPoint(sphere.local);
    sphere.relative=MotionSpace.Offset(hip,sphere.t)+sphere.t.TransformVector(sphere.local);
   }
+  if(!jump)foreach(var tuning in tunings)tuning.Update(dt,frequencyScale,dampingScale);
+  float hairCarry=Mathf.Lerp(.84f,.946f,HairDrag);
+  if(trace!=null)trace.Setup=trace.Lap();
+  ++generation;
   foreach(var j in joints){
    var t=j.bone;
+   var parent=j.parent.bone;
+   var rotation=j.parent.Read(generation);
    if(j.group==Group.Ear){
-    t.rotation=Quaternion.AngleAxis(Twitch*j.ear,earAxis)*t.parent.rotation*j.rest;continue;
+    t.rotation=M.Compose(M.Compose(Quaternion.AngleAxis(Twitch*j.ear,earAxis),rotation),j.rest);continue;
    }
    bool locks=j.hair;
    float strength=locks?hair:(j.group==Group.Strap||j.group==Group.Ribbon||j.group==Group.Metal)?ornaments:cloth;
    strength*=1-j.gearWeight*rig.GearDamping;
-   var bind=t.parent.rotation*j.rest;
+   var bind=M.Compose(rotation,j.rest);
    // Blend from the uncorrected local pivot each step, never the previous simulation.
-   if(j.guide){
-    t.position=Vector3.Lerp(t.parent.TransformPoint(j.local),j.guide.TransformPoint(j.guidePoint),j.follow);
-    bind=Quaternion.Slerp(bind,j.guide.rotation*j.guideRotation,j.follow);
+   if(j.follow>0){
+    t.position=Vector3.Lerp(parent.TransformPoint(j.local),j.guide.TransformPoint(j.guidePoint),j.follow);
+    bind=Quaternion.Slerp(bind,M.Compose(j.guide.rotation,j.guideRotation),j.follow);
    }
    // Store hair anchors relative to the hips. A solved parent's anchor
    // is already available on this frame (parent-first order).
    var origin=!locks?t.position:j.parentHair!=null?
-    j.parentHair.lastAnchor+t.parent.TransformVector(t.localPosition):
-    t.parent==head?scalp+head.TransformVector(t.localPosition):MotionSpace.Offset(hip,t);
-   var target=bind*j.tip;
-   var reference=j.frame?j.frame.rotation*j.relative:bind;
+    M.Add(j.parentHair.lastAnchor,parent.TransformVector(t.localPosition)):
+    j.scalpChild?M.Add(scalp,head.TransformVector(t.localPosition)):MotionSpace.Offset(hip,t);
+   var target=M.Rotate(bind,j.tip);
+   bool hasFrame=j.reference!=null;
+   var reference=hasFrame?M.Compose(j.reference.Read(generation),j.relative):bind;
    if(j.gravity>0){
     // Gravity is applied once in attachment space, not once per ancestor.
-    var axis=reference*j.tip;
-    var down=Vector3.Slerp(axis,Vector3.down*axis.magnitude,j.gravity);
-    var hanging=Quaternion.FromToRotation(axis,down)*reference;
+    var axis=M.Rotate(reference,j.tip);
+    var down=Vector3.Slerp(axis,M.Mul(Vector3.down,axis.magnitude),j.gravity);
+    var hanging=M.Compose(Quaternion.FromToRotation(axis,down),reference);
     bind=Quaternion.Slerp(bind,hanging,.48f);
-    target=bind*j.tip;
+    target=M.Rotate(bind,j.tip);
    }
    if(j.windDegrees!=0&&rig.motion!=null&&strength>0&&FitClothing&&!jump){
     var air=rig.motion.Airflow(j.windDelay);
-    var axis=Vector3.Cross(target.normalized,air);
-    bind=Quaternion.AngleAxis(j.windDegrees*axis.magnitude,axis)*bind;
-    target=bind*j.tip;
+    var axis=M.Cross(target.normalized,air);
+    bind=M.Compose(Quaternion.AngleAxis(j.windDegrees*axis.magnitude,axis),bind);
+    target=M.Rotate(bind,j.tip);
    }
-   var move=origin-j.lastAnchor;
-   if(locks)move+=travel;
+   var move=M.Sub(origin,j.lastAnchor);
+   if(locks)move=M.Add(move,travel);
    j.lastAnchor=origin;
-   if(jump||strength<=0||move.sqrMagnitude>.16f){
-    j.velocity=Vector3.zero;j.offset=target;t.rotation=bind;continue;
+   if(jump||strength<=0||M.Dot(move,move)>.16f){
+    j.velocity=default;j.offset=target;t.rotation=bind;continue;
    }
    // Solve a damped tip spring analytically, preserving length and limiting local bend.
-   float k=j.omega*frequencyScale;
-   float d=k*(dampingScale==1?j.drag:Mathf.Clamp(j.drag*dampingScale,.01f,.999f)),w=Mathf.Sqrt(k*k-d*d);
-   float decay=Mathf.Exp(-d*dt),c=Mathf.Cos(w*dt),s=Mathf.Sin(w*dt)/w;
+   var coeff=j.coefficients;
    // Most root translation follows the actor. Rapid turns still move the chain pivots.
    // Remove the root component only when airflow models it. Counting
    // both drives saturates short locks even at walking speed.
-   float carry=locks?Mathf.Lerp(.84f,.946f,HairDrag):.84f;
-   var drive=Vector3.ClampMagnitude(move-carry*travel,dt*.75f);
-   Vector3 drag=Vector3.zero;
+   float carry=locks?hairCarry:.84f;
+   var drive=MotionMath.Drive(move,travel,carry,dt);
+   Vector3 drag=default;
    if(locks&&HairDrag>0){
     float amount=j.group==Group.Fringe ? .004f : j.group==Group.Side ? .012f : .024f;
-    drag=Vector3.ProjectOnPlane(slip,target)*(amount*HairDrag*j.tip.magnitude*Mathf.Clamp01(j.inertia*2));
-    drag=Vector3.ClampMagnitude(drag,j.tip.magnitude*j.limit*.62f);
+    drag=M.Mul(Vector3.ProjectOnPlane(slip,target),amount*HairDrag*j.length*M.Unit(j.inertia*2));
+    drag=M.Limit(drag,j.length*j.limit*.62f);
    }
-   var err=j.offset-target-drag-drive*j.inertia;
-   var delta=decay*((c+d*s)*err+s*j.velocity);
-   j.velocity=decay*((c-d*s)*j.velocity-k*k*s*err);
-   var point=origin+target+drag+delta;
+   var delta=M.Spring(ref j.velocity,j.offset,target,drag,drive,j.inertia,coeff.decay,coeff.c,coeff.d,coeff.s,coeff.k);
+   var point=M.Add(M.Add(M.Add(origin,target),drag),delta);
 #if CB_CLIENT
    if(customSpring){
-    var tip=target+drag+delta;
-    var edit=new API.SpringTip(j.name,dt,j.tip.magnitude,target.x,target.y,target.z,
+    var tip=M.Add(M.Add(target,drag),delta);
+    var edit=new API.SpringTip(j.name,dt,j.length,target.x,target.y,target.z,
      tip.x,tip.y,tip.z,j.velocity.x,j.velocity.y,j.velocity.z);
     if(API.Foundation.SolveSpring(rig.ExtensionActor,ref edit)){
      point=origin+new Vector3(edit.X,edit.Y,edit.Z);
@@ -366,32 +448,45 @@ public sealed class SecondaryMotion {
    if(locks&&skull.radius>0)skull.Push(ref point);
    if(j.group==Group.Hair||j.group==Group.Side)chest.Push(ref point);
    if(j.group==Group.Tail||j.group==Group.Ribbon||j.group==Group.Skirt||j.group==Group.Strap||j.group==Group.Coat){legL.Push(ref point);legR.Push(ref point);}
-   if(j.pmx!=null&&CollisionQuality!=MotionContacts.Quality.Legacy)foreach(var ball in balls){
+   if(CollisionQuality!=MotionContacts.Quality.Legacy)foreach(var ball in j.tests){
     var a=j.pmx;var b=ball.data;
-    if((a.mask&(1<<b.group))!=0||(b.mask&(1<<a.group))!=0||ball.t==t)continue;
     var centerOfBall=locks?ball.relative:ball.center;
-    var diff=point-centerOfBall;float len=diff.sqrMagnitude,radius=(a.radius+b.radius)*scale;
-    if(len>1e-10f&&len<radius*radius)point=centerOfBall+diff*(radius/Mathf.Sqrt(len));
+    var diff=M.Sub(point,centerOfBall);float len=M.Dot(diff,diff),radius=(a.radius+b.radius)*scale;
+    if(len>1e-10f&&len<radius*radius)point=M.Add(centerOfBall,M.Mul(diff,radius/MathF.Sqrt(len)));
    }
-   var free=point-origin;
-   if(free.sqrMagnitude<1e-9f)free=target;
-   float limit=j.limit*Mathf.Max(1,strength);
-   var bend=locks?MotionSpace.Bend(target,free,limit):Vector3.RotateTowards(target,free,limit,0);
+   var free=M.Sub(point,origin);
+   if(M.Dot(free,free)<1e-9f)free=target;
+   float limit=j.limit*Math.Max(1f,strength);
+   float cos=locks&&strength>1?Mathf.Cos(limit):j.limitCos;
+   var bend=locks?MotionSpace.Bend(target,free,limit,cos):Vector3.RotateTowards(target,free,limit,0);
    j.offset=bend;
-   j.velocity=Vector3.ClampMagnitude(Vector3.ProjectOnPlane(j.velocity,bend),k*j.tip.magnitude*limit*1.7f);
+   // Keep Unity's projection. Last-bit differences here feed back into later frames.
+   j.velocity=M.Limit(Vector3.ProjectOnPlane(j.velocity,bend),coeff.k*j.length*limit*1.7f);
    var mix=Vector3.LerpUnclamped(target,bend,strength);
-   var actual=locks?(strength==1?bend:MotionSpace.Bend(target,mix,limit)):
+   var actual=locks?(strength==1?bend:MotionSpace.Bend(target,mix,limit,cos)):
     Vector3.RotateTowards(target,mix,limit,0);
-   var result=(locks?MotionSpace.Swing(target,actual):Quaternion.FromToRotation(target,actual))*bind;
-   if(j.frame)result=Quaternion.RotateTowards(reference,result,j.cone);
+   var result=M.Compose(locks?MotionSpace.Swing(target,actual):Quaternion.FromToRotation(target,actual),bind);
+   if(hasFrame)result=Quaternion.RotateTowards(reference,result,j.cone);
    t.rotation=result;
   }
+  if(trace!=null)trace.Chains=trace.Lap();
   if(FitClothing){
+   var cycles=trace?.ReadCycles;
+   long startCycles=cycles?.Invoke()??0;
    rig.motion?.AfterSprings(true);
+   if(trace!=null)trace.After=trace.Lap();
    rig.contact?.Solve(dt,jump,rig.contactDance);
-   rig.hem?.Fit();Contacts?.Solve(dt);
+   if(trace!=null)trace.Upper=trace.Lap();
+   rig.hem?.Fit();
+   if(trace!=null){
+    trace.Hem=trace.Lap();
+    trace.Fit=trace.After+trace.Upper+trace.Hem;
+    if(startCycles>0)trace.FitCycles=Math.Max(0,(cycles?.Invoke()??0)-startCycles);
+   }
+   Contacts?.Solve(dt,trace,ReducePasses);
   }
   rig.UpdateForearms();
+  if(trace!=null)trace.Arms=trace.Lap();
  }
 }
 }

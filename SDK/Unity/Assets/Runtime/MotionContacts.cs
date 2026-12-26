@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using M=CharacterBridge.MotionMath;
 
 namespace CharacterBridge {
 // One solver per display rig. All shape positions supplied by the local role
@@ -36,17 +37,18 @@ public sealed partial class MotionContacts {
   public Pin a,b;
   public float radius,inv;
   public Vector3 start,axis,oldStart,oldAxis,lo,hi,sweepLo,sweepHi;
-  public void Read(){
-   oldStart=start;oldAxis=axis;
-   start=a.Read();var end=b.Read();axis=end-start;inv=1/Mathf.Max(1e-10f,axis.sqrMagnitude);
-   var r=Vector3.one*radius;
-   lo=Vector3.Min(start,end)-r;hi=Vector3.Max(start,end)+r;
-   SetSweep();
+  public void Read(bool refresh=false){
+   if(!refresh){oldStart=start;oldAxis=axis;}
+   start=a.Read();var end=b.Read();axis=M.Sub(end,start);inv=1/Math.Max(1e-10f,M.Dot(axis,axis));
+   var end0=M.Add(oldStart,oldAxis);
+   Bounds(start.x,end.x,oldStart.x,end0.x,out lo.x,out hi.x,out sweepLo.x,out sweepHi.x);
+   Bounds(start.y,end.y,oldStart.y,end0.y,out lo.y,out hi.y,out sweepLo.y,out sweepHi.y);
+   Bounds(start.z,end.z,oldStart.z,end0.z,out lo.z,out hi.z,out sweepLo.z,out sweepHi.z);
   }
-  public void SetSweep(){
-   var r=Vector3.one*radius;
-   sweepLo=Vector3.Min(lo,Vector3.Min(oldStart,oldStart+oldAxis)-r);
-   sweepHi=Vector3.Max(hi,Vector3.Max(oldStart,oldStart+oldAxis)+r);
+  void Bounds(float a,float b,float prevA,float prevB,out float min,out float max,out float sweptMin,out float sweptMax){
+   min=Math.Min(a,b)-radius;max=Math.Max(a,b)+radius;
+   sweptMin=Math.Min(min,Math.Min(prevA,prevB)-radius);
+   sweptMax=Math.Max(max,Math.Max(prevA,prevB)+radius);
   }
  }
  public void Capsule(int mask,Transform a,Vector3 start,Transform b,Vector3 end,float radius,int tier=1){
@@ -59,6 +61,9 @@ public sealed partial class MotionContacts {
  sealed class Point {
   public Pin pin;
   public Vector3 input,p,previous,memory;
+  // Immutable for all constraint passes in a phase, including animated panels.
+  public Vector3 segment;
+  public float segmentLength;
   public float radius;
   public Test[] tests;
   public bool Free;
@@ -137,8 +142,8 @@ public sealed partial class MotionContacts {
   Level=quality;Candidates=Pushes=Sweeps=PairPushes=0;
  }
  static Vector3 Gap(Shape body,Vector3 p){
-  var v=p-body.start;
-  return v-body.axis*Mathf.Clamp01(Vector3.Dot(v,body.axis)*body.inv);
+  var v=M.Sub(p,body.start);
+  return M.Sub(v,M.Mul(body.axis,M.Unit(M.Dot(v,body.axis)*body.inv)));
  }
  Vector3 Correction(Point node,bool sweep){
   var p=node.p;
@@ -156,134 +161,146 @@ public sealed partial class MotionContacts {
    }
    Candidates++;
    float limit=test.distance;
-   var delta=Gap(s,p);float q=delta.sqrMagnitude;
+   var delta=Gap(s,p);float q=M.Dot(delta,delta);
    if(sweep){
     // Sweep in the moving capsule frame. Only catch a crossing from an
     // initially clear point. Limit discontinuities after teleports or cuts.
-    var prior=node.previous-s.oldStart;
-    var old=prior-s.oldAxis*Mathf.Clamp01(Vector3.Dot(prior,s.oldAxis)/Mathf.Max(1e-10f,s.oldAxis.sqrMagnitude));
-    var travel=delta-old;var len=travel.sqrMagnitude;
-    if(len>limit*limit*.25f&&len<.25f*scale*scale&&old.sqrMagnitude>=limit*limit*.94f&&Vector3.Dot(old,delta)<0){
-     float t=Mathf.Clamp01(-Vector3.Dot(old,travel)/len);
-     if((old+travel*t).sqrMagnitude<limit*limit){
+    var prior=M.Sub(node.previous,s.oldStart);
+    var old=M.Sub(prior,M.Mul(s.oldAxis,M.Unit(M.Dot(prior,s.oldAxis)/Math.Max(1e-10f,M.Dot(s.oldAxis,s.oldAxis)))));
+    var travel=M.Sub(delta,old);var len=M.Dot(travel,travel);
+    if(len>limit*limit*.25f&&len<.25f*scale*scale&&M.Dot(old,old)>=limit*limit*.94f&&M.Dot(old,delta)<0){
+     float t=M.Unit(-M.Dot(old,travel)/len);
+     var closest=M.Add(old,M.Mul(travel,t));
+     if(M.Dot(closest,closest)<limit*limit){
       var n=old.normalized;
-      p+=n*Mathf.Min(.032f*scale,limit-Vector3.Dot(n,delta));Sweeps++;continue;
+      p=M.Add(p,M.Mul(n,Math.Min(.032f*scale,limit-M.Dot(n,delta))));Sweeps++;continue;
      }
     }
    }
    if(q>=limit*limit)continue;
-   if(q<1e-12f){delta=Gap(s,node.input);if(delta.sqrMagnitude<1e-12f)delta=Vector3.up;}
-   p+=delta.normalized*(limit-Mathf.Sqrt(q));Pushes++;
+   if(q<1e-12f){delta=Gap(s,node.input);if(M.Dot(delta,delta)<1e-12f)delta=Vector3.up;}
+   p=M.Add(p,M.Mul(delta.normalized,limit-Mathf.Sqrt(q)));Pushes++;
   }
-  return p-node.p;
+  return M.Sub(p,node.p);
  }
  void Resolve(Brace b){
   // Contact between neighboring edge samples (e.g. the open mouth of a sleeve).
   if(b.bridge!=null&&Level>=Quality.High){
-   var mid=b.bridge;mid.input=mid.p=(b.x.p+b.y.p)*.5f;
-   var offset=Vector3.ClampMagnitude(Correction(mid,false),.018f*scale)*.75f;
-   if(offset.sqrMagnitude>1e-12f){
-    if(b.x.Free)b.x.p+=offset;
-    if(b.y.Free)b.y.p+=offset;
+   var mid=b.bridge;mid.input=mid.p=M.Mul(M.Add(b.x.p,b.y.p),.5f);
+   var offset=M.Mul(Vector3.ClampMagnitude(Correction(mid,false),.018f*scale),.75f);
+   if(M.Dot(offset,offset)>1e-12f){
+    if(b.x.Free)b.x.p=M.Add(b.x.p,offset);
+    if(b.y.Free)b.y.p=M.Add(b.y.p,offset);
     b.a.changed=b.b.changed=true;
    }
   }
-  var d=b.y.p-b.x.p;float q=d.sqrMagnitude;
+  var d=M.Sub(b.y.p,b.x.p);float q=M.Dot(d,d);
   if(q>=b.min*b.min&&q<=b.max*b.max)return;
   var length=Mathf.Sqrt(q);
-  if(length<1e-6f)d=b.y.input-b.x.input;
-  var move=d.normalized*(Mathf.Clamp(length,b.min,b.max)-length)*.7f;
-  if(b.x.Free&&b.y.Free)move*=.5f;
-  if(b.x.Free)b.x.p-=move;
-  if(b.y.Free)b.y.p+=move;
+  if(length<1e-6f)d=M.Sub(b.y.input,b.x.input);
+  var move=M.Mul(M.Mul(d.normalized,Math.Max(b.min,Math.Min(b.max,length))-length),.7f);
+  if(b.x.Free&&b.y.Free)move=M.Mul(move,.5f);
+  if(b.x.Free)b.x.p=M.Sub(b.x.p,move);
+  if(b.y.Free)b.y.p=M.Add(b.y.p,move);
   b.a.changed=b.b.changed=true;PairPushes++;
  }
  static void Lengths(Strip strip){
   var a=strip.points;
   // Carry corrections toward the root before the pinned forward pass.
   for(int i=a.Length-1;i>1;i--){
-   var u=a[i-1];var v=a[i];var d=v.p-u.p;
+   var u=a[i-1];var v=a[i];var d=M.Sub(v.p,u.p);
    float length=d.magnitude;
-   if(length>1e-6f)u.p+=.62f*d*(1-(v.input-u.input).magnitude/length);
+   if(length>1e-6f)u.p=M.Add(u.p,M.Mul(M.Mul(d,.62f),1-v.segmentLength/length));
   }
   for(int i=1;i<a.Length;i++){
-   var u=a[i-1];var v=a[i];var d=v.input-u.input;
-   var desired=v.p-u.p;
-   v.p=u.p+(desired.sqrMagnitude<1e-10f?d:Vector3.RotateTowards(d,desired,strip.cone,0));
-   if(strip.panel)v.p=v.input+Vector3.ClampMagnitude(v.p-v.input,strip.travel);
+   var u=a[i-1];var v=a[i];var d=v.segment;
+   var desired=M.Sub(v.p,u.p);
+   v.p=M.Add(u.p,M.Dot(desired,desired)<1e-10f?d:Vector3.RotateTowards(d,desired,strip.cone,0));
+   if(strip.panel)v.p=M.Add(v.input,Vector3.ClampMagnitude(M.Sub(v.p,v.input),strip.travel));
   }
  }
  float damping;
- void Phase(bool panel,int passes){
+ void Phase(bool panel,int passes,MotionProfile profile){
   foreach(var s in strips)if(s.panel==panel&&s.tier<=(int)Level){
    s.changed=false;
    for(int i=0;i<s.points.Length;i++){
-    var n=s.points[i];n.input=n.p=n.pin.bone.position;
-    if(!panel)s.rotation[i]=n.pin.bone.rotation;
-    if(i>0&&damping>0&&n.memory.sqrMagnitude>1e-10f){n.p+=n.memory*damping;s.changed=true;}
-    else n.memory=Vector3.zero;
+    var n=s.points[i];
+    if(panel)n.input=n.pin.bone.position;
+    else n.pin.bone.GetPositionAndRotation(out n.input,out s.rotation[i]);
+    n.p=n.input;
+    if(i>0){n.segment=M.Sub(n.input,s.points[i-1].input);n.segmentLength=n.segment.magnitude;}
+    if(i>0&&damping>0&&M.Dot(n.memory,n.memory)>1e-10f){n.p=M.Add(n.p,M.Mul(n.memory,damping));s.changed=true;}
+    else n.memory=default;
    }
   }
   for(int k=0;k<passes;k++){
    foreach(var s in strips)if(s.panel==panel&&s.tier<=(int)Level){
+    // No movement in the preceding pass implies identical point tests.
+    // Braces still run below and can wake either strip for the next pass.
+    // A swept first pass uses different tests, so always repeat it once.
+    if(k>(continuous?1:0)&&!s.changed)continue;
     for(int i=1;i<s.points.Length;i++){
      var n=s.points[i];var change=Correction(n,continuous&&k==0);
-     if(change.sqrMagnitude>1e-12f){n.p+=change;s.changed=true;}
+     if(M.Dot(change,change)>1e-12f){n.p=M.Add(n.p,change);s.changed=true;}
     }
    }
    if(Level>=Quality.Medium)foreach(var b in braces)
     if(b.tier<=(int)Level&&b.a.panel==panel&&b.a.tier<=(int)Level&&b.b.tier<=(int)Level)Resolve(b);
    foreach(var s in strips)if(s.changed&&s.panel==panel&&s.tier<=(int)Level)Lengths(s);
   }
+  long start=profile==null?0:MotionProfile.Now();
   foreach(var s in strips)if(s.panel==panel&&s.tier<=(int)Level){
    var a=s.points;
    bool dirty=false;
    for(int i=1;i<a.Length;i++){
     var u=a[i-1];var v=a[i];v.previous=v.p;
-    v.memory=v.p-v.input;
-    dirty|=v.memory.sqrMagnitude>1e-12f;
+    v.memory=M.Sub(v.p,v.input);
+    dirty|=M.Dot(v.memory,v.memory)>1e-12f;
     if(!dirty)continue;
     if(panel)v.pin.bone.position=v.p;
     else{
-     var q=Quaternion.FromToRotation(v.input-u.input,v.p-u.p)*s.rotation[i-1];
-     if(s.frameLimit>0)q=Quaternion.RotateTowards(a[0].pin.bone.parent.rotation*s.reference[i-1],q,s.frameLimit);
+     var q=M.Compose(Quaternion.FromToRotation(v.segment,M.Sub(v.p,u.p)),s.rotation[i-1]);
+     if(s.frameLimit>0)q=Quaternion.RotateTowards(M.Compose(a[0].pin.bone.parent.rotation,s.reference[i-1]),q,s.frameLimit);
      u.pin.bone.rotation=q;
-     if(s.frameLimit>0){v.previous=v.pin.bone.position;v.memory=v.previous-v.input;}
+     if(s.frameLimit>0){v.previous=v.pin.bone.position;v.memory=M.Sub(v.previous,v.input);}
     }
    }
   }
+  if(profile!=null)profile.Write+=MotionProfile.Ms(MotionProfile.Now()-start);
  }
- internal void Solve(float dt){
+ internal void Solve(float dt,MotionProfile profile=null,bool reducePasses=false){
   damping=reuse?Mathf.Exp(-dt*38):0;
   if(!Active)return;
-  int passes=Level==Quality.Ultra?4:(int)Level;
+  int passes=reducePasses&&Level==Quality.High?2:(int)Level;
+  if(profile!=null)profile.Passes=passes;
   foreach(var s in bodies)s.Read();
   if(Level>=Quality.Medium){
-   Phase(true,passes);
-   foreach(var s in bodies){
-    var old=s.oldStart;var axis=s.oldAxis;s.Read();s.oldStart=old;s.oldAxis=axis;s.SetSweep();
-   }
+   Phase(true,passes,profile);
+   foreach(var s in bodies)s.Read(true);
   }
+  if(profile!=null)profile.Panels=profile.Lap();
   foreach(var c in clusters){
    c.original=c.root.localPosition;
    foreach(var n in c.points)n.input=n.p=n.pin.Read();
-   var total=c.points[0].memory*damping;
+   var total=M.Mul(c.points[0].memory,damping);
    for(int k=0;k<passes;k++){
-    var move=Vector3.zero;
+    Vector3 move=default;
     foreach(var n in c.points){
-     n.p=n.input+total;
+     n.p=M.Add(n.input,total);
      var correction=Correction(n,continuous&&k==0);
-     if(correction.sqrMagnitude>move.sqrMagnitude)move=correction;
+     if(M.Dot(correction,correction)>M.Dot(move,move))move=correction;
     }
-    total=Vector3.ClampMagnitude(total+move,c.travel);
+    total=Vector3.ClampMagnitude(M.Add(total,move),c.travel);
    }
-   if(total.sqrMagnitude>1e-12f){c.root.position+=total;c.moved=true;}
-   foreach(var n in c.points){n.previous=n.input+total;n.memory=total;}
+   if(M.Dot(total,total)>1e-12f){c.root.position+=total;c.moved=true;}
+   foreach(var n in c.points){n.previous=M.Add(n.input,total);n.memory=total;}
   }
-  foreach(var s in bodies)if(s.attached){
-   var old=s.oldStart;var axis=s.oldAxis;s.Read();s.oldStart=old;s.oldAxis=axis;s.SetSweep();
+  foreach(var s in bodies)if(s.attached)s.Read(true);
+  Phase(false,passes,profile);
+  if(profile!=null){
+   profile.Contacts=profile.Lap();
+   profile.Candidates=Candidates;profile.Pushes=Pushes;profile.Sweeps=Sweeps;profile.Pairs=PairPushes;
   }
-  Phase(false,passes);
  }
  // Re-read the actual transforms for offline QA. Never bake a mesh in the player.
  public void Inspect(Action<string,float> record){

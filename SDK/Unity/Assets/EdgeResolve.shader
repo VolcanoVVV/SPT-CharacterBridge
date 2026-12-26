@@ -8,21 +8,44 @@ Shader "Hidden/CharacterBridge/EdgeResolve" {
   _Settings ("Strength, radius, fixed color",Vector)=(.8,1,0,0)
  }
  SubShader {
+  CGINCLUDE
+  #include "UnityCG.cginc"
+  // Inset from the four edges in normalized texture coordinates. Clip the
+  // original blit before rasterization, preserving UVs, gradients and depth.
+  // The zero vector is the unrestricted blit, including private prefilters.
+  float4 _CBResolveInsets, _MainTex_TexelSize;
+  // At 5420x2464 the clipped triangles change sub-texel interpolation
+  // enough to shift some channels by one code value. Keep the original
+  // triangle on wide targets, reject pixels before the first sample.
+  bool WideResolve() {return max(_MainTex_TexelSize.z,_MainTex_TexelSize.w)>4096.;}
+  void ClipWide(float2 uv) {
+   UNITY_BRANCH if(WideResolve() && any(_CBResolveInsets))
+    clip(float4(uv,1.0-uv)-_CBResolveInsets);
+  }
+  v2f_img ResolveVertex(appdata_img v, out float4 distances : SV_ClipDistance0) {
+   v2f_img o=vert_img(v);
+   distances=1;
+   if(!WideResolve() && any(_CBResolveInsets))
+    distances=float4(v.texcoord.xy,1.0-v.texcoord.xy)-_CBResolveInsets;
+   return o;
+  }
+  ENDCG
   Pass {
    Name "EdgeResolve"
    Cull Off ZTest Always ZWrite Off ColorMask [_WriteMask]
    Blend One [_Destination]
    CGPROGRAM
-   #pragma target 3.0
-   #pragma vertex vert_img
+   #pragma target 4.0
+   #pragma vertex ResolveVertex
    #pragma fragment resolve
    #include "UnityCG.cginc"
    sampler2D _MainTex;
-   float4 _MainTex_TexelSize,_Settings,_Dye,_CBInkControl;
+   float4 _Settings,_Dye,_CBInkControl;
    float4 _CBInkEyeDiscs[16];
    float _CBInkEyeCount;
    half4 resolve(v2f_img i):SV_Target{
     float2 uv=i.uv;
+    ClipWide(uv);
     half4 src=tex2D(_MainTex,uv);
     // Inside-only silhouette. Transparent background and coverage stay untouched.
     UNITY_BRANCH if(src.a<.012 || _Settings.x<=0 || _Settings.y<=0)return src;
@@ -202,6 +225,23 @@ Shader "Hidden/CharacterBridge/EdgeResolve" {
    #pragma fragment GeneralTrace
    #define CB_INK_TRACE 1
    #include "GeneralInk.cginc"
+   ENDCG
+  }
+  // Passes 0..3 retain their indices. This pass is only for verified
+  // unfiltered premultiplied sources. Never bypass a custom final filter.
+  Pass {
+   Name "LocalPortrait"
+   Cull Off ZTest Always ZWrite Off ColorMask [_WriteMask]
+   Blend One OneMinusSrcAlpha
+   CGPROGRAM
+   #pragma target 4.0
+   #pragma vertex ResolveVertex
+   #pragma fragment LocalComposite
+   sampler2D _MainTex;
+   half4 LocalComposite(v2f_img i):SV_Target {
+    ClipWide(i.uv);
+    return tex2D(_MainTex,i.uv);
+   }
    ENDCG
   }
  }

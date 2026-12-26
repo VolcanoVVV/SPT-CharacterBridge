@@ -5,7 +5,7 @@ namespace CharacterBridge {
 public sealed partial class Portrait {
  // Only the client fallback uses these bindings. Embedded ArtInk, private
  // outlines, game styles and the historical Wave renderer keep their passes.
- readonly struct GeneralBrush {
+ struct GeneralBrush {
   static readonly int Mmd=Shader.PropertyToID("_CBBrushMmd"),Tint=Shader.PropertyToID("_CBBrushTint"),
    Edge=Shader.PropertyToID("_CBBrushEdge"),Style=Shader.PropertyToID("_CBBrushStyle"),
    Dye=Shader.PropertyToID("_CBBrushDye"),Tune=Shader.PropertyToID("_CBBrushTune"),
@@ -41,6 +41,7 @@ public sealed partial class Portrait {
    return brushes;
   }
   GeneralBrush(Material m,Vector4 part,bool eye){
+   liveTint=liveMode=default;
    morph=m.HasProperty(MorphTint)&&m.HasProperty(MorphEdge);
    pmx=m.HasProperty(SurfaceMode);
    feature=m.HasProperty("_CBFeatureRole")?m.GetFloat("_CBFeatureRole"):0;
@@ -72,24 +73,39 @@ public sealed partial class Portrait {
    cmd.SetGlobalVector(Orbit,orbit);
    cmd.SetGlobalVector(Tune,new Vector4(foldPixels/1.45f,foldMix/.69f,contourParams.w,1));
   }
-  public void Draw(CommandBuffer cmd,Surface s,Material pen,int i,bool trace){
+  public struct Bindings {
+   public VectorBinding st,tint,mode,dye,edge,veil,hair,style;
+   public Texture atlas;
+  }
+  // Guide and trace are recorded back to back. Read the animated material
+  // on the guide, reuse it only for this slot's matching trace.
+  Vector4 liveTint,liveMode;
+  public void Draw(CommandBuffer cmd,Surface s,Material pen,int i,bool trace,ref Bindings state){
    var source=s.paint[i];
-   cmd.SetGlobalTexture(strokeAtlas,s.pens[i].atlas);
-   cmd.SetGlobalVector(penST,s.pens[i].st);
-   cmd.SetGlobalVector(Tint,morph?source.GetVector(MorphTint):Vector4.one);
-   cmd.SetGlobalVector(Mmd,pmx?source.GetVector(SurfaceMode):new Vector4(0,1,.32f,1));
+   ref var stroke=ref s.pens[i];
+   if(!ReferenceEquals(state.atlas,stroke.atlas)){
+    cmd.SetGlobalTexture(strokeAtlas,stroke.atlas);
+    state.atlas=stroke.atlas;
+   }
+   state.st.Write(cmd,penST,stroke.st);
+   if(!trace){
+    liveTint=morph?source.GetVector(MorphTint):Vector4.one;
+    liveMode=pmx?source.GetVector(SurfaceMode):new Vector4(0,1,.32f,1);
+   }
+   state.tint.Write(cmd,Tint,liveTint);
+   state.mode.Write(cmd,Mmd,liveMode);
    if(trace){
     var color=dye;
     if(contourParams.z==0){
      color.x*=contourTint.x/.57f;color.y*=contourTint.y/.425f;color.z*=contourTint.z/.53f;
     }
-    cmd.SetGlobalVector(Dye,color);
-    cmd.SetGlobalVector(Edge,morph?source.GetVector(MorphEdge):Vector4.one);
-    cmd.SetGlobalVector(Veil,veil);
+    state.dye.Write(cmd,Dye,color);
+    state.edge.Write(cmd,Edge,morph?source.GetVector(MorphEdge):Vector4.one);
+    state.veil.Write(cmd,Veil,veil);
     cmd.SetGlobalFloat(Role,feature);
-    cmd.SetGlobalVector(Hair,hair);
+    state.hair.Write(cmd,Hair,hair);
    }
-   cmd.SetGlobalVector(Style,style);
+   state.style.Write(cmd,Style,style);
    cmd.DrawRenderer(s.skin,pen,i,trace?3:2);
   }
   public static void End(CommandBuffer cmd){

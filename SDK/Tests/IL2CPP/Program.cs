@@ -111,6 +111,7 @@ static class Tests
         PortraitPassTests.Run();
         IntegrationTests.Run();
         HandSettings();
+        KnuckleCost();
         RigMetadataTests.Run();
         Lifecycle(dir.FullName);
         Timing();
@@ -165,6 +166,40 @@ static class Tests
         Console.WriteLine("PASS single-use probe evidence, flush and restart");
     }
 
+    // Exercise a display-sized buffer in the actual net10.0 build without a
+    // running player. Do not time loader startup, warmup or report formatting.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+    static void KnuckleCost()
+    {
+        const int frames = 600, count = 1002;
+        var buffer = new UnityEngine.Vector3[count];
+        var axis = default(UnityEngine.Vector3);
+        var offset = default(UnityEngine.Vector3);
+        axis.z = 1;
+        offset.x = .005f;
+        offset.y = .003f;
+        long start = 0, allocated = 0;
+        int writes = 0;
+        for (int frame = -120; frame < frames; ++frame)
+        {
+            if (frame == 0)
+            {
+                writes = 0;
+                allocated = GC.GetAllocatedBytesForCurrentThread();
+                start = Stopwatch.GetTimestamp();
+            }
+            float bend = (frame & 1) == 0 ? .8f : .2f;
+            for (int i = 0; i < count; ++i)
+                if (MotionMath.Knuckle(ref buffer[i], default, offset, axis, bend, .5f + .0004f * i, .006f))
+                    ++writes;
+        }
+        long ticks = Stopwatch.GetTimestamp() - start;
+        allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        Check(writes == count * frames && allocated == 0, "hand kernel output or allocation");
+        Console.WriteLine(FormattableString.Invariant(
+            $"PASS managed knuckles vertices={count} iterations={frames} writes={writes} bytes={allocated} meanUs={ticks * 1e6 / Stopwatch.Frequency / frames:F3}"));
+    }
+
     static void HandSettings()
     {
         const string legacy = """{"version":2,"role":"Pilot","changes":[{"key":"depth","value":-4.5},{"key":"fp","value":0.25}]}""";
@@ -210,8 +245,40 @@ static class Tests
         Check(main.Processes.Single().ProcessName == "EscapeFromTarkov.exe", "process filter");
         var driver = dll.MainModule.GetType("CharacterBridge.BridgeDriver");
         CheckNativeBuffers(dll.MainModule);
+        var math = dll.MainModule.GetType("CharacterBridge.MotionMath");
+        foreach (var method in math.Methods)
+        foreach (var instruction in method.Body.Instructions)
+        {
+            if (instruction.Operand is not MethodReference call) continue;
+            Check(call.DeclaringType == math || call.DeclaringType.FullName is "System.Math" or "System.MathF",
+                "interop or unexpected call in motion math: " + call.Name);
+        }
+        Console.WriteLine("PASS motion math without Unity or IL2CPP calls");
+        var area = dll.MainModule.GetType("CharacterBridge.ResolveArea");
+        foreach (var method in area.Methods.Where(m => m.Name != "Insets" && m.Name != "get_Scissor"))
+        foreach (var call in method.Body.Instructions.Select(i => i.Operand).OfType<MethodReference>())
+            Check(call.DeclaringType == area || call.DeclaringType.FullName is "System.Math" or "System.MathF",
+                "unexpected interop in projected bounds: " + call.FullName);
+        Console.WriteLine("PASS resolve projection without Unity or IL2CPP calls");
+        var pmx = dll.MainModule.GetType("CharacterBridge.PmxMaterialMath");
+        foreach (var method in pmx.Methods)
+        foreach (var call in method.Body.Instructions.Select(i => i.Operand).OfType<MethodReference>())
+            Check(call.DeclaringType == pmx || call.DeclaringType.FullName == "System.Single",
+                "unexpected interop in PMX material math: " + call.FullName);
+        Console.WriteLine("PASS PMX material math without Unity or IL2CPP calls");
         var binding = dll.MainModule.GetType("CharacterBridge.FirstPersonHands").NestedTypes.Single(t => t.Name == "Binding");
         var pose = binding.Methods.Single(m => m.Name == "Pose");
+        var sample = binding.Methods.Single(m => m.Name == "Changed");
+        var reads = sample.Body.Instructions.Select(i => i.Operand).OfType<MethodReference>()
+            .Where(m => m.DeclaringType.FullName == "UnityEngine.Transform").Select(m => m.Name).ToArray();
+        Check(reads.Count(m => m == "GetPositionAndRotation") == 1 &&
+              reads.Count(m => m == "get_position") == 1 && reads.Count(m => m == "get_rotation") == 1,
+              "hand capture must preserve both paired and fallback transform reads");
+        Check(!pose.Body.Instructions.Select(i => i.Operand).OfType<MethodReference>().Any(m =>
+              m.DeclaringType.FullName == "UnityEngine.Transform" &&
+              m.Name is "get_position" or "get_rotation" or "GetPositionAndRotation"),
+              "pose must consume the captured transform sample");
+        Console.WriteLine("PASS hand capture and fallback without a second pose read");
         var setter = pose.Body.Instructions.Select(i => i.Operand).OfType<MethodReference>()
             .Single(m => m.Name == "set_bindposes");
         Check(binding.Fields.Single(f => f.Name == "matrices").FieldType.FullName == setter.Parameters.Single().ParameterType.FullName,
@@ -397,12 +464,14 @@ static class Tests
             Check(rendering.Refresh() && rendering.Style.shadows == .52f, "shadow refresh");
             settings.Bind("动作", "身体惯性", 1f).Value = .4f;
             settings.Bind("动作", "发丝迎风", 1f).Value = .6f;
+            settings.Bind("优化", "角色碰撞精度", "高").Value = "自动";
+            Check(rendering.Refresh() && rendering.AdaptiveContacts && rendering.Contacts==MotionContacts.Quality.High, "adaptive coverage");
             settings.Bind("优化", "角色碰撞精度", "高").Value = "极高";
             settings.Bind("优化", "Portrait 2.0", true).Value = false;
             settings.Bind("优化", "局部合成", true).Value = false;
             settings.Bind("渲染", "平滑眼镜镜片", true).Value = false;
             Check(rendering.Refresh() && rendering.BodyGain == .4f && rendering.HairDrag == .6f &&
-                rendering.Contacts == MotionContacts.Quality.Ultra && !rendering.Shared &&
+                !rendering.AdaptiveContacts && rendering.Contacts == MotionContacts.Quality.Ultra && !rendering.Shared &&
                 !rendering.Local && !rendering.SmoothLenses, "workshop motion and render controls");
             Check(rendering.Gaze.enabled && rendering.Gaze.idle && !rendering.Gaze.all &&
                   rendering.Gaze.limit == 48 && rendering.Gaze.threshold == 15, "legacy gaze defaults");
@@ -562,9 +631,80 @@ static class Tests
 
     static void ComparisonChecks()
     {
+        var clip = default(UnityEngine.Matrix4x4);
+        clip.m00 = clip.m11 = clip.m32 = 1;
+        var centre = default(UnityEngine.Vector3);
+        var extent = default(UnityEngine.Vector3);
+        centre.z = 5;
+        extent.x = extent.y = extent.z = 1;
+        ResolveArea Project() => ResolveArea.Project(clip, centre, extent, .1f, 1024, 768);
+        var middle = Project();
+        Check(middle.Same(new ResolveArea(352, 256, 672, 512)), "outward projection padding");
+        centre.x = 4;
+        var right = Project();
+        Check(right.right == 1024 && right.left > middle.right &&
+              middle.Union(right).Same(new ResolveArea(352, 256, 1024, 512)), "multi-actor union");
+        centre.x = 0;
+        centre.z = 1;
+        Check(Project().Pixels == 1024 * 768, "near plane must not crop");
+        centre.z = 3;
+        clip.m00 = float.NaN;
+        Check(Project().Pixels == 1024 * 768, "non-finite projection must not crop");
+        Console.WriteLine("PASS asymmetric union, near plane and invalid projection");
+        var tile = new ResolveArea(10, 20, 30, 40);
+        Check(!tile.Overlaps(new ResolveArea(30, 20, 40, 40)) &&
+              !tile.Overlaps(new ResolveArea(10, 0, 30, 20)) &&
+              tile.Overlaps(new ResolveArea(29, 39, 40, 50)) && tile.Overlaps(tile), "half-open partitions");
+        var budget = new ActorShadows.Budget();
+        Check(budget.BodySize(512, 14, 192) == 512 && budget.BodySize(512, 14, 191) == 256 &&
+              budget.BodySize(512, 14, 239) == 256 && budget.BodySize(512, 14, 240) == 512 &&
+              budget.BodySize(512, 5, 90) == 512 && budget.BodySize(512, 10, float.NaN) == 512 &&
+              budget.BodySize(1024, 10, 120) == 1024, "body shadow hysteresis");
+        Check(budget.HeadSize(1024, 5, 88) == 1024 && budget.HeadSize(1024, 5, 87) == 512 &&
+              budget.HeadSize(1024, 5, 111) == 512 && budget.HeadSize(1024, 5, 112) == 1024 &&
+              budget.HeadSize(1024, 3, 67) == 1024 && budget.HeadSize(2048, 5, 70) == 2048, "head shadow hysteresis");
+        Console.WriteLine("PASS resolve partitions and independent shadow budgets");
+        var adaptive=new ContactBudget();
+        for(int i=0;i<300;i++)Check(!adaptive.Update(i%3==0?.045f:.016f,true),"transient frame reduced contacts");
+        for(int i=0;i<30;i++)adaptive.Update(1f/35,true);
+        Check(adaptive.Update(.25f,true) && adaptive.Update(.02f,true),"lost hysteresis on stall or dead band");
+        for(int i=0;i<100;i++)adaptive.Update(1f/60,true);
+        Check(!adaptive.Update(.02f,true),"failed contact recovery");
+        for(int i=0;i<30;i++)adaptive.Update(1f/35,true);
+        Check(!adaptive.Update(.03f,false) && !adaptive.Update(.03f,true),"failed manual reset");
+        Console.WriteLine("PASS adaptive collision hysteresis and reset");
+        var trace = new FrameTrace();
+        Check(FrameTrace.Start() == 0, "trace active outside comparison");
+        trace.Begin();
+        trace.Work.Body = true;
+        trace.Motion.Begin(110);
+        trace.Motion.Write=.125;
+        trace.Motion.Before=.02;trace.Motion.After=.03;trace.Motion.Upper=.04;trace.Motion.Hem=.05;
+        trace.Motion.FitCycles=123;
+        trace.AddMotion();
+        trace.Motion.Begin(315);
+        trace.AddMotion();
+        Check(trace.Work.MotionNodes==425 && trace.Work.MotionSteps==2 && trace.Work.MotionWrite==.125, "motion accumulation");
+        Check(trace.Work.MotionBefore==.02 && trace.Work.MotionAfter==.03 && trace.Work.MotionUpper==.04 &&
+            trace.Work.MotionHem==.05 && trace.Work.MotionFitCycles==123 && trace.Work.HeapStart==0, "motion breakdown reset");
+        trace.Work.Action = true;
+        Check(trace.End().Route == "action" && FrameTrace.Current == null, "trace end");
+        trace.Begin();
+        Check(trace.Work.Route == "other" && trace.Work.MotionNodes==0 && trace.Work.MotionSteps==0, "previous route leaked");
+        trace.Work.Hands = true;
+        Check(trace.Work.Route == "hands", "first person route");
+        trace.Work.Body = true;
+        Check(trace.Work.Route == "mixed", "mixed route");
+        trace.Cancel();
+        Check(trace.End().Route == "other" && FrameTrace.Current == null, "cancel leaked trace");
+        for (int i = 0; i < 32; i++) { trace.Begin(); trace.End(); }
+        long baselineBytes = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) { trace.Begin(); trace.End(); }
+        Check(GC.GetAllocatedBytesForCurrentThread() == baselineBytes, "frame trace allocated");
+        Console.WriteLine("PASS trace capture, reset, cancellation and allocation");
         foreach (var local in new[] { false, true })
         {
-            var bench = new FrameBench(4) { LocalOnly = local };
+            var bench = new FrameBench(4) { Project = local ? FrameBench.Local : FrameBench.All };
             bench.Step(new FrameSample { Ms = double.NaN });
             bench.Step(new FrameSample { Ms = double.PositiveInfinity });
             Check(bench.Elapsed == 0, "bad timer advanced benchmark");
@@ -576,6 +716,11 @@ static class Tests
                 for (int i = 0; i < 300; ++i)
                     bench.Step(new FrameSample { Frame = i, Ms = 20, Targets = 1, Draws = 4,
                         Pixels = optimized ? 300 : 3000, Signature = i < 100 ? -1 : 42,
+                        ShaderClips = local && optimized ? 1 : 0, NativeClips = !local && optimized ? 1 : 0,
+                        Pooled = optimized ? 1 : 0, ExtraRegions = optimized ? 2 : 0,
+                        BodyPixels = 262144, HeadPixels = 1048576, Casters = 58,
+                        Stages = new StageSample { Body = true, Action = phase == 3,
+                            Secondary = 1.75, Gaze = .125, Refreshes = 1, MotionSteps = 1, MotionNodes = 315, MotionChains = .625, MotionWrite = .05, MotionPairs = 17, MotionPasses = 2, MotionAfter=.375, MotionUpper=.125, MotionFitCycles=710, ThreadCycles=850, HeapStart=42, HeapEnd=41 },
                         Moved = i < 100 || (local && phase == 3 && i == 299) });
             }
             Check(bench.Done, "comparison incomplete");
@@ -586,9 +731,39 @@ static class Tests
             bench.Csv(writer);
             var rows = writer.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
             Check(rows.Length == 801, "comparison warmup included in output");
+            static string Legacy(string line) => string.Join(",", line.Split(',').Take(25));
+            Check(rows[0].EndsWith("," + StageSample.Columns) &&
+                  rows.All(line => line.Split(',').Length == 25 + StageSample.Columns.Split(',').Length) &&
+                  rows[1].Split(',')[25] == "body" && rows[800].Split(',')[25] == "action" &&
+                  rows[1].Split(',')[36] == "1.7500" && rows[1].Split(',')[39] == "0.1250" &&
+                  report.Contains("body   600 帧") && report.Contains("action   200 帧") &&
+                  report.Contains("战局显示状态发生变化") && report.Contains("碰撞写回") &&
+                  rows[1].EndsWith(",0.0000,0.6250,0.0000,0.0000,0.0000,0.0000,0.0500,1,315,0,0,0,17,2,0.0000,0.3750,0.1250,0.0000,710,850,42,41,0,0.0000"), "stage breakdown");
+            Check(Legacy(rows[0]).EndsWith(",native_clips,shader_clips,pooled_targets,extra_regions,body_shadow_pixels,head_shadow_pixels,shadow_draws") &&
+                  Legacy(rows[1]).EndsWith(",0,0,0,0,262144,1048576,58") &&
+                  Legacy(rows[201]).EndsWith((local ? ",0,1" : ",1,0") + ",1,2,262144,1048576,58") &&
+                  report.Contains("身体阴影 0.262 MP") &&
+                  report.Contains(local ? "着色器裁剪 400" : "原生裁剪 400"), "resolve mode tracking");
             for (int phase = 0; phase < 4; ++phase)
                 Check(rows[1 + phase * 200].StartsWith($"{phase + 1},{"ABBA"[phase]},100,20.000,"),
                     "comparison mode or first frame");
+        }
+        foreach (var project in new[] { FrameBench.Pool, FrameBench.Partition, FrameBench.Shadows })
+        {
+            var bench = new FrameBench(1) { Project = project };
+            for (int phase = 0; phase < 4; phase++)
+            {
+                bool b = phase is 1 or 2;
+                Check(bench.Shared && bench.Optimized == b, "budget phase");
+                if (project == FrameBench.Pool)
+                    Check(bench.UsePool(!b) == b && !bench.UsePartition(true) && bench.ShadowOverride == null, "isolated pool");
+                if (project == FrameBench.Partition)
+                    Check(bench.UsePool(false) && bench.UseLocal(false) && bench.UsePartition(!b) == b && bench.ShadowOverride == null, "isolated partition");
+                if (project == FrameBench.Shadows)
+                    Check(bench.ShadowOverride == b && !bench.UsePool(false) && bench.UsePartition(true), "isolated shadows");
+                bench.Step(new FrameSample { Ms = 2000 });
+                bench.Step(new FrameSample { Ms = 1000 });
+            }
         }
         Console.WriteLine("PASS workshop ABBA, local composite, warmup, camera motion and CSV");
     }

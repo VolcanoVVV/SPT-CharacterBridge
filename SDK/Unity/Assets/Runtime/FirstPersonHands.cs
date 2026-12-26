@@ -110,19 +110,23 @@ public static class FirstPersonHands {
     }
    }
    public void Apply(SkinnedMeshRenderer target,float scale,MotionContacts.Quality quality,float gain){
-    var inv=Quaternion.Inverse(fore.rotation);
-    for(int k=0;k<4;k++){
-     float weight=0;
-     int count=quality==MotionContacts.Quality.Legacy?0:quality==MotionContacts.Quality.Low?1:quality==MotionContacts.Quality.Medium?3:5;
+    Span<float> weights=stackalloc float[4];
+    weights.Clear();
+    int count=quality==MotionContacts.Quality.Legacy?0:quality==MotionContacts.Quality.Low?1:quality==MotionContacts.Quality.Medium?3:5;
+    if(count>0&&gain>0){
+     var inv=Quaternion.Inverse(fore.rotation);
      for(int j=0;j<count;j++){
-      var q=inv*(probes[j].point-wrist.point)/scale;
-      float u=Vector3.Dot(q,axis);
-      float gap=Vector3.Dot(q,basis[k])-clearance[k,j];
-      float contact=Mathf.InverseLerp(.065f,.032f,u)*Mathf.InverseLerp(-.085f,-.025f,u);
-      weight=Mathf.Max(weight,contact*Mathf.Clamp01(gap/.022f));
+      var q=MotionMath.Probe(inv,probes[j].point,wrist.point,scale,axis,out float contact);
+      if(contact==0)continue;
+      for(int k=0;k<4;k++)
+       weights[k]=Math.Max(weights[k],MotionMath.Pressure(q,basis[k],clearance[k,j],contact));
      }
-     weight=Mathf.Clamp01(weight*gain);
-     if(Mathf.Abs(target.GetBlendShapeWeight(shapes[k])-100*weight)>.001f)
+    }
+    for(int k=0;k<4;k++){
+     // Compare at the original percentage conversion site. Rounding the
+     // percentage into a float first can cross the 0.001 write threshold.
+     float weight=Mathf.Clamp01(weights[k]*gain);
+     if(Math.Abs(target.GetBlendShapeWeight(shapes[k])-100*weight)>.001f)
       target.SetBlendShapeWeight(shapes[k],100*weight);
     }
    }
@@ -204,21 +208,14 @@ public static class FirstPersonHands {
    if(knuckles==null)return;
    foreach(var joint in order){
     if(joint.reverse||joint.parent==null)continue;
-    var q=Quaternion.Inverse(joint.parent.rotation)*joint.rotation;
-    var axis=new Vector3(q.x,q.y,q.z);
-    joint.sin2=Mathf.Clamp01(axis.sqrMagnitude);
-    joint.axis=joint.sin2>1e-8f?axis/Mathf.Sqrt(joint.sin2):Vector3.zero;
+     var q=MotionMath.Compose(Quaternion.Inverse(joint.parent.rotation),joint.rotation);
+     MotionMath.Bend(q,out joint.axis,out joint.sin2);
    }
    var buffer=corrected.AsSpan();
+   float limit=.006f/baseScale;
    bool dirty=false;
    foreach(ref readonly var v in knuckles.AsSpan()){
-    var axis=v.digit.axis;
-    var radial=v.offset-axis*Vector3.Dot(v.offset,axis);
-    // Bound very tight folds. Never invert the near-singular 180° case.
-    float gain=1/Mathf.Sqrt(Mathf.Max(.36f,1-v.blend*v.digit.sin2))-1;
-    var point=v.original+Vector3.ClampMagnitude(radial*gain,.006f/baseScale);
-    if((point-buffer[v.index]).sqrMagnitude<=1e-12f)continue;
-    buffer[v.index]=point;dirty=true;
+    dirty|=MotionMath.Knuckle(ref buffer[v.index],v.original,v.offset,v.digit.axis,v.digit.sin2,v.blend,limit);
    }
    if(dirty)renderMesh.vertices=corrected;
   }
@@ -271,13 +268,31 @@ public static class FirstPersonHands {
   int sampledFrame=-1,revision=-1;
   float sampledScale;
   MotionContacts.Quality sampledQuality;
+#if CB_IL2CPP
+  // The wrapper alone does not guarantee the player kept the native call.
+  static readonly bool pairedRead=Il2CppInterop.Runtime.IL2CPP.il2cpp_resolve_icall(
+   "UnityEngine.Transform::GetPositionAndRotation_Injected")!=IntPtr.Zero;
+#elif UNITY_EDITOR
+  internal static bool pairedRead=true;
+#else
+  static readonly bool pairedRead=true;
+#endif
+  // Check and capture the same sample. A late finger edit in this frame
+  // must trigger a new pose without rereading the whole skeleton.
   bool Changed(){
-   if(sampledFrame!=Time.frameCount||sampledScale!=Scale||revision!=values.Revision||sampledQuality!=ContactQuality)return true;
+   bool changed=sampledFrame!=Time.frameCount||sampledScale!=Scale||revision!=values.Revision||sampledQuality!=ContactQuality;
    foreach(var joint in order){
     var t=host[joint.index];
-    if(!t.position.Equals(joint.sourcePosition)||!t.rotation.Equals(joint.sourceRotation))return true;
+    Vector3 p;Quaternion q;
+    if(pairedRead)t.GetPositionAndRotation(out p,out q);
+    else{p=t.position;q=t.rotation;}
+    if(!changed){
+     var a=joint.sourcePosition;var b=joint.sourceRotation;
+     changed=p.x!=a.x||p.y!=a.y||p.z!=a.z||q.x!=b.x||q.y!=b.y||q.z!=b.z||q.w!=b.w;
+    }
+    joint.sourcePosition=p;joint.sourceRotation=q;
    }
-   return false;
+   return changed;
   }
   readonly HandProfile data;
   readonly Rig.ContactSample[] samples=new Rig.ContactSample[2];
@@ -291,7 +306,7 @@ public static class FirstPersonHands {
    public int index;
    public Node parent;
    public bool reverse;
-   public Vector3 origin,point,sourcePosition,axis;
+   public Vector3 origin,offset,point,sourcePosition,axis;
    public float sin2;
    public Quaternion sourceRotation;
    public Quaternion align,rotation;
@@ -379,6 +394,7 @@ public static class FirstPersonHands {
      localCenter=(center/roots.Length-M("hand"))*.84f});
    }
    if(count!=12)throw new Exception("Missing palm landmarks");
+   foreach(var joint in order)if(joint.parent!=null)joint.offset=joint.origin-joint.parent.origin;
    // The sleeve follows the same scale. Blend palm and forearm fits so the
    // automatic point leaves travel for the strength slider, even on tiny rigs.
    float sleeve=0;
@@ -434,18 +450,15 @@ public static class FirstPersonHands {
    }
    foreach(var j in order)if(j.reverse&&(j.parent==wrist||j.parent.parent==wrist))j.point+=offset;
   }
-  public void Pose(){
+  void Pose(){
    float size=baseScale*Scale;
    sampledFrame=Time.frameCount;sampledScale=Scale;revision=values.Revision;sampledQuality=ContactQuality;
    foreach(var j in order){
-    j.sourcePosition=host[j.index].position;j.sourceRotation=host[j.index].rotation;
-   }
-   foreach(var j in order){
-    j.rotation=j.sourceRotation*inverseBind[j.index]*j.align;
+    j.rotation=MotionMath.Compose(MotionMath.Compose(j.sourceRotation,inverseBind[j.index]),j.align);
     if(j.parent==null){
      var palm=palms[j==palms[0].wrist?0:1];
-     j.point=palm.Target()-j.rotation*(palm.localCenter*size);
-    }else j.point=j.parent.point+(j.reverse?j.rotation:j.parent.rotation)*((j.origin-j.parent.origin)*size);
+     j.point=MotionMath.Origin(palm.Target(),j.rotation,palm.localCenter,size);
+    }else j.point=MotionMath.Place(j.parent.point,j.reverse?j.rotation:j.parent.rotation,j.offset,size);
    }
    float gain=ContactQuality==MotionContacts.Quality.Legacy?0:values["fp"];
    int count=ContactQuality<=MotionContacts.Quality.Low?0:ContactQuality==MotionContacts.Quality.Medium?2:5;
@@ -478,10 +491,12 @@ public static class FirstPersonHands {
     }
     samples[h]=sample;
    }
+   var poses=matrices.AsSpan();
+   var uniform=Vector3.one*size;
    foreach(var j in order){
     int i=j.index;
-    var pivot=Matrix4x4.TRS(j.point-j.rotation*(j.origin*size),j.rotation,Vector3.one*size);
-    matrices[i]=host[i].worldToLocalMatrix*pivot;
+    var pivot=Matrix4x4.TRS(MotionMath.Origin(j.point,j.rotation,j.origin,size),j.rotation,uniform);
+    poses[i]=host[i].worldToLocalMatrix*pivot;
    }
    PreserveKnuckles();
    renderMesh.bindposes=matrices;

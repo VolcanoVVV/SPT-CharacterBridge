@@ -24,6 +24,7 @@ internal sealed class PortraitConfiguration : IDisposable
     internal readonly GazeSettings Gaze = new();
     internal readonly ConfigEntry<KeyboardShortcut> InspectionShortcut;
     internal WorkshopRuntime Workshop;
+    internal bool AdaptiveContacts { get; private set; }
     internal MotionContacts.Quality Contacts { get; private set; } = MotionContacts.Quality.High;
     internal float BodyGain = 1, HairDrag = 1;
     internal bool Cull = true, TerrainFeet = true;
@@ -32,6 +33,7 @@ internal sealed class PortraitConfiguration : IDisposable
     internal string Body = OverviewRuntime.VisualMode;
     internal bool SharingFailed;
     internal bool Shared = true, Local = true, SmoothLenses = true;
+    internal bool Transient = true, Partition = true;
     internal PortraitRoleSettings BindRole(Profile profile, UnityEngine.Material[] materials, UnityEngine.Mesh mesh)
     {
         var settings = new PortraitRoleSettings(this, file, profile, materials, mesh);
@@ -48,7 +50,10 @@ internal sealed class PortraitConfiguration : IDisposable
         Bind("身体适配","模式",OverviewRuntime.VisualMode,"纯外观保留原版视点和判定。视角跟随仅移动非开镜画面。完整身体同步离线玩家骨架、碰撞体和镜头，空间不足时保留原判定。",
             v => Body = v, new AcceptableValueList<string>(OverviewRuntime.VisualMode, OverviewRuntime.ViewMode, OverviewRuntime.BodyMode));
         Bind("优化","Portrait 2.0",true,"允许兼容预览共用颜色缓冲。",v => Shared = v);
-        Bind("优化","局部合成",true,"在支持的 D3D11 相机上限制最终合成区域。需要 Portrait 2.0。游戏缺少裁剪接口时自动使用完整画面合成。",v => Local = v);
+        Bind("优化","临时颜色缓冲",true,"在支持的 D3D11 镜头中复用全分辨率颜色缓冲，相机停用后归还。需要 Portrait 2.0。",v => Transient = v);
+        Bind("优化","分区捕获",true,"让画面区域互不重叠的预览角色共用临时颜色缓冲。依赖临时颜色缓冲和局部合成。",v => Partition = v);
+        Bind("优化","远景自阴影分级",false,"战局完整视口下，使用清晰档和角色距离分级时，按屏幕占比分别缩小中远景的头部和身体阴影贴图。可能改变远处阴影细节。",v => Style.adaptiveShadows = v);
+        Bind("优化","局部合成",true,"在支持的 D3D11 相机上限制最终合成区域。需要 Portrait 2.0。优先使用原生裁剪，缺少接口时使用着色器裁剪。未知滤镜及不适合裁剪的视图保持完整合成。",v => Local = v);
         Bind("渲染","平滑眼镜镜片",true,"为预览眼镜应用连续透明度。",v => SmoothLenses = v);
         Knob("动作","第一人称手臂放大",1,0,ArmSize.MaxStrength,"仅调整第一人称手部与袖口。0 为原尺寸，1 为自动适配。",v => ArmStrength = v);
         Bind("环境光照","跟随夜视与热成像",true,"根据玩家主相机或瞄具的设备状态保留游戏夜视滤镜和热成像调色板。",v => FollowSensors = v);
@@ -58,12 +63,14 @@ internal sealed class PortraitConfiguration : IDisposable
         Knob("动作","身体惯性",1,0,1.5f,"调节支持形变的身体区域的惯性回弹。",v => BodyGain = v);
         Knob("动作","发丝迎风",1,0,1.5f,"调节移动时发束响应的幅度。",v => HairDrag = v);
         Bind("优化","暂停不可见模型的二次运动",true,"保留主骨架和动作时钟。",v => Cull = v);
-        Bind("优化","角色碰撞精度","高","调节挂件、衣物与手掌的接触精度。", v => Contacts = v switch
-        {
-            "原有" => MotionContacts.Quality.Legacy, "低" => MotionContacts.Quality.Low,
-            "中" => MotionContacts.Quality.Medium, "极高" => MotionContacts.Quality.Ultra,
-            _ => MotionContacts.Quality.High
-        }, new AcceptableValueList<string>("原有","低","中","高","极高"));
+        Bind("优化","角色碰撞精度","高","自动以高档为基础。持续低帧率时减少一轮衣物和挂件接触迭代，保留手部精度。", v => {
+            AdaptiveContacts = v == "自动";
+            Contacts = v switch {
+                "原有" => MotionContacts.Quality.Legacy, "低" => MotionContacts.Quality.Low,
+                "中" => MotionContacts.Quality.Medium, "极高" => MotionContacts.Quality.Ultra,
+                _ => MotionContacts.Quality.High
+            };
+        }, new AcceptableValueList<string>("原有","低","中","高","极高","自动"));
         const string gaze = "动作视线";
         Bind(gaze,"启用镜头注视",true,"关闭后还原动作朝向。",v => Gaze.enabled = v);
         Bind(gaze,"主界面待机注视",true,"角色预览待机时看向镜头。",v => Gaze.idle = v);

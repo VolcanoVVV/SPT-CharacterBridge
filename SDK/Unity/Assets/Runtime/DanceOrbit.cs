@@ -82,8 +82,8 @@ public sealed class DanceOrbit {
  Quaternion appliedRotation;
  Vector3 worldPosition;
  Quaternion worldRotation;
- Matrix4x4 priorMatrix;
- bool priorOcclusion,customMatrix,visibilityOwned;
+ Matrix4x4 priorMatrix,priorView;
+ bool priorOcclusion,customMatrix,customView,visibilityOwned;
  internal Vector3 NativePosition {get;private set;}
  void BeginVisibility(Camera camera){
   NativePosition=camera.transform.position;
@@ -91,6 +91,9 @@ public sealed class DanceOrbit {
   priorMatrix=camera.cullingMatrix;
   camera.ResetCullingMatrix();
   customMatrix=!camera.cullingMatrix.Equals(priorMatrix);
+  priorView=camera.worldToCameraMatrix;
+  camera.ResetWorldToCameraMatrix();
+  customView=!camera.worldToCameraMatrix.Equals(priorView);
   visibilityOwned=true;
  }
  // Let Unity derive the frustum from the orbit, including any later FOV
@@ -98,6 +101,9 @@ public sealed class DanceOrbit {
  // for a reverse shot from the other side of the player.
  static void RefreshVisibility(Camera camera){
   camera.useOcclusionCulling=false;
+  // An explicit view survives Transform changes and ResetCullingMatrix.
+  // Derive both matrices from the same final orbit pose, in that order.
+  camera.ResetWorldToCameraMatrix();
   camera.ResetCullingMatrix();
  }
  internal bool Stage(Camera cam,Vector3 pivot,int mask,float dt,float weight,float stature){
@@ -191,6 +197,10 @@ public sealed class DanceOrbit {
     cam.ResetCullingMatrix();
     if(!current.Equals(cam.cullingMatrix))cam.cullingMatrix=current;
     else if(customMatrix)cam.cullingMatrix=priorMatrix;
+    var view=cam.worldToCameraMatrix;
+    cam.ResetWorldToCameraMatrix();
+    if(!view.Equals(cam.worldToCameraMatrix))cam.worldToCameraMatrix=view;
+    else if(customView)cam.worldToCameraMatrix=priorView;
    }
   }
   if(!cam)return;

@@ -244,7 +244,16 @@ internal sealed partial class WorkshopRuntime
                     strengthAtBind = owner.surface.Value;
                 }
                 if (Environment.TickCount64 >= next || SelectedMask != mask || owner.stack.Value != layered ||
-                    previousHand != held || loose != owner.looseWearables.Value || dressing != owner.autoFit.Value) Refresh();
+                    previousHand != held || loose != owner.looseWearables.Value || dressing != owner.autoFit.Value)
+                {
+                    long start = rig.Preview ? 0 : Diagnostics.FrameTrace.Start();
+                    Refresh();
+                    if (start != 0 && Diagnostics.FrameTrace.Current is { } trace)
+                    {
+                        trace.Work.Refresh += Diagnostics.FrameTrace.Since(start);
+                        trace.Work.Refreshes++;
+                    }
+                }
                 foreach (var binding in bindings.Values) binding.Update();
                 ApplySurface();
             }

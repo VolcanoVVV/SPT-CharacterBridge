@@ -74,12 +74,13 @@ public sealed partial class Rig {
    sample=new ContactSample{weight=gain,target=native,before=(native-actual).magnitude};
    if(quality>0&&gain>0){
     Vector3 torque=default;
+    var wristPosition=wrist.dst.position;
     float inertia=0;
     for(int d=0;d<(quality==1?2:5);d++){
      if(!valid[d])continue;
      var c=digits[d*3+2];
      pads[d]=c.src.position+c.src.rotation*c.pad;
-     var current=c.dst.position+c.dst.rotation*c.padLocal-wrist.dst.position-actual;
+     var current=c.dst.position+c.dst.rotation*c.padLocal-wristPosition-actual;
      var desired=(pads[d]-pos)*scale-native;
      var priority=d==0?2*settings["thumb"]:settings["fingers"];
      torque+=Vector3.Cross(current,desired)*priority;
@@ -111,7 +112,8 @@ public sealed partial class Rig {
     if(!valid[d])continue;
     // Follow the last segment as well as the proximal direction. Use calibrated
     // distal axes to keep open and pointing poses from acquiring extra curl.
-    var u=b.src.position-a.src.position;var v=c.src.position-b.src.position;
+    var middle=b.src.position;
+    var u=middle-a.src.position;var v=c.src.position-middle;
     float curl=Vector3.Angle(u,v);
     float gain=(d==0?values["thumb"]:values["fingers"])*strength;
     gain*=d==0?1:Mathf.Lerp(.22f,1,Mathf.InverseLerp(4,35,curl));
@@ -120,15 +122,19 @@ public sealed partial class Rig {
     var end=c.dst.position+c.dst.rotation*c.padLocal;
     var error=goal-end;
     sample.padBefore+=error.magnitude;
-    var qa=PadFit.Swing(end-a.dst.position,error,d==0?19:10,gain);
+    // A joint's own rotation only moves its descendants. Read the next
+    // pivot after its parent's correction and retain it for this solve.
+    var root=a.dst.position;
+    var qa=PadFit.Swing(end-root,error,d==0?19:10,gain);
     a.dst.rotation=qa*a.dst.rotation;
-    end=a.dst.position+qa*(end-a.dst.position);
-    var qb=PadFit.Swing(end-b.dst.position,goal-end,d==0?11:8,gain);
-    qb=PadFit.Guard(qb,b.dst.position-a.dst.position,c.dst.position-b.dst.position,d==0);
-    var candidate=b.dst.position+qb*(end-b.dst.position);
+    end=root+qa*(end-root);
+    var hinge=b.dst.position;
+    var qb=PadFit.Swing(end-hinge,goal-end,d==0?11:8,gain);
+    qb=PadFit.Guard(qb,hinge-root,c.dst.position-hinge,d==0);
+    var candidate=hinge+qb*(end-hinge);
     if((candidate-goal).sqrMagnitude>(end-goal).sqrMagnitude)qb=Quaternion.identity;
     b.dst.rotation=qb*b.dst.rotation;
-    end=b.dst.position+qb*(end-b.dst.position);
+    end=hinge+qb*(end-hinge);
     sample.padAfter+=(goal-end).magnitude;sample.digits++;
     if(d==0){sample.thumb=end;sample.thumbTarget=goal;}
    }

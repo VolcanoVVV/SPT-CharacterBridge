@@ -113,58 +113,97 @@ internal sealed class ActorShadows {
   // Keep every caster: hands and accessories may pass in front of the face.
   for(int i=0;i<mats.Length;i++)cb.DrawRenderer(skin,mats[i],i,pass);
  }
+ // Independent per camera and renderer. Store only the resolution decision,
+ // never animated depth. Even a stationary face can receive a moving hand.
+ internal sealed class Budget {
+  bool smallBody,smallHead;
+  internal void Reset(){smallBody=smallHead=false;}
+  internal int BodySize(int normal,float distance,float pixels){
+   smallBody=normal==512&&distance>=6&&pixels>0&&pixels<(smallBody?240:192);
+   return smallBody?256:normal;
+  }
+  internal int HeadSize(int normal,float distance,float pixels){
+   smallHead=normal==1024&&distance>=4&&pixels>0&&pixels<(smallHead?112:88);
+   return smallHead?512:normal;
+  }
+ }
+ internal int BodyPixels{get;private set;}
+ internal int HeadPixels{get;private set;}
+ internal int CasterDraws{get;private set;}
+ // The basis is invariant under animation until the key direction changes.
+ Vector3 lastLight,axisX,axisY;
+ bool axesValid;
+ void Axes(CommandBuffer cb,Vector3 light){
+  if(!axesValid||light.x!=lastLight.x||light.y!=lastLight.y||light.z!=lastLight.z){
+   axisX=Vector3.Cross(Mathf.Abs(light.y)>.985f?Vector3.forward:Vector3.up,light).normalized;
+   axisY=Vector3.Cross(light,axisX);
+   lastLight=light;axesValid=true;
+  }
+  cb.SetGlobalVector(AxisX,axisX);cb.SetGlobalVector(AxisY,axisY);
+ }
  public bool Record(CommandBuffer cb,Camera camera,SkinnedMeshRenderer skin,Transform anchor,
                     bool preview,Material[] mats,Transform eyeL,Transform eyeR,Transform head,Vector3 headUp,
-                    float headWidth,int height,float shadowWeight,bool studio,Vector3 skyAxis){
+                    float headWidth,int height,float shadowWeight,bool studio,Vector3 skyAxis,
+                    Bounds bounds,Budget budget){
   Detailed=usingHead=false;
-  // Toon shading must not reuse the previous actor's light when depth maps are disabled.
+  BodyPixels=HeadPixels=CasterDraws=0;
+  // The light also drives the Toon pass when the depth fields are disabled.
   var L=Direction(camera,skin.gameObject.layer,preview,studio,skyAxis,out float weight);
   cb.SetGlobalVector(LightAxis,L);
-  if(pass<0||strength<=0)return false;
-  // WTT clothing and first-person pieces use the host skeleton. Its origin
-  // may be at the feet, so fit the light volume to this visible piece.
-  var bounds=anchor?default(Bounds):skin.bounds;
-  var center=anchor?anchor.position:bounds.center;
-  float distance=camera.orthographic?0:Vector3.Distance(center,camera.transform.position);
-  if(distance>=18)return false;
+  if(pass<0||strength<=0||shadowWeight<=0||weight<=0){budget?.Reset();return false;}
+  bool anchored=anchor,ortho=camera.orthographic;
+  var center=anchored?anchor.position:bounds.center;
+  var tr=camera.transform;
+  var position=tr.position;
+  float distance=ortho?0:Vector3.Distance(center,position);
+  if(distance>=18){budget?.Reset();return false;}
   int size=distance<4?1024:512;
-  float width=anchor?Mathf.Max(1f,skin.sharedMesh.bounds.size.y*skin.transform.lossyScale.y*1.43f)
-                    : Mathf.Max(.25f,bounds.size.magnitude*1.05f);
-  if(!(width>0&&width<100))return false;
-
-  var x=Vector3.Cross(Mathf.Abs(L.y)>.985f?Vector3.forward:Vector3.up,L).normalized;
-  var y=Vector3.Cross(L,x);
+  float scale=anchored?skin.transform.lossyScale.y:1;
+  float width=anchored?Mathf.Max(1f,skin.sharedMesh.bounds.size.y*scale*1.43f)
+                      :Mathf.Max(.25f,bounds.size.magnitude*1.05f);
+  if(!(width>0&&width<100)){budget?.Reset();return false;}
   float fade=1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(10,18,distance));
-  cb.SetGlobalVector(AxisX,x);cb.SetGlobalVector(AxisY,y);
-  // Anchor the tighter kernel to the animated eyes, so that jaw and neck
-  // receivers keep their original filtering as the head turns.
-  Vector4 focus=Vector4.zero;
-  if(eyeL&&eyeR&&faceFocus>0){
-   Vector3 brow=(eyeL.position+eyeR.position)*.5f;
+  float power=strength*fade*weight*shadowWeight;
+  if(!(power>0)){budget?.Reset();return false;}
+  Axes(cb,L);
+  bool pair=eyeL&&eyeR;
+  bool canDetail=quality>0&&headWidth>0&&pair&&anchored&&distance<6;
+  Vector3 eyes=pair&&(faceFocus>0||canDetail)?(eyeL.position+eyeR.position)*.5f:default;
+  Vector4 focus=default;
+  if(pair&&faceFocus>0){
+   Vector3 brow=eyes;
    if(head)brow+=head.rotation*headUp*.045f;
    focus=brow;
    focus.w=faceFocus*(1-CharacterDetail.Fade(distance,3,7));
   }
   cb.SetGlobalVector(FaceFocus,focus);
-  float power=strength*fade*weight*shadowWeight;
-  if(quality>0&&headWidth>0&&eyeL&&eyeR&&anchor&&distance<6){
-   var eyes=(eyeL.position+eyeR.position)*.5f;
-   var tr=camera.transform;
-   float depth=Vector3.Dot(tr.forward,eyes-tr.position);
-   float scale=Mathf.Abs(skin.transform.lossyScale.y);
-   // Trigger on projected size, not distance alone: includes orthographic
-   // previews and small thumbnails. No full-screen texture is allocated.
-   float pixels=height*.1f*scale*Mathf.Abs(camera.projectionMatrix.m11)/(camera.orthographic?1:Mathf.Max(depth,.01f));
+  if(canDetail){
+   float depth=Vector3.Dot(tr.forward,eyes-position);
+   scale=Mathf.Abs(scale);
+   float pixels=height*.1f*scale*Mathf.Abs(camera.projectionMatrix.m11)/(ortho?1:Mathf.Max(depth,.01f));
    float mix=Mathf.SmoothStep(0,1,Mathf.InverseLerp(64,155,pixels))*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(3,6,distance)));
    if(depth>0&&mix>0&&headWidth*scale<width){
     int resolution=quality>=2&&pixels>240?2048:1024;
     if(quality>=2&&distance<3&&pixels>155)size=2048;
+    if(budget!=null)resolution=budget.HeadSize(resolution,distance,pixels);
     detail=new Field(Detail,resolution,Vector3.Lerp(center,eyes,mix),Mathf.Lerp(width,headWidth*scale,mix),power,softness);
     Detailed=true;
+    HeadPixels=resolution*resolution;
     Depth(cb,detail,skin,mats);
    }
   }
+  if(!Detailed)budget?.HeadSize(0,0,0);
+  if(budget!=null&&distance>=6){
+   // Use the nearest possible view depth and the whole animated bounds.
+   // Off-axis and zoomed subjects must not be demoted by distance alone.
+   float radius=bounds.extents.magnitude;
+   float nearest=Vector3.Dot(tr.forward,bounds.center-position)-radius;
+   float footprint=nearest>0?height*radius*Mathf.Abs(camera.projectionMatrix.m11)/nearest:float.PositiveInfinity;
+   size=budget.BodySize(size,distance,footprint);
+  }else budget?.BodySize(0,0,0);
   body=new Field(Body,size,center,width,power,softness);
+  BodyPixels=size*size;
+  CasterDraws=mats.Length*(Detailed?2:1);
   Depth(cb,body,skin,mats);
   body.Bind(cb);
   return true;

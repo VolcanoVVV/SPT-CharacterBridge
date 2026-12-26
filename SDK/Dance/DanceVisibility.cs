@@ -63,6 +63,17 @@ public sealed partial class DancePlugin {
    if(plugin!=null&&plugin.InOrbit&&Environment.CurrentManagedThreadId==plugin.mainThread)
     plugin.OrbitCamera(__0);
   }
+  // A camera listener may reapply a cached first-person view during
+  // FireOnPreCull. Reassert the already stepped orbit at the last boundary
+  // before native culling. Never update a scope, UI or spectator camera.
+  [PatchPostfix, HarmonyPriority(Priority.Last)]
+  static void Postfix(Camera __0){
+   var plugin=owner;
+   if(plugin==null||!plugin.InOrbit||Environment.CurrentManagedThreadId!=plugin.mainThread||
+      __0!=plugin.danceCamera)return;
+   plugin.OrbitCamera(__0);
+   if(!plugin.viewFailed&&plugin.replacedIndex>=0)plugin.UpdateOrbitView();
+  }
  }
  bool InOrbit=>observing||returning;
 

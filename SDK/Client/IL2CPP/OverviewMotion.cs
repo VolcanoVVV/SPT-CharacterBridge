@@ -13,7 +13,8 @@ internal sealed class OverviewMotion : IDisposable {
     SecondaryMotion secondary;
     internal PmxPlayer Performance => performance;
     internal SecondaryMotion Secondary => secondary;
-    internal bool Cull, DistanceLod;
+    internal bool Cull, DistanceLod, AdaptiveContacts;
+    ContactBudget contactBudget;
     internal MotionContacts.Quality Quality = MotionContacts.Quality.High;
     readonly CharacterDetail detail = new CharacterDetail();
     float springDelta;
@@ -143,27 +144,71 @@ internal sealed class OverviewMotion : IDisposable {
     internal void Animate(float dt, bool blink, bool ambient, int action, float elapsed, float? heading, float yaw,
                           bool follow, OverviewOptics optics = null, OverviewGaze gaze = null) {
         var art = rig.P.art;
+#if CB_IL2CPP
+        var trace = !rig.Preview ? Diagnostics.FrameTrace.Current : null;
+        long start = trace != null ? Diagnostics.FrameTrace.Start() : 0;
+#endif
         animation.Animate(dt, blink && !Far, ambient && !Far, action, elapsed, heading, yaw);
         bool visible = rig.Preview || !Cull || rig.Skin.isVisible;
 #if CB_IL2CPP
         Plant(dt, visible && !Far);
+        if (trace != null) {
+            trace.Work.Action |= action != 0 || animation.ActionId != 0;
+            trace.Work.Animation += Diagnostics.FrameTrace.Since(start);
+            start = Diagnostics.FrameTrace.Start();
+        }
 #endif
         animation.Physics(dt, art.cloth, art.tissue, visible && !Far);
+#if CB_IL2CPP
+        if (trace != null) {
+            trace.Work.Cloth += Diagnostics.FrameTrace.Since(start);
+            start = Diagnostics.FrameTrace.Start();
+        }
+#endif
         if (secondary != null) {
             bool sleep = !visible || Far;
             float step = rig.Detail == CharacterDetail.Level.Full ? dt : springDelta;
+            secondary.ReducePasses = contactBudget.Update(dt, AdaptiveContacts && !sleep &&
+                !rig.Preview && rig.Detail == CharacterDetail.Level.Full && Quality == MotionContacts.Quality.High);
             if (sleep || !sleeping && step <= 0) secondary.ReducedPose(sleep, visible && dt > 0);
+#if CB_IL2CPP
+            else if (trace != null && (sleeping || step > 0)) {
+                secondary.Step(sleeping ? .15f : step, art.hair, art.cloth, art.ornaments, art.blink, art.ambient, trace.Motion);
+                trace.AddMotion();
+            }
+#endif
             else secondary.Step(sleeping ? .15f : step, art.hair, art.cloth, art.ornaments, art.blink, art.ambient);
             sleeping = sleep;
+#if CB_IL2CPP
+            if (trace != null) trace.Work.Secondary += Diagnostics.FrameTrace.Since(start);
+#endif
         }
         if (Far) return;
         if (performance != null && visible) {
+#if CB_IL2CPP
+            if (trace != null) start = Diagnostics.FrameTrace.Start();
+#endif
             performance.Face = animation.Face;
             performance.Mix = animation.FaceMix;
             performance.Step(dt, animation.ActionId, Mathf.Max(0, elapsed));
+#if CB_IL2CPP
+            if (trace != null) trace.Work.Pmx += Diagnostics.FrameTrace.Since(start);
+#endif
         }
+#if CB_IL2CPP
+        if (trace != null) start = Diagnostics.FrameTrace.Start();
+#endif
         optics?.Apply(dt, animation);
+#if CB_IL2CPP
+        if (trace != null) {
+            trace.Work.Optics += Diagnostics.FrameTrace.Since(start);
+            start = Diagnostics.FrameTrace.Start();
+        }
+#endif
         gaze?.Step(dt, animation.EyeMotionActive, optics?.Motion ?? 1, animation.ActionId != 0, follow);
+#if CB_IL2CPP
+        if (trace != null) trace.Work.Gaze += Diagnostics.FrameTrace.Since(start);
+#endif
     }
 
     public void Dispose() {

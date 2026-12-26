@@ -1,6 +1,21 @@
 using UnityEngine;
 
 namespace CharacterBridge {
+ // Explicit opt-in only. Use real frame deltas, never a batched spring step.
+ // Retain High coverage even while saving the third relaxation pass.
+ internal struct ContactBudget {
+  bool reduced;
+  float elapsed;
+  internal bool Update(float dt,bool enabled){
+   if(!enabled){this=default;return false;}
+   if(!(dt>0 && dt<.12f)){elapsed=0;return reduced;}
+   bool sustained=reduced?dt<1f/55:dt>1f/44;
+   elapsed=sustained?elapsed+dt:0;
+   if(elapsed>=(reduced?1.5f:.65f)){reduced=!reduced;elapsed=0;}
+   return reduced;
+  }
+ }
+
 // One state per animated clone. Projected distance protects zoomed views.
 // Rendering uses the actual draw camera, never the previous camera's tier.
 public sealed class CharacterDetail {

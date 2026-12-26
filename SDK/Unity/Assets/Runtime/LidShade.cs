@@ -140,20 +140,24 @@ public sealed class LidShade:IDisposable {
   left=Read(leftId);right=Read(rightId);
  }
  public void FromNative(float alpha){strength=(1-NativeWeight)*Mathf.Clamp01(alpha);}
- internal void Record(CommandBuffer cmd,SkinnedMeshRenderer skin,Material mat,int slot,EyeLight light,float distance,bool night){
-  if(!Available||!settings.enabled||strength<=.0001f||distance>=28||slot>=map.regions.Length)return;
+ internal bool CanRecord(float distance)=>settings.enabled&&strength>.0001f&&distance<28&&Available;
+ internal void Record(CommandBuffer cmd,SkinnedMeshRenderer skin,Material mat,int slot,EyeLight light,float distance,bool night,ref bool bound){
+  if(slot>=map.regions.Length)return;
   int kind=map.regions[slot];if(kind==0)return;
   var s=settings;
-  float gain=strength*(1-CharacterDetail.Fade(distance,14,28));
-  var color=s.shadowColor;
-  float warmth=s.shadowTint;
-  cmd.SetGlobalMatrix(TransformId,map.inverseBind*anchor.worldToLocalMatrix);
-  cmd.SetGlobalVector(A,map.left);cmd.SetGlobalVector(B,map.right);
-  cmd.SetGlobalVector(Shape,new Vector4(s.coverage,s.softness,s.curve,s.offset));
-  cmd.SetGlobalVector(Tone,new Vector4(Mathf.Clamp01(color.r+.18f*warmth),Mathf.Clamp01(color.g),Mathf.Clamp01(color.b-.18f*warmth),gain));
-  cmd.SetGlobalVector(Blend,new Vector4(s.irisShadow,s.whiteShadow,s.highlightGuard,s.shade));
-  cmd.SetGlobalVector(Env,new Vector4(light.direction.x,light.direction.y,light.level,light.beam));
-  cmd.SetGlobalVector(Extra,new Vector4(s.socket,s.sphere,s.lash,night?0:s.tear));
+  if(!bound){
+   float gain=strength*(1-CharacterDetail.Fade(distance,14,28));
+   var color=s.shadowColor;
+   float warmth=s.shadowTint;
+   cmd.SetGlobalMatrix(TransformId,map.inverseBind*anchor.worldToLocalMatrix);
+   cmd.SetGlobalVector(A,map.left);cmd.SetGlobalVector(B,map.right);
+   cmd.SetGlobalVector(Shape,new Vector4(s.coverage,s.softness,s.curve,s.offset));
+   cmd.SetGlobalVector(Tone,new Vector4(Mathf.Clamp01(color.r+.18f*warmth),Mathf.Clamp01(color.g),Mathf.Clamp01(color.b-.18f*warmth),gain));
+   cmd.SetGlobalVector(Blend,new Vector4(s.irisShadow,s.whiteShadow,s.highlightGuard,s.shade));
+   cmd.SetGlobalVector(Env,new Vector4(light.direction.x,light.direction.y,light.level,light.beam));
+   cmd.SetGlobalVector(Extra,new Vector4(s.socket,s.sphere,s.lash,night?0:s.tear));
+   bound=true;
+  }
   cmd.SetGlobalVector(Region,new Vector4(kind,left,right,s.cornea));
   var tex=mat.HasProperty("_MainTex")?mat.GetTexture("_MainTex"):null;
   cmd.SetGlobalTexture(Atlas,tex?tex:Texture2D.grayTexture);

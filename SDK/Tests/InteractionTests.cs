@@ -63,7 +63,124 @@ public static class InteractionTests {
    Debug.Log("ANIMATOR STATE PASS reads=1000 bytes="+bytes);
   }finally{Object.DestroyImmediate(root);Object.DestroyImmediate(other);Object.DestroyImmediate(controller);}
  }
- public static void Rifles(){CheckAnimator();Run(true);}
+ public static void Rifles(){CheckMotionMath();CheckPmxMaterials();CheckAnimator();Run(true);}
+ static void CheckPmxMaterials(){
+  var rng=new System.Random(48391);
+  float Next()=>(float)(rng.NextDouble()*5-1);
+  var v=new float[28];
+  Vector4 actual=Vector4.one,edge=Vector4.one,gloss=Vector4.zero;
+  Vector4 t=actual,e=edge,g=gloss;
+  for(int n=0;n<8192;n++){
+   if(n%8==0){
+    t=actual=PmxMaterialMath.Four(Next(),Next(),Next(),Next());
+    e=edge=Vector4.one;g=gloss=Vector4.zero;
+   }
+   for(int j=0;j<v.Length;j++)v[j]=Next();
+   bool mul=(n&1)==0;
+   float a=n%5==0?1:n%7==0?0:(float)(rng.NextDouble()*2-1);
+   float Blend(float x,float value)=>mul?x*Mathf.LerpUnclamped(1,value,a):x+value*a;
+   for(int i=0;i<4;i++){
+    t[i]=Mathf.Clamp(Blend(Blend(t[i],v[i]),v[16+i]),0,4);
+    e[i]=Mathf.Clamp(Blend(e[i],v[11+i]),0,4);
+    g[i]+=a*((mul?v[20+i]-1:v[20+i])+.25f*(mul?v[4+i]-1:v[4+i]));
+   }
+   PmxMaterialMath.Apply(ref actual,ref edge,ref gloss,v,mul,a);
+   if(!actual.Equals(t)||!edge.Equals(e)||!gloss.Equals(g))
+    throw new Exception($"PMX material sample {n} actual={actual:R}/{edge:R}/{gloss:R} expected={t:R}/{e:R}/{g:R}");
+  }
+  Check(!PmxMaterialMath.Equal(Vector4.zero,new Vector4(0,0,0,1e-8f)),"Small alpha change lost");
+  Debug.Log("PMX MATERIAL MATH PASS samples=8192");
+ }
+ static void CheckMotionMath(){
+  CheckHandMath();
+  var rng=new System.Random(7391);
+  float Unit()=>(float)rng.NextDouble();
+  Vector3 RandomPoint()=>new Vector3(Unit()-.5f,Unit()-.5f,Unit()-.5f);
+  float peak=0;
+  void Compare(Vector3 a,Vector3 b){
+   float error=(a-b).magnitude;
+   Check(error<=1e-6f,"motion kernel mismatch");
+   peak=Mathf.Max(peak,error);
+  }
+  foreach(int rate in new[]{30,60,120}){
+   float dt=1f/rate;
+   for(int i=0;i<4096;i++){
+    var original=RandomPoint();
+    var offset=RandomPoint()*.03f;
+    var axis=i%17==0?Vector3.zero:RandomPoint().normalized;
+    float sin2=i%3==0?1:Unit(),blend=i%5==0?1:Unit(),limit=.006f/(.3f+Unit());
+    var radial=offset-axis*Vector3.Dot(offset,axis);
+    float gain=1/Mathf.Sqrt(Mathf.Max(.36f,1-blend*sin2))-1;
+    var expected=original+Vector3.ClampMagnitude(radial*gain,limit);
+    var point=original;
+    bool written=MotionMath.Knuckle(ref point,original,offset,axis,sin2,blend,limit);
+    Check(written==((expected-original).sqrMagnitude>1e-12f),"knuckle dirty flag");
+    Compare(point,written?expected:original);
+    Check(!MotionMath.Knuckle(ref point,original,offset,axis,sin2,blend,limit),"stable hand upload");
+
+    var a=RandomPoint();var b=i%7==0?a:RandomPoint();
+    point=i%13==0?a:a+offset;
+    var dir=b-a;
+    var line=a+dir*Mathf.Clamp01(Vector3.Dot(point-a,dir)/Mathf.Max(.00001f,dir.sqrMagnitude));
+    var diff=point-line;float q=diff.sqrMagnitude,radius=Unit()*.04f;
+    expected=q<radius*radius&&q>1e-9f?line+diff*(radius/Mathf.Sqrt(q)):point;
+    MotionMath.Push(ref point,a,b,radius);
+    Compare(point,expected);
+
+    var move=RandomPoint()*.04f;var travel=RandomPoint()*.03f;
+    float carry=.84f+.1f*Unit();
+    var drive=Vector3.ClampMagnitude(move-carry*travel,dt*.75f);
+    Compare(MotionMath.Drive(move,travel,carry,dt),drive);
+    var velocity=RandomPoint();var drag=RandomPoint()*.01f;var target=RandomPoint()*.2f;
+    float inertia=Unit(),k=5+Unit()*45,d=k*.7f,w=Mathf.Sqrt(k*k-d*d);
+    float decay=Mathf.Exp(-d*dt),c=Mathf.Cos(w*dt),s=Mathf.Sin(w*dt)/w;
+    var err=offset-target-drag-drive*inertia;
+    var delta=decay*((c+d*s)*err+s*velocity);
+    var next=decay*((c-d*s)*velocity-k*k*s*err);
+    Compare(MotionMath.Spring(ref velocity,offset,target,drag,drive,inertia,decay,c,d,s,k),delta);
+    Compare(velocity,next);
+    Compare(MotionMath.Cross(move,axis),Vector3.Cross(move,axis));
+    Compare(MotionMath.Scale(target,offset),Vector3.Scale(target,offset));
+    var frame=Matrix4x4.TRS(move,Quaternion.Euler(axis*90),Vector3.one+offset);
+    Compare(MotionMath.Point(frame,target),frame.MultiplyPoint3x4(target));
+    Compare(MotionMath.Divide(offset,dt),offset/dt);
+    Compare(MotionMath.Mix(move,target,sin2),Vector3.Lerp(move,target,sin2));
+   }
+  }
+  Debug.Log($"MOTION MATH peak={peak:R}");
+  Debug.Log("MOTION MATH PASS samples=12288");
+ }
+ static void CheckHandMath(){
+  var rng=new System.Random(45102);
+  float Signed()=>(float)(rng.NextDouble()*2-1);
+  Vector3 Point()=>new Vector3(Signed(),Signed(),Signed());
+  for(int i=0;i<4096;i++){
+   var a=Quaternion.Euler(Point()*180);
+   var b=Quaternion.Euler(Point()*180);
+   var p=Point();var delta=Point()*.04f;
+   float scale=.4f+.6f*(1+Signed());
+   var q=MotionMath.Compose(a,b);
+   Check(q.Equals(a*b),"rotation product");
+   Check(MotionMath.Place(p,q,delta,scale).Equals(p+q*(delta*scale)) &&
+         MotionMath.Origin(p,q,delta,scale).Equals(p-q*(delta*scale)),"hand pivot");
+   if(i%16==0)q=Quaternion.identity;
+   MotionMath.Bend(q,out var axis,out float sin2);
+   var v=new Vector3(q.x,q.y,q.z);
+   float sq=Mathf.Clamp01(v.sqrMagnitude);
+   Check(sq==sin2&&axis.Equals(sq>1e-8f?v/Mathf.Sqrt(sq):Vector3.zero),"knuckle axis");
+   var wrist=p-delta;
+   Vector3 direction=Point().normalized;
+   var local=MotionMath.Probe(a,p,wrist,scale,direction,out float contact);
+   var expected=a*(p-wrist)/scale;
+   float u=Vector3.Dot(expected,direction);
+   float factor=Mathf.InverseLerp(.065f,.032f,u)*Mathf.InverseLerp(-.085f,-.025f,u);
+   var basis=Point().normalized;
+   float clearance=Signed()*.012f;
+   float pressure=factor*Mathf.Clamp01((Vector3.Dot(expected,basis)-clearance)/.022f);
+   Check(local.Equals(expected)&&contact==factor&&MotionMath.Pressure(local,basis,clearance,contact)==pressure,"cuff pressure");
+  }
+  Debug.Log("HAND MATH PASS samples=4096");
+ }
  public static void Props()=>Run(false,true);
  public static void Wrists()=>Run(false,false,true);
  public static void WristBaseline()=>Run(false,false,true,true);
@@ -442,6 +559,30 @@ public static class InteractionTests {
    for(int j=0;j<120;j++)Curl(j);
    long bytes=GC.GetAllocatedBytesForCurrentThread()-prior;
    Check(bytes==0,"Moving finger allocations "+bytes);
+   // Both transform paths must capture late edits within one frame.
+   bool paired=FirstPersonHands.Binding.pairedRead;
+   try{
+    FirstPersonHands.Binding.pairedRead=false;
+    Curl(2);
+    var reference=mesh.bindposes;
+    skin.BakeMesh(baked);
+    var vertices=baked.vertices;
+    var shapes=Enumerable.Range(0,mesh.blendShapeCount).Select(skin.GetBlendShapeWeight).ToArray();
+    // Compare the same starting state. A round trip through another pose
+    // legitimately retains sub-micron differences below the upload limit.
+    FirstPersonHands.Binding.pairedRead=true;
+    Curl(2);
+    skin.BakeMesh(baked);
+    Check(reference.SequenceEqual(mesh.bindposes)&&vertices.SequenceEqual(baked.vertices)&&
+          shapes.SequenceEqual(Enumerable.Range(0,mesh.blendShapeCount).Select(skin.GetBlendShapeWeight)),
+          "hand sample parity");
+    Curl(45);
+    Check(!reference.SequenceEqual(mesh.bindposes),"late curl ignored");
+    foreach(var joint in pose.joints.Values)
+     Check(joint.sourcePosition.Equals(bones[joint.index].position)&&
+           joint.sourceRotation.Equals(bones[joint.index].rotation),"paired transform read");
+    Debug.Log("HAND SAMPLE PASS "+p.id);
+   }finally{FirstPersonHands.Binding.pairedRead=paired;}
    Debug.Log($"HAND VOLUME {p.id} count={samples} bytes={bytes} scale={fit.Scale:F3} boneError={worst*1000:F5}mm raw={1000*before/samples:F4}mm fitted={1000*after/samples:F4}mm");
    Check(worst<.00001f&&samples>100&&after<before*.55,"Finger proportions "+p.id);
   }finally{

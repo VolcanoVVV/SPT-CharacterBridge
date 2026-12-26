@@ -10,6 +10,7 @@ public sealed partial class Portrait {
  Material edge;
  Vector4 appliedTint,appliedParams;
  int appliedMask;
+ int edgeRevision;
  static float foldMix,foldPixels;
  static Vector4 inkControl=new Vector4(.82f,.68f,0,0);
  Vector4 appliedInk;
@@ -50,24 +51,30 @@ public sealed partial class Portrait {
  public static void SetFoldStyle(float strength,float width,float contrast){
   foldMix=Mathf.Clamp01(strength);foldPixels=Mathf.Clamp(width,0,4);contourParams.w=Mathf.Clamp01(contrast);
  }
- static void Folds(CommandBuffer cmd,Surface draw,Material mat,RenderTexture target,float nativePixels){
+ static void Folds(CommandBuffer cmd,Surface draw,Material mat,int targetWidth,int targetHeight,float nativePixels){
   if(!mat||foldMix<=0||foldPixels<=0||draw.distance>=26||mat.passCount<2)return;
-  float width=foldPixels*target.height/1080f*(1-CharacterDetail.Fade(draw.distance,14,26));
+  float width=foldPixels*targetHeight/1080f*(1-CharacterDetail.Fade(draw.distance,14,26));
   Color dye=contourTint;
   if(QualitySettings.activeColorSpace==ColorSpace.Linear)dye=dye.linear;
-  cmd.SetGlobalVector(strokeView,new Vector4(target.width,target.height,width,draw.guided?1:0));
+  cmd.SetGlobalVector(strokeView,new Vector4(targetWidth,targetHeight,width,draw.guided?1:0));
   float amount=foldMix*contourParams.x*(1-.85f*Mathf.SmoothStep(0,1,Mathf.Clamp01(nativePixels/1.2f)));
   cmd.SetGlobalVector(strokeColor,new Vector4(dye.r,dye.g,dye.b,amount));
+  VectorBinding eye=default,setup=default,transform=default,color=default;
+  Texture atlas=null;
   for(int i=0;i<draw.paint.Length;i++){
    if(draw.protectEyes[i]||draw.glass!=null&&draw.glass[i])continue;
    if(draw.lines!=null&&draw.lines.Contains(i))continue;
    var pen=draw.pens[i];
    if(pen.setup.y<=0)continue;
-   cmd.SetGlobalVector(socket,pen.face?draw.socketBind:Vector4.zero);
-   cmd.SetGlobalVector(penId,pen.setup);cmd.SetGlobalVector(penST,pen.st);
+   eye.Write(cmd,socket,pen.face?draw.socketBind:default);
+   setup.Write(cmd,penId,pen.setup);transform.Write(cmd,penST,pen.st);
    var tint=pen.tint;
    tint.a=draw.scene.InkExposure;
-   cmd.SetGlobalVector(penTint,tint);cmd.SetGlobalTexture(strokeAtlas,pen.atlas);
+   color.Write(cmd,penTint,tint);
+   if(!ReferenceEquals(atlas,pen.atlas)){
+    cmd.SetGlobalTexture(strokeAtlas,pen.atlas);
+    atlas=pen.atlas;
+   }
    cmd.DrawRenderer(draw.skin,mat,i,1);
   }
   cmd.SetGlobalTexture(strokeAtlas,Texture2D.whiteTexture);
@@ -77,6 +84,14 @@ public sealed partial class Portrait {
   cmd.SetGlobalVector(penId,Vector4.zero);cmd.SetGlobalVector(penST,Vector4.zero);cmd.SetGlobalVector(penTint,Vector4.zero);
  }
  public static void SetContour(Shader shader,Color dye,float opacity,float radius,bool solid){
+  if(!shader||contourShader!=shader){
+   HasLocalResolve=false;
+   if(shader&&shader.isSupported){
+    var probe=new Material(shader){hideFlags=HideFlags.HideAndDontSave};
+    try{HasLocalResolve=probe.FindPass("LocalPortrait")==4&&probe.FindPass("EdgeResolve")==0;}
+    finally{Free(probe);}
+   }
+  }
   contourShader=shader;
   contourTint=new Vector4(Mathf.Clamp01(dye.r),Mathf.Clamp01(dye.g),Mathf.Clamp01(dye.b),1);
   contourParams=new Vector4(Mathf.Clamp01(opacity*dye.a),Mathf.Clamp(radius,0,3),solid?1:0,contourParams.w);
@@ -90,6 +105,7 @@ public sealed partial class Portrait {
   return AssetBundle.LoadFromMemory(bytes.ToArray());
  }
  public bool ColoredContour=>edge;
+ internal static bool HasLocalResolve {get;private set;}
  Material ResolvePaint(){
   bool on=contourShader&&contourShader.isSupported&&contourParams.x>0&&contourParams.y>0;
   if(edge&&(!on||edge.shader!=contourShader)){
@@ -110,6 +126,7 @@ public sealed partial class Portrait {
    edge.SetVector("_Dye",contourTint);
    edge.SetVector("_Settings",contourParams);
    appliedMask=mode;appliedTint=contourTint;appliedParams=contourParams;
+   ++edgeRevision;
   }
   return mode<0?screen:edge;
  }

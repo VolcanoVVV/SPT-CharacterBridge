@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using M=CharacterBridge.MotionMath;
 namespace CharacterBridge {
 internal sealed class UpperContactSolver {
  readonly UpperContactProfile cfg;
@@ -20,6 +21,17 @@ internal sealed class UpperContactSolver {
  sealed class Arm {
   public Transform upper,elbow,hand;
   public readonly Transform[] finger=new Transform[15];
+  // Valid for exactly one IK pass. Corrections move the wrist and invalidate every finger.
+  public readonly Vector3[] points=new Vector3[15];
+  int mask;
+  public bool Has(int i)=>(mask&(1<<i))!=0;
+  public void SampleFingers(in Matrix4x4 to){
+   mask=0;
+   for(int i=0;i<finger.Length;i++){
+    var t=finger[i];if(!t)continue;
+    points[i]=M.Point(to,t.position);mask|=1<<i;
+   }
+  }
   Quaternion a,b,c;
   bool saved;
   Quaternion biasUpper=Quaternion.identity,biasLower=Quaternion.identity;
@@ -167,12 +179,13 @@ internal sealed class UpperContactSolver {
    float t=.1f*n;
    Probe(Vector3.Lerp(e,w,t),cfg.Forearm(t),t,record);
   }
-  if(a.finger[6])Probe(Vector3.Lerp(w,to.MultiplyPoint3x4(a.finger[6].position),.55f),unit*.69f,1,record);
+  a.SampleFingers(to);
+  if(a.Has(6))Probe(M.Mix(w,a.points[6],.55f),unit*.69f,1,record);
   for(int j=0;j<15;j++){
-   if(!a.finger[j])continue;
-   var f=to.MultiplyPoint3x4(a.finger[j].position);
+   if(!a.Has(j))continue;
+   var f=a.points[j];
    Probe(f,unit*(j%3==0?.345f:.265f),1,record);
-   if(j%3==2&&a.finger[j-1])Probe(f+(f-to.MultiplyPoint3x4(a.finger[j-1].position))*.76f,unit*.207f,1,record);
+   if(j%3==2&&a.Has(j-1))Probe(M.Add(f,M.Mul(M.Sub(f,a.points[j-1]),.76f)),unit*.207f,1,record);
   }
  }
  public void Solve(float dt,bool reset,float dance){
@@ -191,19 +204,19 @@ internal sealed class UpperContactSolver {
    Vector3 origin=to.MultiplyPoint3x4(arm.hand.position);
    Vector3 startElbow=to.MultiplyPoint3x4(arm.elbow.position);
    for(int pass=0;pass<4;pass++){
-    var elbow=to.MultiplyPoint3x4(arm.elbow.position);
-    var wrist=to.MultiplyPoint3x4(arm.hand.position);
+    var elbow=pass==0?startElbow:M.Point(to,arm.elbow.position);
+    var wrist=pass==0?origin:M.Point(to,arm.hand.position);
     Sample(arm,to,elbow,wrist,pass==0);
     if(accessory!=null&&gain>0&&accessory.Clearance>0){
      Vector3 avoid=Vector3.zero;
      accessory.Guard(wrist,unit*.64f,ref avoid);
-     if(arm.finger[6])accessory.Guard((wrist+to.MultiplyPoint3x4(arm.finger[6].position))*.5f,unit*.71f,ref avoid);
+     if(arm.Has(6))accessory.Guard((wrist+arm.points[6])*.5f,unit*.71f,ref avoid);
      if((wrist-centers[1]).sqrMagnitude<unit*unit*128){
       for(int finger=0;finger<15;finger++){
-       if(!arm.finger[finger])continue;
-       var point=to.MultiplyPoint3x4(arm.finger[finger].position);
+       if(!arm.Has(finger))continue;
+       var point=arm.points[finger];
        accessory.Guard(point,unit*.32f,ref avoid);
-       if(finger%3==2&&arm.finger[finger-1])accessory.Guard(point+(point-to.MultiplyPoint3x4(arm.finger[finger-1].position))*.85f,unit*.276f,ref avoid);
+       if(finger%3==2&&arm.Has(finger-1))accessory.Guard(point+(point-arm.points[finger-1])*.85f,unit*.276f,ref avoid);
       }
      }
      wPush+=avoid*accessory.Clearance;ePush+=avoid*(.55f*accessory.Clearance);

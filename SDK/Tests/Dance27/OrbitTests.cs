@@ -95,6 +95,26 @@ public static class OrbitTests {
    Check(cam.cullingMatrix.Equals(custom),"new matrix owner");
    cam.ResetCullingMatrix();
    Debug.Log("ORBIT CACHED MATRIX PASS reverse=visible restore=exact takeover=preserved");
+   var nativeView=cam.worldToCameraMatrix;
+   var cachedView=Matrix4x4.Translate(new Vector3(.25f,0,0))*nativeView;
+   cam.worldToCameraMatrix=cachedView;
+   OrbitWitness.Stage(orbit,cam,pivot,dt,1);
+   Check(GeometryUtility.TestPlanesAABB(GeometryUtility.CalculateFrustumPlanes(cam.cullingMatrix),behind),"cached world view");
+   var orbitView=cam.worldToCameraMatrix;
+   cam.worldToCameraMatrix=nativeView;
+   cam.cullingMatrix=fps;
+   OrbitWitness.Stage(orbit,cam,pivot,dt,1);
+   Check(cam.worldToCameraMatrix.Equals(orbitView)&&
+       GeometryUtility.TestPlanesAABB(GeometryUtility.CalculateFrustumPlanes(cam.cullingMatrix),behind),"late view override");
+   orbit.Restore();
+   Check(cam.worldToCameraMatrix.Equals(cachedView),"custom view restore");
+   cam.ResetWorldToCameraMatrix();
+   OrbitWitness.Stage(orbit,cam,pivot,dt,1);
+   cam.worldToCameraMatrix=cachedView;
+   orbit.Restore();
+   Check(cam.worldToCameraMatrix.Equals(cachedView),"new view owner");
+   cam.ResetWorldToCameraMatrix();
+   Debug.Log("ORBIT WORLD VIEW PASS");
    var eye=new OrbitEye();
    var eyeTransform=new GameObject("ControllerEye").transform;
    eyeTransform.SetParent(rig.transform,false);
@@ -136,6 +156,7 @@ public static class OrbitTests {
     Camera.onPreCull-=Apply;
     cam.cullingMatrix=fps;
     int stale=RedPixels();
+    cam.worldToCameraMatrix=cachedView;
     Camera.onPreCull+=Apply;
     int fixedCount=RedPixels();
     Debug.Log($"ORBIT PIXELS stale={stale} refreshed={fixedCount}");

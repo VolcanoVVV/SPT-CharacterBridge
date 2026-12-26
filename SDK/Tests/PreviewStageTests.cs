@@ -7,6 +7,116 @@ using CharacterBridge;
 using Object = UnityEngine.Object;
 
 internal static class PreviewStageTests {
+    // Optional synchronized microbenchmark. This includes submission, GPU work
+    // and one readback per block, and never substitutes for a game frame time.
+    static void MeasureResolve(string id, Shader shader, RenderTexture input, RenderTexture target,
+                               Material original, ResolveArea area, bool rgb) {
+        if (Environment.GetEnvironmentVariable("CB_RESOLVE_BENCH") != "1") return;
+        const int iterations = 16;
+        var previous = RenderTexture.active;
+        var read = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+        var clipped = new Material(shader);
+        using var full = new UnityEngine.Rendering.CommandBuffer();
+        using var local = new UnityEngine.Rendering.CommandBuffer();
+        try {
+            clipped.SetFloat("_WriteMask", rgb ? 14 : 15);
+            int property = Shader.PropertyToID("_CBResolveInsets");
+            var insets = area.Insets(input.width, input.height);
+            for (int k = 0; k < iterations; ++k) {
+                full.Blit(input, target, original, 1);
+                local.SetGlobalVector(property, insets);
+                local.Blit(input, target, clipped, 4);
+                local.SetGlobalVector(property, Vector4.zero);
+            }
+            var timer = new System.Diagnostics.Stopwatch();
+            double Block(UnityEngine.Rendering.CommandBuffer commands) {
+                timer.Restart();
+                Graphics.ExecuteCommandBuffer(commands);
+                RenderTexture.active = target;
+                read.ReadPixels(new Rect(0, 0, 1, 1), 0, 0, false);
+                timer.Stop();
+                return timer.Elapsed.TotalMilliseconds / iterations;
+            }
+            var a = new List<double>();
+            var b = new List<double>();
+            for (int i = -3; i < 12; ++i) {
+                double a1 = Block(full), b1 = Block(local), b2 = Block(local), a2 = Block(full);
+                if (i < 0) continue;
+                a.Add(a1); a.Add(a2); b.Add(b1); b.Add(b2);
+            }
+            double Median(List<double> values) {
+                values.Sort();
+                return (values[values.Count / 2 - 1] + values[values.Count / 2]) * .5;
+            }
+            Debug.Log($"CB RESOLVE BENCH {id} {SystemInfo.graphicsDeviceName} blocks={a.Count} iterations={iterations} full={Median(a):F5} ms shader={Median(b):F5} ms");
+        } finally {
+            RenderTexture.active = previous;
+            Object.DestroyImmediate(clipped);
+            Object.DestroyImmediate(read);
+        }
+    }
+    // Prove actual raster coverage independently of the projected CPU counter.
+    static void CheckLocalShader(Shader shader, string id) {
+        const int w = 128, h = 96;
+        var previous = RenderTexture.active;
+        var rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32);
+        var read = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        var material = new Material(shader);
+        using var commands = new UnityEngine.Rendering.CommandBuffer();
+        try {
+            material.SetVector("_Settings", Vector4.zero);
+            int property = Shader.PropertyToID("_CBResolveInsets");
+            var bounds = new ResolveArea(16, 24, 80, 84);
+            foreach (int pass in new[] { 0, 4 }) {
+                foreach (bool cropped in new[] { true, false }) {
+                    material.SetFloat("_WriteMask", pass == 4 ? 14 : 15);
+                    commands.Clear();
+                    commands.SetRenderTarget(rt);
+                    commands.ClearRenderTarget(false, true, Color.clear);
+                    if (cropped) commands.SetGlobalVector(property, bounds.Insets(w, h));
+                    commands.Blit(Texture2D.whiteTexture, rt, material, pass);
+                    if (cropped) commands.SetGlobalVector(property, Vector4.zero);
+                    Graphics.ExecuteCommandBuffer(commands);
+                    RenderTexture.active = rt;
+                    read.ReadPixels(new Rect(0, 0, w, h), 0, 0, false);
+                    var pixels = read.GetRawTextureData<Color32>();
+                    int writes = 0, errors = 0;
+                    for (int i = 0; i < pixels.Length; ++i) {
+                        int x = i % w, y = i / w;
+                        bool inside = !cropped || (16 <= x && x < 80 && 24 <= y && y < 84);
+                        var px = pixels[i];
+                        if (px.r > 0) ++writes;
+                        if (px.r != (inside ? 255 : 0) || px.a != (inside && pass == 0 ? 255 : 0)) ++errors;
+                    }
+                    Require(errors == 0, $"Local pass={pass} cropped={cropped} writes={writes} errors={errors}");
+                }
+            }
+            Debug.Log($"LOCAL RESOLVE PASS {id} coverage={bounds.Pixels}/{w*h} masks=RGB,RGBA");
+        } finally {
+            RenderTexture.active = previous;
+            RenderTexture.ReleaseTemporary(rt);
+            Object.DestroyImmediate(material);
+            Object.DestroyImmediate(read);
+        }
+    }
+    // The SPT manifest uses the CRC of the raw bundle, not Unity's decompressed CRC.
+    internal static uint RawCrc(string id) {
+        var table = new uint[256];
+        for (uint i = 0; i < table.Length; i++) {
+            uint value = i;
+            for (int bit = 0; bit < 8; bit++) value = (value >> 1) ^ ((value & 1) != 0 ? 0xEDB88320u : 0);
+            table[i] = value;
+        }
+        var path = Path.Combine(Environment.GetEnvironmentVariable("CB_GAME"), "SPT_Runtime/user/mods/Volcano-" + id,
+            "bundles/characterbridge", id.ToLowerInvariant() + ".bundle");
+        using var file = File.OpenRead(path);
+        var block = new byte[65536];
+        uint crc = uint.MaxValue;
+        int count;
+        while ((count = file.Read(block, 0, block.Length)) != 0)
+            for (int i = 0; i < count; ++i) crc = table[(byte)(crc ^ block[i])] ^ (crc >> 8);
+        return ~crc;
+    }
     // Fail after real commands have been submitted to the camera, not before creation.
     sealed class BrokenAppend : IPortraitTarget {
         internal PreviewStage stage;
@@ -298,6 +408,7 @@ internal static class PreviewStageTests {
             resources.Activate();
             var style = new PortraitStyle();
             style.Apply(resources.Contour, 1);
+            CheckLocalShader(resources.Contour, p.id);
             OverviewMotion bound = null;
             using var stage = new PreviewStage(p, pack, assets, assets.Avatar.sharedMaterials, shader, 0,
                 new EyeSettings(), new GazeSettings(), skin => parts.Contains(skin) ? allow : false, motion => bound = motion, message => {
@@ -586,33 +697,111 @@ internal static class PreviewStageTests {
                     camera.transform.position = skin.transform.TransformPoint(baked.bounds.center) - camera.transform.forward * 5;
                     camera.ResetProjectionMatrix();
                     Require(shared && batch.LocalComposite, "Missing shared camera fixture");
-                    Color32[] Composite(bool supported, out int work) {
-                        PortraitPlatform.Scissor = supported;
-                        var imagePixels = Read(null);
-                        Require(batch.input.local == supported, "Unexpected scissor decision");
-                        Require(stage.Effect.ReadWork(camera, out _, out work) && stage.Effect.LastDraws == 1,
-                            "Lost Portrait when changing scissor support");
-                        return imagePixels;
-                    }
-                    var cropped = Composite(true, out int smallArea);
-                    var full = Composite(false, out int fullArea);
-                    var restored = Composite(true, out int restoredArea);
-                    // Private composite passes must keep their full-frame contract,
-                    // even on a player that supports scissor commands.
+                    Require(Portrait.HasLocalResolve, "Missing local resolve in the Edge bundle");
                     string contract = stage.Effect.InstancePaint(skin)[0].GetTag("CBComposite", false, "");
                     bool canCrop = contract == "PremulRGB" || contract == "PremulRGBA" || contract == "EF30";
-                    if (p.id == "Perlica") Require(canCrop, "Missing local composite pilot");
+                    if (!canCrop) {
+                        // A private pack without a verified stamp must not be reinterpreted.
+                        PortraitPlatform.Scissor = false;
+                        Read(null);
+                        Require(stage.Effect.ResolveFor(camera) == Portrait.ResolveMode.Full, "Unknown composite cropped");
+                        stage.Effect.SetCompositeContract(RawCrc(p.id));
+                    }
+                    Color32[] Composite(bool native, bool useLocal, out int work, out Portrait.ResolveMode mode) {
+                        PortraitPlatform.Scissor = native;
+                        batch.LocalComposite = useLocal;
+                        var imagePixels = Read(null);
+                        Require(batch.input.local == useLocal, "Unexpected local resolve decision");
+                        Require(stage.Effect.ReadWork(camera, out _, out work) && stage.Effect.LastDraws == 1,
+                            "Lost Portrait when switching resolve modes");
+                        mode = stage.Effect.ResolveFor(camera);
+                        return imagePixels;
+                    }
+                    camera.transform.position += camera.transform.up * .76f + camera.transform.right * .64f;
+                    var full = Composite(false, false, out int fullArea, out var plain);
+                    var gpu = Composite(false, true, out int shaderArea, out var fallback);
+                    var cropped = Composite(true, true, out int smallArea, out var hardware);
+                    var restored = Composite(false, false, out int restoredArea, out var reset);
                     int area = target.width * target.height;
-                    Require(fullArea >= area && restoredArea == smallArea &&
-                        (canCrop ? smallArea < area * .8f : smallArea == fullArea),
-                        $"Wrong composite areas {p.id} {smallArea}/{fullArea}/{restoredArea} canCrop={canCrop} bounds={skin.bounds}");
+                    Debug.Log($"CB CROP {p.id} tag={contract} shader={shaderArea}/{fallback} native={smallArea}/{hardware} full={fullArea} actualBounds={originalBounds} tight={skin.localBounds}");
+                    Require(fullArea >= area && restoredArea == fullArea && reset == plain && plain == Portrait.ResolveMode.Full, "Resolve restore");
+                    if (p.id == "Daniya" || p.id == "Perlica") {
+                        Require(fallback == Portrait.ResolveMode.Shader && hardware == Portrait.ResolveMode.Scissor &&
+                            shaderArea == smallArea && shaderArea < area * .8f, "Pilot did not exercise both crop paths");
+                    }
                     Require(full.Count(x => x.r + 2 * x.g + x.b >= 384) > 100, "Unlit fallback");
                     int mismatches = 0;
                     for (int i = 0; i < full.Length; ++i)
-                        if (!cropped[i].Equals(full[i]) || !restored[i].Equals(full[i])) mismatches++;
-                    Require(mismatches == 0, "Scissor changed visible pixels " + mismatches);
+                        if (!cropped[i].Equals(full[i]) || !gpu[i].Equals(full[i]) || !restored[i].Equals(full[i])) mismatches++;
+                    Require(mismatches == 0, "Resolve changed visible pixels " + mismatches);
                     Debug.Log($"PORTRAIT SCISSOR PASS {p.id} cropped={smallArea} full={fullArea} differences={mismatches}");
+                    // No bounds override. Render with the deployed rig's own bounds
+                    // and a new target, keeping the actor away from the screen centre.
+                    skin.localBounds = originalBounds;
+                    PortraitPlatform.Scissor = false;
+                    var center = skin.transform.TransformPoint(baked.bounds.center);
+                    void CompareLarge(int w, int h, float depth, float dx, float dy) {
+                        var active = RenderTexture.active;
+                        var large = RenderTexture.GetTemporary(w, h, 24, RenderTextureFormat.ARGB32);
+                        var frame = new Texture2D(w, h, TextureFormat.RGBA32, false);
+                        try {
+                            camera.targetTexture = large;
+                            camera.transform.position = center + camera.transform.right * dx + camera.transform.up * dy - camera.transform.forward * depth;
+                            camera.ResetProjectionMatrix();
+                            void Draw(bool local) {
+                                batch.LocalComposite = local;
+                                camera.Render();
+                                RenderTexture.active = large;
+                                frame.ReadPixels(new Rect(0, 0, w, h), 0, 0, false);
+                                Require(stage.Effect.LastDraws == 1 && batch.input.width == w && batch.input.height == h,
+                                    "Invalid high-resolution target");
+                            }
+                            Portrait.RepeatVectors = Portrait.SubmittedVectors = 0;
+                            Portrait.ForceVectorWrites = true;
+                            try { Draw(false); }
+                            finally { Portrait.ForceVectorWrites = false; }
+                            int submitted = Portrait.SubmittedVectors;
+                            var reference = frame.GetRawTextureData();
+                            Portrait.RepeatVectors = Portrait.SubmittedVectors = 0;
+                            Draw(true);
+                            Require(submitted == Portrait.SubmittedVectors + Portrait.RepeatVectors,
+                                "Vector submission accounting");
+                            Debug.Log($"CB VECTOR PASS {p.id} {w}x{h} baseline={submitted} submitted={Portrait.SubmittedVectors} skipped={Portrait.RepeatVectors}");
+                            var result = frame.GetRawTextureData<byte>();
+                            Require(stage.Effect.ReadWork(camera, out _, out int pixels), "Missing high-resolution resolve");
+                            var mode = stage.Effect.ResolveFor(camera);
+                            int changedPixels = 0, lit = 0;
+                            for (int i = 0; i < reference.Length; i += 4) {
+                                if (reference[i] + 2 * reference[i+1] + reference[i+2] >= 384) ++lit;
+                                if (reference[i] != result[i] || reference[i+1] != result[i+1] ||
+                                    reference[i+2] != result[i+2] || reference[i+3] != result[i+3]) ++changedPixels;
+                            }
+                            Require(lit > 1000 && changedPixels == 0, $"high-resolution lit={lit} changed pixels={changedPixels}");
+                            if (fallback == Portrait.ResolveMode.Shader)
+                                Require(mode == fallback && pixels < w * h * .8f, "high-resolution crop path missed");
+                            Debug.Log($"PORTRAIT RESOLVE PASS {p.id} {w}x{h} mode={mode} area={pixels}/{w*h} lit={lit} differences={changedPixels}");
+                            if (mode == Portrait.ResolveMode.Shader && contract != "EF30")
+                                MeasureResolve($"{p.id} {w}x{h}", resources.Contour, stage.Effect.PreviewCapture(camera), large,
+                                    stage.Effect.InstancePaint(skin)[0], batch.input.Project(skin.bounds), contract == "PremulRGB");
+                            if (p.id == "Daniya" || p.id == "Perlica") {
+                                batch.Transient = true;
+                                Draw(true);
+                                Require(stage.Effect.Temporary(camera) && reference.SequenceEqual(frame.GetRawTextureData()),
+                                    "Pooled high-resolution preview mismatch");
+                                Debug.Log($"PORTRAIT POOL PASS {p.id} {w}x{h}");
+                            }
+                        } finally {
+                            batch.Transient = false;
+                            camera.targetTexture = target;
+                            RenderTexture.active = active;
+                            RenderTexture.ReleaseTemporary(large);
+                            Object.DestroyImmediate(frame);
+                        }
+                    }
+                    CompareLarge(3840, 2160, 3f, 1.39f, .76f);
+                    CompareLarge(5420, 2464, 3.6f, -1.92f, -.75f);
                 } finally {
+                    batch.LocalComposite = true;
                     PortraitPlatform.Scissor = scissor;
                     skin.localBounds = originalBounds;
                     camera.orthographic = true;

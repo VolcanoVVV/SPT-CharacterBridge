@@ -11,14 +11,54 @@ public static class RoleQuality {
  [Serializable] sealed class Report {
   public string role,error;
   public bool passed;
+  public List<MotionLink> motion=new List<MotionLink>();
   public List<Arm> arms=new List<Arm>();
   public List<Expression> expressions=new List<Expression>();
   public List<string> unavailable=new List<string>();
   public float primaryMm,supportMm,unreachableMm,restoreMm;
  }
+ [Serializable] sealed class MotionLink {
+  public string bone,group;
+  public int index,parentIndex,depth;
+  public float lengthMm;
+  public Vector3 bindOffset;
+  public Quaternion bindRotation;
+ }
+ // Derived only from the packaged bind matrices. A report from a different
+ // mesh must not be used to address the live skeleton by index.
+ static void Topology(Report report,Profile p,Transform[] bones,Matrix4x4[] bind){
+  if(p.secondary==null||p.secondary.Length==0)return;
+  var indices=new Dictionary<string,int>(StringComparer.Ordinal);
+  var ids=new Dictionary<Transform,int>();
+  for(int i=0;i<bones.Length;i++){
+   var t=bones[i];if(!t)continue;
+   indices[t.name]=indices.ContainsKey(t.name)?-1:i;
+   ids[t]=i;
+  }
+  var seen=new HashSet<string>(StringComparer.Ordinal);
+  foreach(var n in p.secondary){
+   Require(seen.Add(n.bone)&&n.tip!=null&&n.tip.Length==3,"invalid motion node "+n.bone);
+   Require(indices.TryGetValue(n.bone,out int i)&&i>=0,"missing or ambiguous motion bone "+n.bone);
+   var parent=bones[i].parent;
+   int depth=0;
+   for(var t=parent;t;t=t.parent)depth++;
+   int pi=parent&&ids.TryGetValue(parent,out int ix)?ix:-1;
+   var relative=pi<0?bind[i].inverse:bind[pi]*bind[i].inverse;
+   float mm=new Vector3(n.tip[0],n.tip[1],n.tip[2]).magnitude*p.scale*1000;
+   Require(mm>0 && mm<float.PositiveInfinity&&Mathf.Abs(relative.determinant)>1e-10f,"invalid motion bind "+n.bone);
+   report.motion.Add(new MotionLink{bone=n.bone,group=n.group,index=i,parentIndex=pi,depth=depth,
+    lengthMm=mm,bindOffset=relative.GetColumn(3),bindRotation=relative.rotation});
+  }
+  report.motion.Sort((a,b)=>a.depth!=b.depth?a.depth.CompareTo(b.depth):a.index.CompareTo(b.index));
+  Debug.Log($"KIT MOTION PLAN {p.id} nodes={report.motion.Count}");
+ }
  [Serializable] sealed class Arm {
   public string side;
   public float width,minReach,maxReach,upper,forearm;
+  // Wrist-local rest data in metres. Axes express the authored palm plane.
+  public float forearmRatio,spanToWidth;
+  public Vector3 fingerCenter,palmNormal;
+  public Vector3[] contacts=new Vector3[15];
   public Vector3 palm;
   public Vector3[] pads=new Vector3[5];
  }
@@ -34,6 +74,7 @@ public static class RoleQuality {
   var bones=skin.bones;
   var bind=skin.sharedMesh.bindposes;
   Require(bind.Length==bones.Length,"bindposes");
+  Topology(report,p,bones,bind);
   var joints=new Dictionary<string,Matrix4x4>();
   foreach(var j in p.joints){
    int index=Array.FindIndex(bones,b=>b&&b.name==j.source);
@@ -61,12 +102,22 @@ public static class RoleQuality {
    for(int i=0;i<5;i++){
     string key="Digit"+(i+1);
     var b=Point(key+"2");var c=Point(key+"3");
+    for(int joint=1;joint<=3;joint++){
+     var contact=Point(key+joint);
+     arm.contacts[i*3+joint-1]=contact;
+     arm.fingerCenter+=contact;
+    }
     arm.pads[i]=c+(c-b)*HandProfile.PadExtension;
     if(i>0)forward+=Point(key+"1")*.25f;
    }
    var across=Point("Digit21")-Point("Digit51");
    Require(Vector3.Cross(forward,across).sqrMagnitude>1e-12f,"palm plane "+prefix);
    arm.palm=HandProfile.ContactCenter(forward,across,h,arm.width*.16f);
+   arm.fingerCenter/=arm.contacts.Length;
+   arm.palmNormal=Vector3.Cross(forward,across).normalized;
+   arm.forearmRatio=arm.forearm/arm.maxReach;
+   arm.spanToWidth=Vector3.Distance(arm.pads[0],arm.pads[4])/arm.width;
+   Require(arm.width>0&&arm.spanToWidth<float.PositiveInfinity&&arm.fingerCenter.sqrMagnitude<1f,"contact frame "+prefix);
    report.arms.Add(arm);
   }
  }

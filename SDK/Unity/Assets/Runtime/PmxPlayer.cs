@@ -5,6 +5,34 @@ using UnityEngine;
 using Object=UnityEngine.Object;
 
 namespace CharacterBridge {
+// PMX colors are four independent channels. IL2CPP Vector4 indexers,
+// constructors and equality are engine calls in the 5.0 interop assembly.
+// Keep the same scalar operation order as the authoring renderer.
+internal static class PmxMaterialMath {
+ internal static Vector4 Four(float x,float y,float z,float w)=>
+  new Vector4{x=x,y=y,z=z,w=w};
+ internal static bool Equal(in Vector4 a,in Vector4 b)=>
+  a.x.Equals(b.x)&&a.y.Equals(b.y)&&a.z.Equals(b.z)&&a.w.Equals(b.w);
+ // Preserve the float rounding boundary between LerpUnclamped and
+ // multiplying the channel. The Unity Editor can widen intermediates.
+ static float Factor(float a,float b,float t)=>a+(b-a)*t;
+ static float Blend(float x,float value,bool multiply,float weight)=>
+  multiply?x*Factor(1f,value,weight):x+value*weight;
+ static float Limit(float x)=>x<0?0:x>4?4:x;
+ static void Channel(ref float tint,ref float edge,ref float gloss,float[] v,int i,bool multiply,float weight){
+  float c=Blend(tint,v[i],multiply,weight);
+  tint=Limit(Blend(c,v[16+i],multiply,weight));
+  edge=Limit(Blend(edge,v[11+i],multiply,weight));
+  float spec=v[20+i],light=v[4+i];
+  gloss+=weight*((multiply?spec-1:spec)+.25f*(multiply?light-1:light));
+ }
+ internal static void Apply(ref Vector4 tint,ref Vector4 edge,ref Vector4 gloss,float[] v,bool multiply,float weight){
+  Channel(ref tint.x,ref edge.x,ref gloss.x,v,0,multiply,weight);
+  Channel(ref tint.y,ref edge.y,ref gloss.y,v,1,multiply,weight);
+  Channel(ref tint.z,ref edge.z,ref gloss.z,v,2,multiply,weight);
+  Channel(ref tint.w,ref edge.w,ref gloss.w,v,3,multiply,weight);
+ }
+}
 // All mutable state is per visible clone. Restore before the next skeleton update.
 public sealed class PmxPlayer:IDisposable {
  readonly PmxPerformance d;
@@ -165,7 +193,7 @@ public sealed class PmxPlayer:IDisposable {
   gaze=Vector2.Lerp(gaze,Vector2.ClampMagnitude(goal,12),1-Mathf.Exp(-lastDelta*10));
  }
  void UpdateProperty(int slot,int index,Vector4 value){
-  if(ready[slot]&&last[slot,index].Equals(value))return;
+  if(ready[slot]&&PmxMaterialMath.Equal(last[slot,index],value))return;
   last[slot,index]=value;toon[slot].SetVector(Props[index],value);
   if(paint!=null&&paint[slot])paint[slot].SetVector(Props[index],value);
  }
@@ -231,8 +259,9 @@ public sealed class PmxPlayer:IDisposable {
   // eyebrows and mouth keep their expression. Unmarked morphs are additive.
   float Lid(int i)=>i<0?0:Mathf.Clamp01(skin.GetBlendShapeWeight(i)*.01f);
   float left=Lid(leftLid),right=Lid(rightLid);
+  var one=PmxMaterialMath.Four(1,1,1,1);
   for(int i=0;i<toon.Length;i++){
-   tint[i]=Vector4.one;
+   tint[i]=one;
    if(originalMmd[i].x>=3){
     // Restart from the live workshop template before applying material morphs.
     // Only the instance reads the eye override. Shared templates remain unchanged.
@@ -240,7 +269,7 @@ public sealed class PmxPlayer:IDisposable {
     if(originalMmd[i].y!=authored){originalMmd[i].y=authored;ready[i]=false;}
     tint[i].w=i==ShadowSlot&&ShadowOpacity>=0?Mathf.Clamp01(ShadowOpacity):authored;
    }
-   gloss[i]=Vector4.zero;edge[i]=Vector4.one;effects[i]=-1;
+   gloss[i]=default;edge[i]=one;effects[i]=-1;
   }
   bool change=false;
 #if CB_CLIENT
@@ -280,16 +309,11 @@ public sealed class PmxPlayer:IDisposable {
     }
     for(int j=0;j<m.ids.Length;j++)working[m.ids[j]]+=a*new Vector2(m.values[2*j],m.values[2*j+1]);
    }
-   foreach(var row in m.materials)for(int slot=0;slot<toon.Length;slot++){
-    if(row.slot!=-1&&row.slot!=slot)continue;
-    for(int ch=0;ch<4;ch++){
-     float Blend(float x,float value)=>row.op==0?x*Mathf.LerpUnclamped(1,value,a):x+value*a;
-     float c=Blend(tint[slot][ch],row.v[ch]);
-     tint[slot][ch]=Mathf.Clamp(Blend(c,row.v[16+ch]),0,4);
-     edge[slot][ch]=Mathf.Clamp(Blend(edge[slot][ch],row.v[11+ch]),0,4);
-     float v=row.v[20+ch];
-     gloss[slot][ch]+=a*((row.op==0?v-1:v)+.25f*(row.op==0?row.v[4+ch]-1:row.v[4+ch]));
-    }
+   foreach(var row in m.materials){
+    int start=row.slot<0?0:row.slot;
+    int end=row.slot<0?toon.Length:row.slot+1;
+    for(int slot=start;slot<end;slot++)
+     PmxMaterialMath.Apply(ref tint[slot],ref edge[slot],ref gloss[slot],row.v,row.op==0,a);
    }
   }
   if(copy&&(change||dirtyUV)){
@@ -302,15 +326,16 @@ public sealed class PmxPlayer:IDisposable {
   }
   dirtyUV=change;
   for(int i=0;i<d.effects.Length;i++)if(Match(d.effects[i].action,action))effects[d.effects[i].slot]=i;
+  float surfaceGain=d.Get("surface",1);
   foreach(var l in d.surfaces){
    int s=l.slot;
-   Vector4 style=new Vector4(l.kind,l.power*d.Get("surface",1),l.flow,l.flow==0?0:clock);
-   Vector4 pulse=Vector4.zero,light=Vector4.zero;
+   Vector4 style=PmxMaterialMath.Four(l.kind,l.power*surfaceGain,l.flow,l.flow==0?0:clock);
+   Vector4 pulse=default,light=default;
    if(effects[s]>=0){
     var e=d.effects[effects[s]];
     float time=e.action>0?actionSeconds:clock;
-    pulse=new Vector4(e.speed*time,e.wave,e.spark,d.Get("fx",1));
-    light=V(e.color);
+    pulse=PmxMaterialMath.Four(e.speed*time,e.wave,e.spark,d.Get("fx",1));
+    light=PmxMaterialMath.Four(e.color[0],e.color[1],e.color[2],0);
    }
    Vector4 mmd=originalMmd[s],dye=tint[s];
    if(mmd.x>=3){mmd.y=Mathf.Clamp01(dye.w);dye.w=1;}

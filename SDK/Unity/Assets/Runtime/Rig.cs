@@ -118,6 +118,15 @@ public sealed partial class Rig : IDisposable {
  public float ItemScale {get;private set;}=1;
  public Vector3 ItemPivot {get;private set;}
  readonly Transform dominantWrist;
+ #if CB_IL2CPP
+ // Benchmark only. Remove root motion without assuming a unit anchor scale.
+ internal bool TryWristSample(out Vector3 local){
+  local=default;
+  if(!dominantWrist||!Anchor)return false;
+  local=Quaternion.Inverse(Anchor.rotation)*(dominantWrist.position-Anchor.position);
+  return true;
+ }
+ #endif
  readonly float shoulderSpan;
  public float HandHeightRatio {
   get{
@@ -415,8 +424,9 @@ public sealed partial class Rig : IDisposable {
   float x=(d*d+t.upper*t.upper-t.lower*t.lower)/(2*d);
   Vector3 elbow=start+axis*x+bend.normalized*Mathf.Sqrt(Mathf.Max(0,t.upper*t.upper-x*x));
   var oldA=a.rotation;var oldB=b.rotation;var oldC=c.rotation;
-  a.rotation=Quaternion.FromToRotation(b.position-start,elbow-start)*a.rotation;
-  b.rotation=Quaternion.FromToRotation(c.position-b.position,start+axis*d-b.position)*b.rotation;
+  a.rotation=Quaternion.FromToRotation(b.position-start,elbow-start)*oldA;
+  var hinge=b.position;
+  b.rotation=Quaternion.FromToRotation(c.position-hinge,start+axis*d-hinge)*b.rotation;
   var goalB=b.rotation;
   a.rotation=Quaternion.Slerp(oldA,a.rotation,ik);
   b.rotation=Quaternion.Slerp(oldB,goalB,ik);

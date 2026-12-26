@@ -51,6 +51,13 @@ namespace CharacterBridge.EditorTools
                             var shader = bundle.LoadAsset<Shader>(path);
                             if (!shader || !shader.isSupported || ShaderUtil.ShaderHasError(shader))
                                 throw new Exception("Shader verification failed: " + path);
+                            if (path == "Assets/EdgeResolve.shader") {
+                                var probe = new Material(shader);
+                                try {
+                                    if (probe.FindPass("EdgeResolve") != 0 || probe.FindPass("LocalPortrait") != 4)
+                                        throw new Exception("EdgeResolve pass layout changed.");
+                                } finally { UnityEngine.Object.DestroyImmediate(probe); }
+                            }
                             if (path == "Assets/Editor/Equipment1.shader" &&
                                 (shader.name != "Hidden/CharacterBridge/Gear1" || shader.passCount != 3))
                                 throw new Exception("Gear shader does not match the client contract.");
